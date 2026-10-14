@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
 from openhanji.document import ParagraphStyle
+from openhanji.exceptions import NotSupportedError
 
 
 @dataclass
@@ -106,5 +107,31 @@ _INLINE_OBJECT_TAGS = frozenset({"tbl", "pic", "img", "image"})
 _TEXT_BOX_TAGS = frozenset({"gso", "drawText"})
 
 #Tags whose text content is extracted with a label prefix.
-_NOTE_TAGS = frozenset({"footnote", "endnote"})
-_EQUATION_TAGS = frozenset({"equation", "equationObject", "ole"})
+_NOTE_TAGS = frozenset({"footnote", "endnote", "footNote", "endNote"})
+_EQUATION_TAGS = frozenset({"equation", "equationObject"})
+
+
+class BoundedXmlBuilder(ET.TreeBuilder):
+    """Bound XML structure as it is built and reject entity declarations."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.depth = 0
+        self.elements = 0
+
+    def start(self, tag: str, attrs: dict[str, str]) -> ET.Element:
+        self.depth += 1
+        self.elements += 1
+        if self.depth > 128:
+            raise NotSupportedError("HWPX XML depth limit (128)")
+        if self.elements > 1_000_000:
+            raise NotSupportedError("HWPX XML element limit (1000000)")
+        return super().start(tag, attrs)
+
+    def end(self, tag: str) -> ET.Element:
+        elem = super().end(tag)
+        self.depth -= 1
+        return elem
+
+    def doctype(self, name: str, pubid: str | None, system: str | None) -> None:
+        raise NotSupportedError("HWPX XML DTD declarations are unsupported")

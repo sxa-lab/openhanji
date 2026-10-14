@@ -9,14 +9,14 @@ def to_text(doc: Document) -> str:
     lines: list[str] = []
     if doc.headers:
         header_text = " | ".join(
-            b.text for b in doc.headers if isinstance(b, Paragraph) and b.text
+            _blocks_to_lines(doc.headers)
         )
         if header_text:
             lines.append(f"[header: {header_text}]")
     lines.extend(_blocks_to_lines(doc.blocks))
     if doc.footers:
         footer_text = " | ".join(
-            b.text for b in doc.footers if isinstance(b, Paragraph) and b.text
+            _blocks_to_lines(doc.footers)
         )
         if footer_text:
             lines.append(f"[footer: {footer_text}]")
@@ -37,7 +37,7 @@ def _blocks_to_lines(blocks: list[Paragraph | Table | ImageRef]) -> list[str]:
 
 
 def _table_to_lines(table: Table) -> list[str]:
-    lines: list[str] = []
+    lines: list[str] = [table.caption] if table.caption else []
     for row in table.rows:
         row_text = "\t".join(cell.text for cell in row.cells)
         if row_text:

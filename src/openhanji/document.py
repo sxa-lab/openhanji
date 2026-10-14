@@ -204,6 +204,8 @@ def _blocks_to_plain_text(blocks: list[Paragraph | Table | ImageRef]) -> str:
             if block.text:
                 parts.append(block.text)
         elif isinstance(block, Table):
+            if block.caption:
+                parts.append(block.caption)
             row_lines = [
                 "\t".join(cell.text for cell in row.cells)
                 for row in block.rows

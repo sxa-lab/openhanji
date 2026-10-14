@@ -19,25 +19,34 @@ _HEADING_PREFIX = {
 
 def to_markdown(doc: Document) -> str:
     parts: list[str] = []
-    if doc.headers:
-        header_text = " | ".join(
-            b.text for b in doc.headers if isinstance(b, Paragraph) and b.text
-        )
-        if header_text:
-            parts.append(f"<!-- header: {header_text} -->")
-    for item in doc.blocks:
-        if isinstance(item, Paragraph):
-            parts.append(_paragraph_to_md(item))
-        elif isinstance(item, Table):
-            parts.append(_table_to_md(item))
-        elif isinstance(item, ImageRef):
-            parts.append(_image_to_md(item))
-    if doc.footers:
-        footer_text = " | ".join(
-            b.text for b in doc.footers if isinstance(b, Paragraph) and b.text
-        )
-        if footer_text:
-            parts.append(f"<!-- footer: {footer_text} -->")
+    def render(items: list[Paragraph | Table | ImageRef]) -> list[str]:
+        result: list[str] = []
+        for item in items:
+            if isinstance(item, Paragraph):
+                result.append(_paragraph_to_md(item))
+            elif isinstance(item, Table):
+                result.append(_table_to_md(item))
+            elif isinstance(item, ImageRef):
+                result.append(_image_to_md(item))
+        return result
+
+    def region(name: str, items: list[Paragraph | Table | ImageRef]) -> None:
+        if not items:
+            return
+        if all(isinstance(item, Paragraph) for item in items):
+            text = " | ".join(
+                item.text for item in items if isinstance(item, Paragraph) and item.text
+            )
+            if text:
+                parts.append(f"<!-- {name}: {text} -->")
+        else:
+            parts.append(f"<!-- {name} -->")
+            parts.extend(render(items))
+            parts.append(f"<!-- /{name} -->")
+
+    region("header", doc.headers)
+    parts.extend(render(doc.blocks))
+    region("footer", doc.footers)
     return "\n\n".join(p for p in parts if p)
 
 

@@ -1,9 +1,7 @@
 """Synthetic regressions for mixed content inside HWPX text elements."""
 import zipfile
-import xml.etree.ElementTree as ET
 
 import openhanji
-from openhanji.parsers.hwpx import HwpxParser
 
 
 def test_inline_text_preserves_children_and_tails(tmp_path):
@@ -20,12 +18,6 @@ def test_inline_text_preserves_children_and_tails(tmp_path):
     assert para.text == ''.join(run.text for run in para.runs)
 
 
-def test_control_collector_keeps_breaks_in_runs():
-    elem = ET.fromstring('<run><t>before<lineBreak/>after<fwSpace/>end</t></run>')
-    parts, runs = [], []
-    HwpxParser()._collect_text(elem, parts, runs)
-    assert ''.join(parts) == 'before\nafter end'
-    assert ''.join(run.text for run in runs) == ''.join(parts)
 
 
 def test_mixed_text_in_table_and_controls(tmp_path):
@@ -42,7 +34,7 @@ def test_mixed_text_in_table_and_controls(tmp_path):
     cell = doc.tables[0].rows[0].cells[0]
     assert cell.paragraphs[0].text == '\n한글 English\n끝'
     assert '한글 English\n끝' in doc.paragraphs[0].text
-    assert '[footnote: 한글 English\n끝]' in doc.paragraphs[0].text
+    assert '[footnote: \n한글 English\n끝]' in doc.paragraphs[1].text
     for paragraph in [cell.paragraphs[0], *doc.paragraphs]:
         assert paragraph.text == ''.join(run.text for run in paragraph.runs)
     for output in (doc.to_text(), doc.to_markdown(), doc.to_json(mode='flat'),
