@@ -103,18 +103,17 @@ Two named skip sets control what the walker ignores:
   and the size/bold thresholds — the heuristic returns `None` immediately
   for any paragraph whose dominant font is in this set.
 
-`ctrl` elements are walked for `header` / `footer` children. Other
-ctrl content — `fieldBegin`, `fieldEnd`, `colPr`, `pageNum` — is in
-`_SKIP_TAGS` and carries no extractable text.
+`ctrl` elements handle headers, footers, hyperlink fields, notes and stored
+automatic numbers. Drawing/text-box sublists use the same structured traversal
+as table cells, with independent hyperlink scope.
 
 ### Strict mode behaviour
 
-When `self.strict` is `True`, unrecognised top-level elements raise
-[`UnknownRecordError`](exceptions.md#unknownrecorderror) instead of
-being skipped with a `WARNING` log. Malformed XML, missing required
-parts, and zip-level errors raise
-[`CorruptedFileError`](exceptions.md#corruptedfileerror) regardless of
-the strict flag.
+Recognized unsupported objects and field semantics warn in default mode and
+raise `UnknownRecordError` in strict mode. Unknown wrappers are traversed.
+Malformed section XML warns and skips the section by default; strict mode
+raises `CorruptedFileError`. Resource limits and DTD rejection apply in both
+modes. See [format support](../formats.md) for exact coverage and limits.
 
 ---
 

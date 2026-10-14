@@ -84,18 +84,13 @@ overall document structure rather than a specific element.
 
 ::: openhanji.exceptions.UnknownRecordError
 
-Raised by parsers in **strict mode only** when an XML element appears
-that the parser doesn't have a handler for and isn't in the
-`_SKIP_TAGS` skip list.
+Raised in **strict mode only** for recognized unsupported objects, field
+semantics, number formats, or complex caption structures. Default mode logs
+these cases and preserves available supported content. Unknown XML wrappers
+are traversed, so this exception does not imply complete schema validation.
 
-In default (non-strict) mode, the same condition produces a `WARNING`
-log entry instead and the element is skipped. This is what makes the
-default mode robust against HWPX files, which routinely
-contain undocumented or version-specific elements.
-
-The exception message identifies the unrecognised element and its
-parent context, so strict-mode callers can diagnose what triggered
-the failure:
+The message identifies the unsupported feature and, where available, its
+source part.
 
 ```python
 try:
