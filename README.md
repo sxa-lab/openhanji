@@ -1,6 +1,6 @@
 [한국어](README.md) | [English](README.en.md) | [中文](README.zh.md) | [라이선스](LICENSE) | [고지사항](NOTICE)
 
-**한컴오피스 HWPX 문서를 위한 오픈소스 Python 파서**
+**한컴오피스 HWP/HWPX 문서를 위한 오픈소스 Python 파서**
 
 `v0.1.0` 은 HWPX 문서를 파싱하는 Python 패키지입니다. 문서 내용을 `Document` 로 읽고, JSON, Markdown, 또는 일반 텍스트로 출력합니다.
 
@@ -8,6 +8,13 @@
 항목만 노출합니다. `doc.blocks` 는 모든 섹션에 걸쳐 평탄화된 블록 목록입니다.
 중첩 표와 이미지는 각 셀의 `cell.blocks` 안에 보존되며,
 `cell.text` 는 셀 전체 내용을 재귀적으로 평탄화한 텍스트를 제공합니다.
+
+개발 소스는 바이너리 HWP 5.x를 직접 읽습니다. 배포된 v0.1.0은 HWPX만 지원합니다. [지원 범위와 제한](docs/formats.md)을 확인하세요.
+
+```python
+doc = openhanji.open("report.hwp")
+print(doc.to_text())
+```
 
 ---
 
@@ -74,7 +81,7 @@ openhanji extract 문서.hwpx -o output.md
 ```
 
 ```bash
-#디렉터리 모드 - 디렉터리 안의 모든 .hwpx 를 재귀적으로 찾아 출력 디렉터리에 변환
+#디렉터리 모드 - 디렉터리 안의 모든 .hwp/.hwpx 를 재귀적으로 찾아 출력 디렉터리에 변환
 openhanji extract ./문서들/ -o ./output/ -f markdown
 ```
 
@@ -111,6 +118,7 @@ openhanji info 문서.hwpx
 | 형식 | 상태 | 비고 |
 |------|------|------|
 | `.hwpx` | 지원 | v0.1.0, ZIP + OWPML XML |
+| `.hwp` | 개발 버전 지원 | HWP 5.x 직접 추출; 변환기 불필요 |
 
 ---
 

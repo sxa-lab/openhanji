@@ -4,11 +4,85 @@
 
 | Format  | Status      | Notes                                                       |
 | ------- | ----------- | ----------------------------------------------------------- |
-| `.hwpx` | Supported | v0.1.0. ZIP container with OWPML XML parts. |
+| `.hwpx` | Supported | ZIP container with OWPML XML parts. |
+| `.hwp` | Development support | Native HWP 5.0/5.1 OLE extraction; limitations below. |
 
 `openhanji.open()` dispatches by extension and raises
 [`NotSupportedError`](api/exceptions.md#notsupportederror) for every
-unsupported format, including `.hwp`.
+unsupported format, including `.doc` and `.pdf`.
+
+## Binary HWP coverage (development branch)
+
+The source tree now reads ordinary HWP 5.x files directly with `olefile`,
+Python's `zlib`, and `struct`. No Hancom installation or converter is used.
+The package version remains 0.1.0; these changes have not been published.
+
+- Validates OLE and `FileHeader` signatures, versions, protection flags, and
+  required streams before interpreting body records.
+- Reads compressed/uncompressed sections in numeric order. Handles standard
+  and extended record lengths with truncation checks. Accepts raw DEFLATE;
+  a trailing CRC32/length pair is accepted only when both values match.
+- Decodes UTF-16LE paragraph text, tabs, line breaks, fixed-width controls,
+  and surrogate pairs. Character formatting uses source UTF-16 positions.
+- Preserves logical source order, paragraphs, table cells, row/column spans,
+  nested tables, and images in cells. Recursively walks drawing groups and
+  rectangle text boxes, keeping their tables and images in the owning body,
+  cell, or header/footer block list. Group members are not image captions.
+  Floating page coordinates and geometric grouping are not stored.
+- Resolves picture references through DocInfo BinData entries and their
+  per-asset compression settings. `with_images=False` never opens BinData
+  payloads. `True` reads referenced embedded bytes; unreferenced assets are
+  omitted. Images may repeat even when sharing one stored asset.
+- Extracts available summary metadata using the source codepage. File timestamps
+  are UTC-aware; page count is source-reported, not computed by rendering.
+- Resolves represented font/character formatting, paragraph alignment, named
+  styles, outline headings, and generic ordered/unordered lists, with indexed
+  numbering/bullet definitions and validated references. Numbering
+  glyphs/start values and complex typography are not represented by the model.
+- `heading_detection="structural"` uses outline/style signals; `"none"`
+  disables headings but retains lists. `"auto"` additionally infers short
+  headings from display fonts or bold text at 16/18 points, matching the
+  existing HWPX heuristic's intent. It is approximate.
+- Extracts section headers/footers, text notes as `[footnote: ...]` or
+  `[endnote: ...]`, and equations as `[수식]`. HTTP(S)/mailto hyperlinks are
+  attached to runs. Other hyperlink targets are diagnosed.
+
+Image dimensions use **HWPUNIT (1/7200 inch)**, consistent with the source
+sizes retained by the HWPX parser; they are not pixel dimensions. Captions
+are plain text. Raster payloads are retained rather than re-encoded; display
+of a particular encoded image format depends on the consumer.
+
+### Unsupported content and reliability limits
+
+HWP 3.x and other unsupported versions, password-protected, distribution,
+DRM, certificate-encrypted, and private-security documents are rejected with
+`NotSupportedError`. Revision interpretation, charts, drawing members other
+than groups/pictures/rectangle text boxes, embedded OLE objects, and
+non-hyperlink fields are not supported. Scripts never execute and linked assets are never fetched.
+Equations remain placeholders; complex caption/note content cannot retain
+all of its original structure. Exact page layout/rendering is out of scope.
+
+Default mode logs warnings for unsupported content with stream/offset/tag
+context and skips its subtree. Capture the `openhanji.parsers.hwp` logger
+when partial extraction matters. Warnings are not added to the existing
+JSON schema. `strict=True` raises `UnknownRecordError` on unsupported content;
+corrupt required data raises `CorruptedFileError` in either mode. Optional
+malformed metadata warns by default. These errors are not interchangeable.
+
+Internal limits currently cap each stored/inflated stream at 64 MiB, decoded
+streams per document at 256 MiB, records per document at 1,000,000, record
+nesting at 128, and paragraph text at 1,000,000 UTF-16 units. Exceeding a limit
+raises `NotSupportedError`; truncated/invalid compressed data is corruption.
+The limits accommodate the available local sample; wider corpus validation
+remains necessary. `olefile` materializes streams, so parsing is not streaming.
+
+Synthetic tests exercise the container, decoding, structure, and export
+contracts, including compressed/uncompressed groups and text boxes. A private
+19-file compressed corpus exercises 1,322 table records and 626 picture
+occurrences. Source-record counts now match the reconstructed tables/images;
+all raster payloads were verified. Independent Hancom export comparison and
+genuine uncompressed-file validation remain unavailable; this is development
+support, not proof of exact visible document fidelity.
 
 ## HWPX coverage
 

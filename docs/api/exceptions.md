@@ -44,22 +44,10 @@ only the subclasses below are.
 
 ::: openhanji.exceptions.NotSupportedError
 
-Raised by [`openhanji.open()`](openhanji.md#open) when the file
-extension is not in the supported set. In v0.1.0 this includes:
-
-- `.hwp` — binary Hancom format. Different parser entirely; planned
-  for v0.2.
-- `.cell`, `.show`, `.doc`, `.docx`, `.pdf`, anything else.
-
-The error message includes the offending suffix so callers can log
-which extension was rejected.
-
-```python
-try:
-    doc = openhanji.open("legacy.hwp")
-except openhanji.NotSupportedError as e:
-    print(e)   # → "'.hwp' is not supported."
-```
+Raised for unsupported extensions such as `.cell`, `.show`, `.doc`, `.docx`,
+and `.pdf`. The HWP parser also uses this error for recognized unsupported
+versions, protection modes, and documented resource limits. A malformed `.hwp`
+is a `CorruptedFileError`, rather than an unsupported-extension error.
 
 ---
 
@@ -67,14 +55,16 @@ except openhanji.NotSupportedError as e:
 
 ::: openhanji.exceptions.CorruptedFileError
 
-Raised by parsers when the file structure itself is broken:
+Raised when required file structure cannot be interpreted safely. HWP cases
+include invalid OLE/FileHeader, missing required streams, corrupt DEFLATE,
+truncated records, and contradictory cell spans. Existing HWPX cases include:
 
 - The HWPX file is not a valid zip.
 - Required XML parts (`content.hpf`, `header.xml`, at least one
   `section*.xml`) are missing.
 - An XML part is not well-formed.
 
-Raised in **both** strict and non-strict modes — corruption is never
+For HWP required data, raised in **both** strict and non-strict modes — corruption is never
 recoverable by skipping content, since the corruption affects the
 overall document structure rather than a specific element.
 
@@ -84,7 +74,11 @@ overall document structure rather than a specific element.
 
 ::: openhanji.exceptions.UnknownRecordError
 
-Raised by parsers in **strict mode only** when an XML element appears
+The HWP parser raises this in **strict mode only** for unsupported records,
+controls, unresolved content references, or optional metadata loss. Default
+mode logs contextual warnings and skips unsupported subtrees.
+
+The intended HWPX contract describes this error when an XML element appears
 that the parser doesn't have a handler for and isn't in the
 `_SKIP_TAGS` skip list.
 

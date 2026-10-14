@@ -1,12 +1,19 @@
 [한국어](README.md) | [English](README.en.md) | [中文](README.zh.md) | [许可证](LICENSE) | [声明](NOTICE)
 
-**用于 Hancom Office HWPX 文档的开源 Python 解析器**
+**用于 Hancom Office HWP/HWPX 文档的开源 Python 解析器**
 
 `v0.1.0` 是一个用于解析 HWPX 文档的 Python 包。它将文档读取为 `Document` 对象，并输出 JSON、Markdown 或纯文本。
 
 顶层 `doc.paragraphs`、`doc.tables`、`doc.images` 只暴露正文中的顶层块。
 `doc.blocks` 是跨所有章节平铺的全部块列表。嵌套表格和图片会保留在所属单元格的
 `cell.blocks` 中，而 `cell.text` 提供该单元格全部内容的递归纯文本摘要。
+
+开发源码现支持直接解析二进制 HWP 5.x。已发布的 v0.1.0 仅支持 HWPX；请参阅[支持范围和限制](docs/formats.md)。
+
+```python
+doc = openhanji.open("report.hwp")
+print(doc.to_text())
+```
 
 ---
 
@@ -73,7 +80,7 @@ openhanji extract document.hwpx -o output.md
 ```
 
 ```bash
-#目录模式 - 递归转换输入目录下的所有 .hwpx 文件并写入输出目录
+#目录模式 - 递归转换输入目录下的所有 .hwp/.hwpx 文件并写入输出目录
 openhanji extract ./docs/ -o ./output/ -f markdown
 ```
 
@@ -110,6 +117,7 @@ openhanji info document.hwpx
 | 格式 | 状态 | 说明 |
 |------|------|------|
 | `.hwpx` | 已支持 | v0.1.0，ZIP + OWPML XML |
+| `.hwp` | 开发版本支持 | 直接提取 HWP 5.x，无需转换器 |
 
 ---
 

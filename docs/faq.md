@@ -3,7 +3,7 @@
 ## 1. Who is this for?
 
 `openhanji` is for any Python developer or team that needs to read
-`.hwpx` files — no Hancom Office installed, no conversion to PDF or
+`.hwp` and `.hwpx` files — no Hancom Office installed, no conversion to PDF or
 DOCX required.
 
 Typical users:
@@ -33,9 +33,10 @@ Typical users:
 
 ## 2. Does it support `.hwp`?
 
-Not yet. `.hwp` is Hancom's older binary format (pre-2010) and requires
-a completely different parser. It is planned for v0.2. `.hwpx` is the
-current OOXML-style ZIP + XML format and is fully supported from v0.1.0.
+The development source includes a native binary HWP 5.x parser. The published
+v0.1.0 release remains HWPX-only. Read [format coverage](formats.md) for
+supported structure, protected-file restrictions, and validation limits.
+No converter or Hancom installation is required.
 
 ---
 

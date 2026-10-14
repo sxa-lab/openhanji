@@ -55,6 +55,7 @@ Continue with the [Quickstart](usage.md), or jump straight to the
 | Format  | Status    | Notes                   |
 | ------- | --------- | ----------------------- |
 | `.hwpx` | Supported | v0.1.0, ZIP + OWPML XML |
+| `.hwp` | Development support | Native HWP 5.x extraction; [limits](formats.md) |
 
 See [Format support](formats.md) for the full coverage matrix.
 

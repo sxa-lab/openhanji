@@ -17,8 +17,8 @@ Extract document content as Markdown, JSON, or plain text.
 openhanji extract PATH [--format {markdown,json,text}] [--out PATH] [--strict] [--with-images] [--heading-detection {auto,structural,none}]
 ```
 
-`PATH` may be **a single `.hwpx` file** or **a directory**. Directory
-mode walks `PATH` recursively for `*.hwpx` and writes one output file
+`PATH` may be **a single `.hwp` or `.hwpx` file** or **a directory**. Directory
+mode walks `PATH` recursively for `.hwp` and `.hwpx` files and writes one output file
 per input.
 
 ### Options
@@ -64,7 +64,7 @@ openhanji extract document.hwpx --heading-detection structural
 # heading detection — disable entirely (all paragraphs become BODY)
 openhanji extract document.hwpx --heading-detection none
 
-# directory mode — convert every .hwpx under ./docs/ into ./out/
+# directory mode — convert every .hwp/.hwpx under ./docs/ into ./out/
 openhanji extract ./docs/ -o ./out/ -f markdown
 ```
 
@@ -106,3 +106,13 @@ Example output:
     Most HWPX documents don't populate `<dc:title>` or
     `<dc:creator>`. If `info` doesn't print them, the document simply
     didn't include them — see [Quickstart › Read metadata](usage.md#read-metadata).
+
+## Mixed-format directory extraction
+
+Development source accepts `.hwp` and `.hwpx` (case-insensitive). Relative
+subdirectories are retained in the output directory. If distinct input files
+would produce the same output (for example `report.hwp` and `report.hwpx`),
+the batch fails before writing any files. Rename/separate the inputs or extract
+them individually with explicit `--out` paths. A nested output directory is
+excluded from input discovery. Parser warnings use stderr/logging; JSON remains
+on stdout when no output path is selected.

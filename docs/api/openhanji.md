@@ -33,10 +33,10 @@ package. It:
    (raises `FileNotFoundError` if not — note: this is the standard
    library exception, **not** an `OpenHanjiError` subclass).
 2. Lower-cases the suffix and checks it against the supported set
-   (`{".hwpx"}` in v0.1.0).
+   (`{".hwpx", ".hwp"}` in the development source).
 3. Raises [`NotSupportedError`](exceptions.md#notsupportederror) for
-   any other extension — including `.hwp`, which is planned for v0.2.
-4. Lazily imports `HwpxParser`, instantiates it with `strict`,
+   any other extension. Binary HWP is validated by the dedicated `HwpParser`.
+4. Lazily imports `HwpxParser` or `HwpParser`, instantiates it with `strict`,
    `with_images`, and `heading_detection`, and returns `parser.parse(path)`.
 
 ### `with_images=True` — opt in to image binaries

@@ -25,7 +25,7 @@ doc = openhanji.open("document.hwpx")
 
 Returns a [`Document`](api/document.md#document). Raises
 [`NotSupportedError`](api/exceptions.md#notsupportederror) for
-unsupported extensions, including `.hwp`.
+unsupported extensions. Binary `.hwp` development support is described below.
 
 ### Options
 
@@ -170,3 +170,15 @@ reliably present in HWPX files.
 - [CLI](cli.md) — extract from the command line, including batch directory mode.
 - [API reference](api/index.md) — complete reference for every type and function.
 - [Format support](formats.md) — coverage matrix and known limitations.
+
+## Binary HWP (development source)
+
+```python
+doc = openhanji.open("report.hwp", with_images=True)
+print(doc.to_json(mode="structured"))
+```
+
+The same model and exporters apply to both formats. Capture the
+`openhanji.parsers.hwp` logger to observe partial extraction, or use
+`strict=True` to reject unsupported content. See [format coverage](formats.md)
+before relying on a particular object type.

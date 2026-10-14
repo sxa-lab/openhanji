@@ -12,3 +12,12 @@ lab_*.hwpx  — Lab (real) documents
     These reflect the full HWPX structure including proper package metadata, style tables, and numbering
     definitions. 
 
+
+Binary HWP fixtures
+===================
+Synthetic OLE/HWP files are built at test runtime by tests/helpers/hwp_fixtures.py,
+including mini-stream and regular FAT storage. These exercise extraction rather
+than Hancom rendering and need not satisfy Hancom's complete document semantics.
+Any checked-in sxa_*.hwp fixtures must contain only deliberately synthetic data.
+Private client documents and their outputs must never be checked in. Genuine
+lab_*.hwp fixtures require safe, documented provenance and trusted expected content.

@@ -37,7 +37,7 @@ binary reads from the zip. `heading_detection` is typed as
 3. Wire dispatch into `openhanji.open()` by adding the extension to
    the supported set and lazily importing the parser class.
 
-The v0.2 plan for `.hwp` binary support follows exactly this shape.
+The binary `.hwp` parser follows exactly this shape.
 
 ---
 
@@ -162,3 +162,12 @@ Holds the three fields the walker needs per paragraph: `outline_level`
 takes precedence over the `outlineLevel` attribute. The child element
 is the more explicit structural signal; the attribute is the fallback
 for older documents that don't include it.
+
+## `HwpParser`
+
+::: openhanji.parsers.hwp.HwpParser
+
+Reads native OLE/DEFLATE binary records into the same `Document` model,
+using the same constructor options. See [HWP coverage](../formats.md#binary-hwp-coverage-development-branch)
+for implemented features, errors, and outstanding validation. It is independent
+of the HWPX XML parser and does not invoke a converter.
