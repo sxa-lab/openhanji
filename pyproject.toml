@@ -27,6 +27,7 @@ classifiers = [
 requires-python = ">=3.10"
 dependencies = [
     "click>=8.3.3",
+    "olefile>=0.47",
 ]
 
 [project.optional-dependencies]
