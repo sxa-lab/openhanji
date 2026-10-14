@@ -70,7 +70,7 @@ def extract(
 ) -> None:
     """Extract document content as markdown, json, or text.
 
-    PATH may be a single .hwpx file or a directory. In directory mode --out
+    PATH may be a single .hwp or .hwpx file or a directory. In directory mode --out
     is required and must point to an (existing or new) directory.
     """
     fmt = format.lower()
@@ -79,24 +79,47 @@ def extract(
         if out is None:
             click.echo("Error: --out is required when PATH is a directory.", err=True)
             sys.exit(1)
-        out.mkdir(parents=True, exist_ok=True)
-        files = sorted(path.rglob("*.hwpx"))
+        output_root = out.resolve()
+        input_root = path.resolve()
+        nested_output = (
+            output_root != input_root and output_root.is_relative_to(input_root)
+        )
+        files = sorted(
+            source
+            for source in path.rglob("*")
+            if source.is_file()
+            and source.suffix.lower() in {".hwp", ".hwpx"}
+            and not (nested_output and source.resolve().is_relative_to(output_root))
+        )
         if not files:
-            click.echo(f"No .hwpx files found in {path}", err=True)
+            click.echo(f"No .hwp or .hwpx files found in {path}", err=True)
             sys.exit(1)
+        destinations: dict[str, pathlib.Path] = {}
+        jobs: list[tuple[pathlib.Path, pathlib.Path]] = []
+        for source in files:
+            dest = out / source.relative_to(path).with_suffix(_EXT_MAP[fmt])
+            key = str(dest.resolve()).casefold()
+            if key in destinations:
+                click.echo(
+                    f"Error: output collision: {destinations[key]} and {source}",
+                    err=True,
+                )
+                sys.exit(1)
+            destinations[key] = source
+            jobs.append((source, dest))
         hd = cast(HeadingDetection, heading_detection)
         errors = 0
-        for hwpx in files:
+        for source, dest in jobs:
             try:
                 doc = openhanji.open(
-                    hwpx, strict=strict, with_images=with_images, heading_detection=hd
+                    source, strict=strict, with_images=with_images, heading_detection=hd
                 )
             except (openhanji.OpenHanjiError, FileNotFoundError) as exc:
-                click.echo(f"Error [{hwpx.name}]: {exc}", err=True)
+                click.echo(f"Error [{source.name}]: {exc}", err=True)
                 errors += 1
                 continue
             output = _render(doc, fmt)
-            dest = out / (hwpx.stem + _EXT_MAP[fmt])
+            dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(output, encoding="utf-8")
             click.echo(f"Written to {dest}")
         if errors:
