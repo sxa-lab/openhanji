@@ -41,7 +41,7 @@ __all__ = [
     "UnknownRecordError",
 ]
 
-_SUPPORTED_V01 = {".hwpx"}
+_SUPPORTED_FORMATS = {".hwpx", ".hwp"}
 
 
 _HEADING_DETECTION_VALUES = frozenset({"auto", "structural", "none"})
@@ -63,10 +63,20 @@ def open(
     if not path.exists():
         raise FileNotFoundError(f"No such file: {path}")
     suffix = path.suffix.lower()
-    if suffix not in _SUPPORTED_V01:
+    if suffix not in _SUPPORTED_FORMATS:
         raise NotSupportedError(f"{suffix!r} is not supported.")
-    from openhanji.parsers.hwpx import HwpxParser
-    parser = HwpxParser(
+    from openhanji.parsers.base import BaseParser
+
+    parser_type: type[BaseParser]
+    if suffix == ".hwp":
+        from openhanji.parsers.hwp import HwpParser
+
+        parser_type = HwpParser
+    else:
+        from openhanji.parsers.hwpx import HwpxParser
+
+        parser_type = HwpxParser
+    parser = parser_type(
         strict=strict,
         with_images=with_images,
         heading_detection=heading_detection,

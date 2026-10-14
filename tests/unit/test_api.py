@@ -37,10 +37,10 @@ def _heading(level: int, text: str) -> Paragraph:
 
 
 #errors
-def test_open_hwp_raises_not_supported(tmp_path):
+def test_open_truncated_hwp_raises_corruption(tmp_path):
     fake = tmp_path / "test.hwp"
     fake.write_bytes(b"\xd0\xcf\x11\xe0")
-    with pytest.raises(NotSupportedError):
+    with pytest.raises(openhanji.CorruptedFileError):
         openhanji.open(fake)
 
 
