@@ -619,8 +619,8 @@ class HwpxParser(BaseParser):
                         char_shapes.get(ref) if char_shapes and ref else None
                     ) or fmt
                     walk(child, next_fmt)
-                elif tag == "t" and child.text:
-                    append_text(child.text, fmt)
+                elif tag == "t":
+                    append_text(self._text_content(child), fmt)
                 elif tag == "lineBreak":
                     append_text("\n", fmt)
                 elif tag in _SPACE_TAGS:
@@ -653,6 +653,19 @@ class HwpxParser(BaseParser):
         walk(p)
         flush_paragraph()
         return blocks
+
+    @staticmethod
+    def _text_content(elem: ET.Element) -> str:
+        """Read mixed text without losing inline separators or their tails."""
+        parts = [elem.text or ""]
+        for child in elem:
+            tag = _strip_ns(child.tag)
+            if tag == "lineBreak":
+                parts.append("\n")
+            elif tag in _SPACE_TAGS:
+                parts.append(" ")
+            parts.append(child.tail or "")
+        return "".join(parts)
 
     def _extract_control_text(
         self,
@@ -688,18 +701,21 @@ class HwpxParser(BaseParser):
                     char_shapes.get(ref) if char_shapes and ref else None
                 ) or _run_fmt
                 self._collect_text(child, text_parts, runs, char_shapes, fmt)
-            elif tag == "t" and child.text:
+            elif tag == "t":
+                text = self._text_content(child)
                 fmt = _run_fmt or CharShape()
                 runs.append(Run(
-                    text=child.text,
+                    text=text,
                     bold=fmt.bold, italic=fmt.italic, underline=fmt.underline,
                     font_size=fmt.font_size, color=fmt.color, font_face=fmt.font_face,
                 ))
-                text_parts.append(child.text)
+                text_parts.append(text)
             elif tag == "lineBreak":
                 text_parts.append("\n")
+                runs.append(Run(text="\n"))
             elif tag in _SPACE_TAGS:
                 text_parts.append(" ")
+                runs.append(Run(text=" "))
             elif tag in _TEXT_BOX_TAGS:
                 #Text boxes keep paragraph structure internally; inline the text here.
                 gso_parts: list[str] = []
@@ -836,8 +852,8 @@ class HwpxParser(BaseParser):
                 if shape.bold:
                     is_bold = True
             for t_elem in run_elem:
-                if _strip_ns(t_elem.tag) == "t" and t_elem.text:
-                    total_text_len += len(t_elem.text)
+                if _strip_ns(t_elem.tag) == "t":
+                    total_text_len += len(self._text_content(t_elem))
 
         if not sizes or total_text_len > 120:
             return None
