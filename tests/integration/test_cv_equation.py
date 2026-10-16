@@ -76,26 +76,26 @@ class DescribeMetadata:
 class DescribeFooter:
     """Footer contains a Paragraph, an ImageRef, and a Paragraph with a link."""
 
-    def it_has_three_footer_blocks(self, doc):
-        assert len(doc.footers) == 3
+    def it_has_four_footer_blocks_including_automatic_number(self, doc):
+        assert len(doc.footers) == 4
 
     def it_first_footer_block_is_paragraph(self, doc):
         assert isinstance(doc.footers[0], Paragraph)
 
-    def it_second_footer_block_is_imageref(self, doc):
-        assert isinstance(doc.footers[1], ImageRef)
+    def it_third_footer_block_is_imageref(self, doc):
+        assert isinstance(doc.footers[2], ImageRef)
 
-    def it_third_footer_block_is_paragraph(self, doc):
-        assert isinstance(doc.footers[2], Paragraph)
+    def it_fourth_footer_block_is_paragraph(self, doc):
+        assert isinstance(doc.footers[3], Paragraph)
 
-    def it_third_footer_paragraph_has_hyperlink(self, doc):
-        para = doc.footers[2]
+    def it_fourth_footer_paragraph_has_hyperlink(self, doc):
+        para = doc.footers[3]
         assert isinstance(para, Paragraph)
         hrefs = [r.href for r in para.runs if r.href]
         assert hrefs
 
     def it_footer_link_points_to_sxa_lab(self, doc):
-        para = doc.footers[2]
+        para = doc.footers[3]
         assert isinstance(para, Paragraph)
         hrefs = [r.href for r in para.runs if r.href]
         assert any("sxa-lab" in h for h in hrefs)
@@ -116,13 +116,13 @@ class DescribeHeadings:
 
 class DescribeEquation:
 
-    def it_equation_renders_as_placeholder(self, doc):
-        equation_paras = [p for p in doc.paragraphs if p.text == "[수식]"]
-        assert equation_paras, "expected at least one equation placeholder paragraph"
+    def it_equation_preserves_source_expression(self, doc):
+        equation_paras = [p for p in doc.paragraphs if p.text.startswith("[수식: ")]
+        assert equation_paras, "expected at least one preserved equation expression"
 
     def it_equation_placeholder_is_body_style(self, doc):
         for p in doc.paragraphs:
-            if p.text == "[수식]":
+            if p.text.startswith("[수식: "):
                 assert p.style == ParagraphStyle.BODY
 
 
@@ -178,14 +178,14 @@ class DescribeOutputFormats:
         assert doc.to_markdown().strip()
 
     def it_to_markdown_has_footer_comment(self, doc):
-        assert "<!-- footer:" in doc.to_markdown()
+        assert "<!-- footer -->" in doc.to_markdown()
 
     def it_to_markdown_has_hash_headings(self, doc):
         assert any(l.startswith("#") for l in doc.to_markdown().splitlines())
 
     def it_to_markdown_footer_contains_link_text(self, doc):
-        # footer runs are flattened to plain text in markdown (no run-level formatting)
-        assert "and a link here" in doc.to_markdown()
+        # Mixed footer blocks retain links and images in Markdown.
+        assert "and a link [here](https://github.com/sxa-lab)" in doc.to_markdown()
 
     def it_to_text_is_non_empty(self, doc):
         assert doc.to_text().strip()

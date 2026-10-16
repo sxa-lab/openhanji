@@ -107,15 +107,17 @@ See [`Run`](api/document.md#run) for the full field reference.
 
 ## Special content
 
-**Equations** are inlined as `[수식]` at their position in the paragraph
-flow. HWPX stores formula content in Hancom's proprietary notation;
-the formula itself is not extracted.
+**Equations** preserve available source expressions as `[수식: expression]`.
+The expression remains in Hancom notation; it is not evaluated. `[수식]`
+is used only when expression text is unavailable.
 
 **Footnotes and endnotes** are inlined as `[footnote: text]` /
 `[endnote: text]` at the point of the reference.
 
-**Text boxes** are inlined at the position where they are anchored in
-the flow.
+**Text boxes** retain paragraphs, nested tables and images at their source
+anchor. Complex notes likewise retain structured blocks. Cached category
+charts are extracted as labelled data tables. See [format coverage](formats.md)
+for limitations and strict-mode reporting.
 
 ## Images
 

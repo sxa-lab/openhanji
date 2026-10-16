@@ -128,7 +128,10 @@ What the v0.1.0 HWPX parser extracts and preserves:
 - Cell content as ordered `Cell.blocks` (preserves nested tables and
   images in their original position).
 - `cell.text` recursively flattens the cell to plain text.
-- Table captions when present.
+- Table captions when present, including text nested in caption sublists.
+- Tables and images inside drawing/text-box sublists retain their block structure.
+- Cached category-chart series become tables labelled `Chart data`. Numeric strings
+  are preserved as stored; formulas are not evaluated or refreshed.
 
 ### Images
 
@@ -150,17 +153,19 @@ What the v0.1.0 HWPX parser extracts and preserves:
 
 ## Inline content handling
 
-Certain inline content types are extracted as labelled text rather than
-separate structural nodes:
-
-- **Footnotes and endnotes** — extracted at the point of reference,
-  wrapped as `[footnote: text]` / `[endnote: text]`. No separate
-  footnote list in the output.
-- **Equations** — emit `[수식]` at the equation's position. HWPX stores
-  formula content in Hancom's proprietary `<hp:script>` notation; it is
-  not extracted.
-- **Text boxes and drawing text** — extracted inline at the position
-  the object appears in the paragraph flow.
+- **Footnotes and endnotes** — extracted at the reference point. A simple
+  note is labelled `[footnote: text]` / `[endnote: text]`; complex notes
+  retain paragraphs, tables and images between labelled boundary paragraphs.
+- **Equations** — preserve the available Hancom script as `[수식: expression]`.
+  `[수식]` is used only when no expression text is available. Expressions are
+  neither evaluated nor translated into LaTeX/MathML.
+- **Text boxes and drawing text** — preserve ordered paragraphs, tables and
+  images at their source anchor, including objects nested inside table cells.
+- **Automatic numbers** — preserve stored decimal values and prefix/suffix
+  characters. Pagination is not recalculated; unsupported number styles are
+  reported and retain the decimal value in default mode.
+- **Hyperlinks** — continue across paragraphs within a section, cell, header,
+  footer or text box. Independent regions do not share open hyperlink state.
 
 ## Body ordering
 
@@ -170,27 +175,40 @@ In HWPX files a section heading `<hp:p>` sometimes appears in the XML
 order exactly. Consumers that need heading-before-content order should
 reorder by walking `blocks` and looking ahead for heading/table pairs.
 
-## Known limitations (v0.1.0)
+## Known limitations
 
 - **Revision tracking is not applied.** `trackChange` markers are
   skipped — the document body reflects the current accepted state of
   the text, not the revision history.
 - **No pure geometry.** Non-text drawing elements (shapes, lines,
   arrows) carry no extractable text and are skipped without warning.
-- **Non-hyperlink field markers are silent.** `FORMULA` and `MEMO`
-  field types carry no extractable text and are ignored. `HYPERLINK`
-  fields are extracted — see [Run-level formatting](#run-level-formatting).
-- **Equations are placeholders only.** HWPX stores equation content in
-  Hancom's proprietary `<hp:script>` notation — a format that is not
-  documented publicly and is not MathML or LaTeX. There is no spec to
-  parse it against, so extracting it would mean either shipping a
-  reverse-engineered formula parser or outputting raw opaque bytes —
-  neither is useful for a text/RAG pipeline. The parser emits `[수식]`
-  at the equation's position to preserve the structural anchor.
+- **Embedded objects and video are not interpreted.** Available child text
+  and previews can be extracted, but embedded binary objects are not exported
+  as attachments. Default mode emits a marker and warning; strict mode raises.
+- **Chart coverage is limited to cached category/value series.** Scatter,
+  multi-level categories, charts without caches, and external workbook
+  recalculation remain unsupported and are reported.
+- **Non-hyperlink computed fields are not evaluated.** Available displayed
+  text is retained. Known unsupported field types are reported.
+- **Complex captions** containing tables or images are flattened to caption
+  text with a warning, or rejected in strict mode.
+- **Symbol-font glyphs** are retained as source Unicode values; private-use
+  characters are not mapped to guessed visual symbols.
 
-Unknown XML elements outside these cases are skipped and logged at
-`WARNING`. Use `strict=True` to escalate them to
-[`UnknownRecordError`](api/exceptions.md#unknownrecorderror).
+Recognized unsupported content produces `WARNING` logs, or
+[`UnknownRecordError`](api/exceptions.md#unknownrecorderror) with `strict=True`.
+Unknown wrappers are traversed for supported descendants; this is not a
+complete XML-schema validator or a guarantee of lossless layout extraction.
+
+## Input limits
+
+ZIP archives are limited to 10,000 parts, 64 MiB per uncompressed part and
+256 MiB total uncompressed size. Each XML part is limited to 128 nesting
+levels and 1,000,000 elements. Chart tables are limited to 50,000 rows
+(including their header), and chart expansion to 1,000,000 elements per
+section. DTDs and encrypted ZIP parts are rejected.
+Limits apply in both modes and raise `NotSupportedError`. Duplicate ZIP part
+names and invalid cell spans raise `CorruptedFileError`.
 
 ## Output format coverage
 
@@ -209,8 +227,8 @@ all binary reads from the zip — `ImageRef` nodes are still present at
 their correct positions but emit `"data": null`.
 
 Headers and footers are included as top-level `"headers"` and `"footers"`
-arrays when non-empty. Each entry follows the same paragraph schema as body
-paragraphs. The keys are omitted entirely when the document has no
+arrays when non-empty. Each entry uses the same paragraph, table or image schema as body
+blocks. The keys are omitted entirely when the document has no
 header/footer content.
 
 ### Markdown
@@ -232,8 +250,10 @@ is read from the zip.
 
 Headers and footers render as HTML comments at the top and bottom of the
 output: `<!-- header: text -->` / `<!-- footer: text -->`. Multiple header
-or footer paragraphs are joined with ` | `. The comments are omitted when
-no header/footer content is present.
+or footer paragraphs are joined with ` | `. Regions containing tables or
+images render their blocks between `<!-- header -->` / `<!-- /header -->`
+(or footer) markers, retaining links and image references. Empty regions
+are omitted.
 
 ### Text
 

@@ -83,24 +83,16 @@ An invalid value raises `ValueError` immediately, before the file is opened.
 
 ### When to use `strict=True`
 
-Default behaviour (`strict=False`) is **never crash on unknown
-content** — unknown XML elements are skipped and logged at `WARNING`.
-This is the right mode for ingestion pipelines processing arbitrary
-HWPX files, where one weird document shouldn't kill the
-batch.
+Default mode retains supported content and logs recognized unsupported objects
+or fields. Strict mode raises `UnknownRecordError` for those cases. Unknown
+wrappers can still be traversed; strict mode is not a lossless-layout guarantee.
 
-Use `strict=True` when you need fail-loud guarantees:
+Malformed section XML is skipped with a warning by default and raises
+`CorruptedFileError` in strict mode. Invalid ZIP containers, invalid cell spans,
+and duplicate ZIP part names raise `CorruptedFileError` in both modes. Archive
+and XML resource limits raise `NotSupportedError` in both modes. These errors
+inherit from `OpenHanjiError`.
 
-- Test suites validating known-good documents.
-- Verification pipelines where unrecognised content indicates a bug.
-- Round-trip tests that need to assert lossless coverage.
-
-In strict mode, unknown XML raises
-[`UnknownRecordError`](exceptions.md#unknownrecorderror) and malformed
-parts raise
-[`CorruptedFileError`](exceptions.md#corruptedfileerror). Both inherit
-from [`OpenHanjiError`](exceptions.md#openhanjierror), so a single
-`except OpenHanjiError:` catches every parser-level failure.
 
 ### Exception hierarchy
 

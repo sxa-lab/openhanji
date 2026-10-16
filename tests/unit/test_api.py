@@ -544,14 +544,16 @@ class DescribeNonParagraphHeaderFooter:
         text = doc.to_text()
         assert "body" in text
 
-    def it_to_markdown_omits_table_from_header_comment(self) -> None:
+    def it_to_markdown_preserves_nonparagraph_header_blocks(self) -> None:
         sec = Section(
             blocks=[Paragraph(text="body")],
             headers=[Paragraph(text="hdr"), Table(rows=[])],
         )
         doc = Document(sections=[sec])
         md = doc.to_markdown()
-        assert "<!-- header: hdr -->" in md
+        assert "<!-- header -->" in md
+        assert "hdr" in md
+        assert "<table>" in md
 
     def it_structured_json_serialises_table_in_header(self) -> None:
         sec = Section(headers=[Table(rows=[])])

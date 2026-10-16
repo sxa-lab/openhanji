@@ -34,11 +34,11 @@ class DescribeStructure:
     def it_has_41_paragraphs(self, doc):
         assert len(doc.paragraphs) == 41
 
-    def it_has_61_tables(self, doc):
-        assert len(doc.tables) == 61
+    def it_has_64_tables_including_chart_data(self, doc):
+        assert len(doc.tables) == 64
 
-    def it_has_103_blocks(self, doc):
-        assert len(doc.blocks) == 103
+    def it_has_106_blocks(self, doc):
+        assert len(doc.blocks) == 106
 
     def it_has_one_image(self, doc):
         assert len(doc.images) == 1
@@ -129,14 +129,16 @@ class DescribeOutputFormats:
 
 class DescribeStrictMode:
 
-    def it_parses_under_strict_true(self):
-        doc = openhanji.open(FIXTURE, strict=True)
-        assert len(doc.blocks) == 103
+    def it_reports_unsupported_embedded_objects_in_strict_mode(self):
+        with pytest.raises(openhanji.UnknownRecordError, match="ole"):
+            openhanji.open(FIXTURE, strict=True)
 
-    def it_block_count_unchanged_in_strict_mode(self):
-        assert len(openhanji.open(FIXTURE).blocks) == len(
-            openhanji.open(FIXTURE, strict=True).blocks
-        )
+    def it_preserves_three_cached_charts_in_default_mode(self):
+        doc = openhanji.open(FIXTURE)
+        charts = [t for t in doc.tables if (t.caption or "").startswith("Chart data")]
+        assert len(charts) == 3
+        assert charts[0].rows[1].cells[0].text == "매출"
+        assert charts[0].rows[1].cells[2].text == "55000"
 
 
 class DescribeHeadingDetection:
