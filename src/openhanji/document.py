@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
-from dataclasses import dataclass, field
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import Enum
+from pathlib import Path
 from typing import Literal
+
+from openhanji.diagnostics import ExtractionReport
 
 JsonMode = Literal["flat", "structured"]
 
@@ -30,10 +35,14 @@ class Run:
     bold: bool = False
     italic: bool = False
     underline: bool = False
-    font_size: float | None = None   #points
-    color: str | None = None         #hex e.g. "#FF0000"
-    font_face: str | None = None     #resolved Hangul font face
-    href: str | None = None          #set when run is inside a HYPERLINK field
+    font_size: float | None = None  # points
+    color: str | None = None  # hex e.g. "#FF0000"
+    font_face: str | None = None  # resolved Hangul font face
+    href: str | None = None  # set when run is inside a HYPERLINK field
+    semantic: dict[str, object] | None = None
+    children: list[Paragraph | Table | ImageRef | Drawing] = field(default_factory=list)
+
+    revision: dict[str, object] | None = None
 
     def to_dict(self) -> dict[str, object]:
         d: dict[str, object] = {"text": self.text}
@@ -63,14 +72,13 @@ class Paragraph:
     index: int = 0
     align: str | None = None
     style_name: str | None = None
+    source_ref: str | None = None
 
     def __post_init__(self) -> None:
         if self.runs:
             joined = "".join(r.text for r in self.runs)
             if self.text != joined:
-                raise ValueError(
-                    f"Paragraph.text {self.text!r} != run join {joined!r}"
-                )
+                raise ValueError(f"Paragraph.text {self.text!r} != run join {joined!r}")
 
     def to_dict(self) -> dict[str, object]:
         d: dict[str, object] = {
@@ -79,7 +87,7 @@ class Paragraph:
             "style": self.style.value,
             "level": self.level,
             "text": self.text,
-            "runs": [r.to_dict() for r in self.runs],
+            "runs": [r.to_dict() for r in self.runs if r.text or r.semantic is None],
         }
         if self.align is not None:
             d["align"] = self.align
@@ -92,19 +100,26 @@ class Paragraph:
 class Cell:
     col_span: int = 1
     row_span: int = 1
-    blocks: list[Paragraph | Table | ImageRef] = field(default_factory=list)
+    blocks: list[Paragraph | Table | ImageRef | Drawing] = field(default_factory=list)
+    row: int | None = None
+    column: int | None = None
+    is_header: bool | None = None
 
     @property
     def paragraphs(self) -> list[Paragraph]:
-        return [b for b in self.blocks if isinstance(b, Paragraph)]
+        return [
+            b
+            for b in flatten_drawings(self.blocks)
+            if isinstance(b, Paragraph) and not _metadata_only(b)
+        ]
 
     @property
     def tables(self) -> list[Table]:
-        return [b for b in self.blocks if isinstance(b, Table)]
+        return [b for b in flatten_drawings(self.blocks) if isinstance(b, Table)]
 
     @property
     def images(self) -> list[ImageRef]:
-        return [b for b in self.blocks if isinstance(b, ImageRef)]
+        return [b for b in flatten_drawings(self.blocks) if isinstance(b, ImageRef)]
 
     @property
     def text(self) -> str:
@@ -115,7 +130,11 @@ class Cell:
             "text": self.text,
             "col_span": self.col_span,
             "row_span": self.row_span,
-            "blocks": [b.to_dict() for b in self.blocks],
+            "blocks": [
+                b.to_dict()
+                for b in flatten_drawings(self.blocks)
+                if not _metadata_only(b)
+            ],
         }
 
 
@@ -129,28 +148,61 @@ class Table:
     rows: list[Row] = field(default_factory=list)
     caption: str | None = None
     index: int = 0
+    source_ref: str | None = None
+    header_rows: tuple[int, ...] | None = None
+    repeat_header: bool = False
+    caption_blocks: list[Paragraph | Table | ImageRef | Drawing] = field(
+        default_factory=list
+    )
+    semantic: dict[str, object] | None = None
+
+    def grid(self, *, max_positions: int = 1_000_000) -> dict[tuple[int, int], Cell]:
+        """Map occupied coordinates to owning cells, preserving merged ownership."""
+        grid: dict[tuple[int, int], Cell] = {}
+        for ri, row in enumerate(self.rows):
+            column = 0
+            for cell in row.cells:
+                row_index = cell.row if cell.row is not None else ri
+                if cell.column is None:
+                    while (row_index, column) in grid:
+                        column += 1
+                else:
+                    column = cell.column
+                if min(row_index, column) < 0 or min(cell.row_span, cell.col_span) < 1:
+                    raise ValueError("Invalid table coordinates or spans")
+                if cell.row_span * cell.col_span > max_positions - len(grid):
+                    raise ValueError("Table grid position limit")
+                for r in range(row_index, row_index + cell.row_span):
+                    for c in range(column, column + cell.col_span):
+                        if (r, c) in grid:
+                            raise ValueError("Overlapping table cells")
+                        grid[r, c] = cell
+                column += cell.col_span
+        return grid
 
     def to_dict(self) -> dict[str, object]:
         return {
             "type": "table",
             "index": self.index,
             "caption": self.caption,
-            "rows": [
-                {"cells": [c.to_dict() for c in row.cells]}
-                for row in self.rows
-            ],
+            "rows": [{"cells": [c.to_dict() for c in row.cells]} for row in self.rows],
         }
 
 
 @dataclass
 class ImageRef:
     index: int = 0
-    image_seq: int = 0  #document-global counter for placeholder names
+    image_seq: int = 0  # document-global counter for placeholder names
     caption: str | None = None
     width: int | None = None
     height: int | None = None
     data: bytes | None = None
-    format: str | None = None  #e.g. "png", "jpg", "bmp"
+    format: str | None = None  # e.g. "png", "jpg", "bmp"
+    source_ref: str | None = None
+    source_resource: str | None = None
+    caption_blocks: list[Paragraph | Table | ImageRef | Drawing] = field(
+        default_factory=list
+    )
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -165,41 +217,109 @@ class ImageRef:
 
 
 @dataclass
-class Section:
-    blocks: list[Paragraph | Table | ImageRef] = field(default_factory=list)
-    headers: list[Paragraph | Table | ImageRef] = field(default_factory=list)
-    footers: list[Paragraph | Table | ImageRef] = field(default_factory=list)
+class Drawing:
+    """Owned drawing content; source properties do not imply rendered geometry."""
+
+    kind: str = "shape"
+    children: list[Paragraph | Table | ImageRef | Drawing] = field(default_factory=list)
+    caption_blocks: list[Paragraph | Table | ImageRef | Drawing] = field(
+        default_factory=list
+    )
+    width: int | None = None
+    height: int | None = None
+    source_ref: str | None = None
+    source_properties: dict[str, object] = field(default_factory=dict)
     index: int = 0
-    source_path: str | None = None  #e.g. "Contents/section0.xml"
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "type": "drawing",
+            "kind": self.kind,
+            "index": self.index,
+            "width": self.width,
+            "height": self.height,
+            "source_properties": self.source_properties,
+            "children": [item.to_dict() for item in self.children],
+            "caption_blocks": [item.to_dict() for item in self.caption_blocks],
+        }
+
+
+def flatten_drawings(
+    blocks: Sequence[Paragraph | Table | ImageRef | Drawing],
+) -> Iterator[Paragraph | Table | ImageRef]:
+    """Project drawing wrappers transparently, without flattening table cells."""
+    active: set[int] = set()
+
+    def visit(
+        items: Sequence[Paragraph | Table | ImageRef | Drawing],
+    ) -> Iterator[Paragraph | Table | ImageRef]:
+        for item in items:
+            if isinstance(item, Drawing):
+                if id(item) in active:
+                    raise ValueError("Document drawing cycle")
+                active.add(id(item))
+                yield from visit(item.children)
+                yield from visit(item.caption_blocks)
+                active.remove(id(item))
+            else:
+                yield item
+
+    yield from visit(blocks)
+
+
+@dataclass
+class Section:
+    blocks: list[Paragraph | Table | ImageRef | Drawing] = field(default_factory=list)
+    headers: list[Paragraph | Table | ImageRef | Drawing] = field(default_factory=list)
+    footers: list[Paragraph | Table | ImageRef | Drawing] = field(default_factory=list)
+    index: int = 0
+    source_path: str | None = None  # e.g. "Contents/section0.xml"
+    annotations: list[dict[str, object]] = field(default_factory=list)
 
     @property
     def paragraphs(self) -> list[Paragraph]:
-        return [b for b in self.blocks if isinstance(b, Paragraph)]
+        return [
+            b
+            for b in flatten_drawings(self.blocks)
+            if isinstance(b, Paragraph) and not _metadata_only(b)
+        ]
 
     @property
     def tables(self) -> list[Table]:
-        return [b for b in self.blocks if isinstance(b, Table)]
+        return [b for b in flatten_drawings(self.blocks) if isinstance(b, Table)]
 
     @property
     def images(self) -> list[ImageRef]:
-        return [b for b in self.blocks if isinstance(b, ImageRef)]
+        return [b for b in flatten_drawings(self.blocks) if isinstance(b, ImageRef)]
 
     def to_dict(self) -> dict[str, object]:
         d: dict[str, object] = {
             "index": self.index,
             "source_path": self.source_path,
-            "blocks": [b.to_dict() for b in self.blocks],
+            "blocks": [
+                b.to_dict()
+                for b in flatten_drawings(self.blocks)
+                if not _metadata_only(b)
+            ],
         }
         if self.headers:
-            d["headers"] = [b.to_dict() for b in self.headers]
+            d["headers"] = [
+                b.to_dict()
+                for b in flatten_drawings(self.headers)
+                if not _metadata_only(b)
+            ]
         if self.footers:
-            d["footers"] = [b.to_dict() for b in self.footers]
+            d["footers"] = [
+                b.to_dict()
+                for b in flatten_drawings(self.footers)
+                if not _metadata_only(b)
+            ]
         return d
 
 
-def _blocks_to_plain_text(blocks: list[Paragraph | Table | ImageRef]) -> str:
+def _blocks_to_plain_text(blocks: list[Paragraph | Table | ImageRef | Drawing]) -> str:
     parts: list[str] = []
-    for block in blocks:
+    for block in flatten_drawings(blocks):
         if isinstance(block, Paragraph):
             if block.text:
                 parts.append(block.text)
@@ -207,8 +327,7 @@ def _blocks_to_plain_text(blocks: list[Paragraph | Table | ImageRef]) -> str:
             if block.caption:
                 parts.append(block.caption)
             row_lines = [
-                "\t".join(cell.text for cell in row.cells)
-                for row in block.rows
+                "\t".join(cell.text for cell in row.cells) for row in block.rows
             ]
             table_text = "\n".join(line for line in row_lines if line)
             if table_text:
@@ -241,54 +360,340 @@ class Metadata:
 
 
 class Document:
-
     def __init__(
         self,
         metadata: Metadata | None = None,
         sections: list[Section] | None = None,
-        body: list[Paragraph | Table | ImageRef] | None = None,
+        body: list[Paragraph | Table | ImageRef | Drawing] | None = None,
+        report: ExtractionReport | None = None,
     ) -> None:
+        self.report = report if report is not None else ExtractionReport()
         self.metadata: Metadata = metadata or Metadata()
         if sections is not None:
             self.sections: list[Section] = sections
         elif body is not None:
-            #Wrap a flat block list into a single anonymous section.
+            # Wrap a flat block list into a single anonymous section.
             self.sections = [Section(blocks=body)]
         else:
             self.sections = []
 
     @property
     def paragraphs(self) -> list[Paragraph]:
-        return [b for s in self.sections for b in s.blocks if isinstance(b, Paragraph)]
+        return [
+            b
+            for s in self.sections
+            for b in flatten_drawings(s.blocks)
+            if isinstance(b, Paragraph) and not _metadata_only(b)
+        ]
 
     @property
     def tables(self) -> list[Table]:
-        return [b for s in self.sections for b in s.blocks if isinstance(b, Table)]
+        return [
+            b
+            for s in self.sections
+            for b in flatten_drawings(s.blocks)
+            if isinstance(b, Table)
+        ]
 
     @property
     def images(self) -> list[ImageRef]:
-        return [b for s in self.sections for b in s.blocks if isinstance(b, ImageRef)]
+        return [
+            b
+            for s in self.sections
+            for b in flatten_drawings(s.blocks)
+            if isinstance(b, ImageRef)
+        ]
 
     @property
     def headers(self) -> list[Paragraph | Table | ImageRef]:
-        return [b for s in self.sections for b in s.headers]
+        return [b for s in self.sections for b in flatten_drawings(s.headers)]
 
     @property
     def footers(self) -> list[Paragraph | Table | ImageRef]:
-        return [b for s in self.sections for b in s.footers]
+        return [b for s in self.sections for b in flatten_drawings(s.footers)]
 
     @property
     def blocks(self) -> list[Paragraph | Table | ImageRef]:
         """Flattened ordered list of all top-level blocks across all sections."""
-        return [b for s in self.sections for b in s.blocks]
+        return [
+            b
+            for s in self.sections
+            for b in flatten_drawings(s.blocks)
+            if not _metadata_only(b)
+        ]
+
+    def walk(self) -> Iterator[NodeVisit]:
+        """Visit content once in region order, including nested table cells.
+
+        IDs describe semantic ownership paths, not physical source offsets.
+        Source paths identify the owning section; finer offsets are optional.
+        """
+        seen: set[int] = set()
+
+        def visit(
+            blocks: list[Paragraph | Table | ImageRef | Drawing],
+            path: str,
+            source: str | None,
+            parent: str | None,
+        ) -> Iterator[NodeVisit]:
+            for index, node in enumerate(blocks):
+                identity = id(node)
+                if identity in seen:
+                    raise ValueError("Document node has multiple owners or a cycle")
+                seen.add(identity)
+                node_id = f"{path}/{index}"
+                yield NodeVisit(node, node_id, parent, source)
+                if isinstance(node, Drawing):
+                    yield from visit(
+                        node.children, f"{node_id}/children", source, node_id
+                    )
+                if isinstance(node, (Table, ImageRef, Drawing)):
+                    yield from visit(
+                        node.caption_blocks, f"{node_id}/caption", source, node_id
+                    )
+                if isinstance(node, Paragraph):
+                    for run_index, run in enumerate(node.runs):
+                        yield from visit(
+                            run.children,
+                            f"{node_id}/runs/{run_index}/children",
+                            source,
+                            node_id,
+                        )
+                if isinstance(node, Table):
+                    for row_index, row in enumerate(node.rows):
+                        for cell_index, cell in enumerate(row.cells):
+                            cell_path = f"{node_id}/rows/{row_index}/cells/{cell_index}"
+                            yield from visit(cell.blocks, cell_path, source, node_id)
+
+        for index, section in enumerate(self.sections):
+            for region in ("headers", "blocks", "footers"):
+                yield from visit(
+                    getattr(section, region),
+                    f"sections/{index}/{region}",
+                    section.source_path,
+                    None,
+                )
+
+    def iter_tables(self) -> Iterator[Table]:
+        for visit in self.walk():
+            if isinstance(visit.node, Table):
+                yield visit.node
+
+    def iter_images(self) -> Iterator[ImageRef]:
+        for visit in self.walk():
+            if isinstance(visit.node, ImageRef):
+                yield visit.node
+
+    def export_assets(self, directory: str | Path) -> dict[str, str]:
+        """Write loaded image payloads once by digest; never use source filenames."""
+        destination = Path(directory)
+        destination.mkdir(parents=True, exist_ok=True)
+        result: dict[str, str] = {}
+        for image in self.iter_images():
+            if image.data is None:
+                continue
+            digest = hashlib.sha256(image.data).hexdigest()
+            if digest in result:
+                continue
+            suffix = image.format or "bin"
+            if not suffix.isascii() or not suffix.isalnum():
+                suffix = "bin"
+            target = destination / f"{digest}.{suffix}"
+            try:
+                with target.open("xb") as output:
+                    output.write(image.data)
+            except FileExistsError:
+                if target.is_symlink() or target.read_bytes() != image.data:
+                    raise ValueError(f"Asset destination conflict: {target}") from None
+            result[digest] = str(target)
+        return result
+
+    def iter_fields(self, name: str | None = None) -> Iterator[dict[str, object]]:
+        """Yield preserved field starts with owner and source context."""
+        for visit in self.walk():
+            if isinstance(visit.node, Paragraph):
+                for index, run in enumerate(visit.node.runs):
+                    if (run.semantic or {}).get("type") != "field_start":
+                        continue
+                    assert run.semantic is not None
+                    if name is not None and run.semantic.get("name") != name:
+                        continue
+                    yield {
+                        **run.semantic,
+                        "owner_id": visit.node_id,
+                        "run_index": index,
+                        "source_part": visit.source_path,
+                    }
+
+    def _rich_dict(self, asset_policy: str = "reference") -> dict[str, object]:
+        resources: dict[str, object] = {}
+        nodes: list[dict[str, object]] = []
+        for visit in self.walk():
+            value: dict[str, object]
+            if isinstance(visit.node, Drawing):
+                drawing = visit.node
+                value = {
+                    "type": "drawing",
+                    "kind": drawing.kind,
+                    "index": drawing.index,
+                    "width": drawing.width,
+                    "height": drawing.height,
+                    "source_properties": drawing.source_properties,
+                    "children": [
+                        f"{visit.node_id}/children/{i}"
+                        for i in range(len(drawing.children))
+                    ],
+                }
+            elif isinstance(visit.node, Table):
+                value = {
+                    "type": "table",
+                    "index": visit.node.index,
+                    "caption": visit.node.caption,
+                    "header_rows": list(visit.node.header_rows or ()),
+                    "repeat_header": visit.node.repeat_header,
+                }
+                # Children are owned by their paths, not duplicated in each node.
+                value["rows"] = [
+                    {
+                        "cells": [
+                            {
+                                "row": cell.row,
+                                "column": cell.column,
+                                "is_header": cell.is_header,
+                                "row_span": cell.row_span,
+                                "col_span": cell.col_span,
+                                "children": [
+                                    f"{visit.node_id}/rows/{ri}/cells/{ci}/{bi}"
+                                    for bi in range(len(cell.blocks))
+                                ],
+                            }
+                            for ci, cell in enumerate(row.cells)
+                        ]
+                    }
+                    for ri, row in enumerate(visit.node.rows)
+                ]
+            elif isinstance(visit.node, ImageRef):
+                image = visit.node
+                resource_id = None
+                if image.data is not None:
+                    resource_id = hashlib.sha256(image.data).hexdigest()
+                    if resource_id not in resources:
+                        resources[resource_id] = {
+                            "sha256": resource_id,
+                            "format": image.format,
+                            "size": len(image.data),
+                            "data": (
+                                base64.b64encode(image.data).decode()
+                                if asset_policy == "inline"
+                                else None
+                            ),
+                        }
+                value = {
+                    "type": "image",
+                    "index": image.index,
+                    "caption": image.caption,
+                    "width": image.width,
+                    "height": image.height,
+                    "format": image.format,
+                    "data": None,
+                    "resource_id": resource_id,
+                    "source_resource": image.source_resource,
+                }
+            else:
+                value = visit.node.to_dict()
+                if isinstance(visit.node, Paragraph):
+                    value["runs"] = [
+                        {
+                            **run.to_dict(),
+                            **({"revision": run.revision} if run.revision else {}),
+                            **(
+                                {"semantic": run.semantic}
+                                if run.semantic is not None
+                                else {}
+                            ),
+                            **(
+                                {
+                                    "children": [
+                                        f"{visit.node_id}/runs/{ri}/children/{ci}"
+                                        for ci in range(len(run.children))
+                                    ]
+                                }
+                                if run.children
+                                else {}
+                            ),
+                        }
+                        for ri, run in enumerate(visit.node.runs)
+                    ]
+            if isinstance(visit.node, (Table, ImageRef, Drawing)):
+                value["caption_children"] = [
+                    f"{visit.node_id}/caption/{ci}"
+                    for ci in range(len(visit.node.caption_blocks))
+                ]
+            if isinstance(visit.node, Table) and visit.node.semantic is not None:
+                value["semantic"] = visit.node.semantic
+            value.update(
+                {
+                    "id": visit.node_id,
+                    "parent_id": visit.parent_id,
+                    "source": {
+                        "part": visit.source_path,
+                        **(
+                            {"location": visit.node.source_ref}
+                            if visit.node.source_ref
+                            else {}
+                        ),
+                    },
+                }
+            )
+            nodes.append(value)
+        return {
+            "schema_version": 2,
+            "metadata": self.metadata.to_dict(),
+            "report": self.report.to_dict(),
+            "nodes": nodes,
+            "resources": resources,
+            "sections": [
+                {
+                    "index": section.index,
+                    "source_path": section.source_path,
+                    "annotations": section.annotations,
+                    **{
+                        region: [
+                            f"sections/{si}/{region}/{bi}"
+                            for bi in range(len(getattr(section, region)))
+                        ]
+                        for region in ("headers", "blocks", "footers")
+                    },
+                }
+                for si, section in enumerate(self.sections)
+            ],
+        }
 
     _JSON_MODES = frozenset({"flat", "structured"})
 
-    def to_json(self, indent: int = 2, *, mode: JsonMode = "flat") -> str:
-        if mode not in self._JSON_MODES:
-            raise ValueError(
-                f"mode must be 'flat' or 'structured'; got {mode!r}"
+    def to_json(
+        self,
+        indent: int = 2,
+        *,
+        mode: JsonMode = "flat",
+        schema_version: int = 1,
+        asset_policy: Literal["reference", "inline"] = "reference",
+    ) -> str:
+        if asset_policy not in {"reference", "inline"}:
+            raise ValueError("asset_policy must be reference or inline")
+        if schema_version == 2:
+            return json.dumps(
+                self._rich_dict(asset_policy),
+                ensure_ascii=False,
+                indent=indent,
             )
+        if schema_version != 1:
+            raise ValueError(f"Unsupported JSON schema version: {schema_version}")
+        if mode not in self._JSON_MODES:
+            raise ValueError(f"mode must be 'flat' or 'structured'; got {mode!r}")
+        from openhanji.compatibility import warn_legacy_json
+
+        warn_legacy_json(mode, stacklevel=3)
         if mode == "structured":
             data: dict[str, object] = {
                 "metadata": self.metadata.to_dict(),
@@ -297,21 +702,131 @@ class Document:
         else:
             data = {
                 "metadata": self.metadata.to_dict(),
-                "body": [b.to_dict() for b in self.blocks],
+                "body": [
+                    b.to_dict()
+                    for b in flatten_drawings(self.blocks)
+                    if not _metadata_only(b)
+                ],
             }
             if self.headers:
-                data["headers"] = [b.to_dict() for b in self.headers]
+                data["headers"] = [
+                    b.to_dict()
+                    for b in flatten_drawings(self.headers)
+                    if not _metadata_only(b)
+                ]
             if self.footers:
-                data["footers"] = [b.to_dict() for b in self.footers]
+                data["footers"] = [
+                    b.to_dict()
+                    for b in flatten_drawings(self.footers)
+                    if not _metadata_only(b)
+                ]
         return json.dumps(data, ensure_ascii=False, indent=indent)
 
-    def to_markdown(self) -> str:
-        from openhanji.converters.markdown import to_markdown
-        return to_markdown(self)
+    def _revision_projection(self, view: str) -> Document:
+        if view not in {"final", "original", "all"}:
+            raise ValueError("revision_view must be final, original or all")
+        if view == "all" or not any(
+            run.revision
+            for visit in self.walk()
+            if isinstance(visit.node, Paragraph)
+            for run in visit.node.runs
+        ):
+            return self
 
-    def to_text(self) -> str:
+        def blocks(
+            items: list[Paragraph | Table | ImageRef | Drawing],
+        ) -> list[Paragraph | Table | ImageRef | Drawing]:
+            result: list[Paragraph | Table | ImageRef | Drawing] = []
+            for item in items:
+                if isinstance(item, Paragraph):
+                    if not item.runs:
+                        result.append(item)
+                        continue
+                    runs = []
+                    for run in item.runs:
+                        ranges = (run.revision or {}).get("ranges", [])
+                        if not isinstance(ranges, list):
+                            raise ValueError("revision ranges must be a list")
+                        excluded = "delete" if view == "final" else "insert"
+                        if any(
+                            isinstance(r, dict) and r.get("kind") == excluded
+                            for r in ranges
+                        ):
+                            continue
+                        children = blocks(run.children)
+                        text = run.text
+                        if run.children:
+                            label = str((run.semantic or {}).get("type", "content"))
+                            content = Document(body=children).to_text(
+                                revision_view="all"
+                            )
+                            text = f"[{label}: {content}]"
+                        runs.append(
+                            replace(run, text=text, children=children, revision=None)
+                        )
+                    result.append(
+                        replace(item, text="".join(r.text for r in runs), runs=runs)
+                    )
+                elif isinstance(item, Drawing):
+                    result.append(
+                        replace(
+                            item,
+                            children=blocks(item.children),
+                            caption_blocks=blocks(item.caption_blocks),
+                        )
+                    )
+                else:
+                    captions = blocks(item.caption_blocks)
+                    caption = item.caption
+                    if item.caption_blocks:
+                        caption = Document(body=captions).to_text(revision_view="all")
+                    if isinstance(item, Table):
+                        result.append(
+                            replace(
+                                item,
+                                caption=caption,
+                                caption_blocks=captions,
+                                rows=[
+                                    replace(
+                                        row,
+                                        cells=[
+                                            replace(cell, blocks=blocks(cell.blocks))
+                                            for cell in row.cells
+                                        ],
+                                    )
+                                    for row in item.rows
+                                ],
+                            )
+                        )
+                    else:
+                        result.append(
+                            replace(item, caption=caption, caption_blocks=captions)
+                        )
+            return result
+
+        return Document(
+            metadata=self.metadata,
+            report=self.report,
+            sections=[
+                replace(
+                    section,
+                    blocks=blocks(section.blocks),
+                    headers=blocks(section.headers),
+                    footers=blocks(section.footers),
+                )
+                for section in self.sections
+            ],
+        )
+
+    def to_markdown(self, *, revision_view: str = "final") -> str:
+        from openhanji.converters.markdown import to_markdown
+
+        return to_markdown(self._revision_projection(revision_view))
+
+    def to_text(self, *, revision_view: str = "final") -> str:
         from openhanji.converters.text import to_text
-        return to_text(self)
+
+        return to_text(self._revision_projection(revision_view))
 
     def __repr__(self) -> str:
         return (
@@ -320,3 +835,29 @@ class Document:
             f"paragraphs={len(self.paragraphs)}, "
             f"tables={len(self.tables)})"
         )
+
+
+def _metadata_only(node: Paragraph | Table | ImageRef | Drawing) -> bool:
+    return (
+        isinstance(node, Paragraph)
+        and not node.text
+        and bool(node.runs)
+        and all(
+            (run.semantic or {}).get("type")
+            in {
+                "layout_control",
+                "unknown_control",
+                "unsupported_control",
+            }
+            and not run.children
+            for run in node.runs
+        )
+    )
+
+
+@dataclass(frozen=True)
+class NodeVisit:
+    node: Paragraph | Table | ImageRef | Drawing
+    node_id: str
+    parent_id: str | None
+    source_path: str | None

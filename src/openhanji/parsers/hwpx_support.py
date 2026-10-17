@@ -1,14 +1,13 @@
 """Support types, constants, and pure helpers for the HWPX parser.
 
-These are split out of `hwpx.py` to keep the main parser file focused on
-the walker/state machine. Anything stateless and reusable across parser
-methods belongs here; anything that touches `self` stays in `HwpxParser`.
+Stateless helpers and shared definitions used by ``HwpxParser``.
 """
 
 from __future__ import annotations
 
 import posixpath
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from openhanji.document import ParagraphStyle
@@ -22,15 +21,15 @@ class CharShape:
     underline: bool = False
     font_size: float | None = None
     color: str | None = None
-    font_face: str | None = None        #Hangul font face
-    font_face_latin: str | None = None  #Latin font face
+    font_face: str | None = None  # Hangul font face
+    font_face_latin: str | None = None  # Latin font face
 
 
 @dataclass
 class ParaShape:
     outline_level: str = ""
-    list_kind: str = ""   # "ordered" | "unordered" | ""
-    align: str = ""       # "left" | "center" | "right" | "justify" | ""
+    list_kind: str = ""  # "ordered" | "unordered" | ""
+    align: str = ""  # "left" | "center" | "right" | "justify" | ""
 
 
 _BULLET_NUM_FORMATS = frozenset({"BULLET", "DISC", "CIRCLE", "SQUARE", "NONE"})
@@ -42,7 +41,7 @@ class HeaderIndex:
     char_shapes: dict[str, CharShape] = field(default_factory=dict)
     para_shapes: dict[str, ParaShape] = field(default_factory=dict)
     styles: dict[str, str] = field(default_factory=dict)
-    #numbering id -> "ordered" | "unordered"
+    # Numbering ID -> "ordered" | "unordered"
     numbering: dict[str, str] = field(default_factory=dict)
 
 
@@ -77,36 +76,61 @@ _HEADING_STYLES = {
     "6": ParagraphStyle.HEADING6,
 }
 
-#Font faces used as heading/title fonts in Korean documents.
-#These never appear on body-text runs in the corpus.
-_HEADING_FONT_FACES = frozenset({
-    "HY헤드라인M", "HY헤드라인B",
-    "HY울릉도M", "HY견고딕",
-    "바탕",
-})
+# Font faces considered heading candidates by the optional heading heuristic.
+_HEADING_FONT_FACES = frozenset(
+    {
+        "HY헤드라인M",
+        "HY헤드라인B",
+        "HY울릉도M",
+        "HY견고딕",
+        "바탕",
+    }
+)
 
-#Fonts that are always body text regardless of size or bold.
-#Short-circuit the heuristic before the size thresholds are checked.
-_BODY_FONT_FACES = frozenset({
-    "맑은 고딕",
-})
+# Font faces excluded from heading inference, regardless of size or weight.
+_BODY_FONT_FACES = frozenset(
+    {
+        "맑은 고딕",
+    }
+)
 
 _SPACE_TAGS = frozenset({"tab", "nbSpace", "fwSpace"})
 
-_SKIP_TAGS = frozenset({
-    "linesegarray", "lineseg", "charShape", "paraShape",
-    "secPr", "borderFill", "fillBrush", "trackChange",
-    "fieldBegin", "fieldEnd", "pageNum",
-    "cellAddr", "cellSpan", "cellSz", "cellMargin",
-    "sz", "pos", "outMargin", "inMargin", "rotationInfo",
-    "orgSz", "curSz", "flip", "offset", "stringParam",
-    "head",
-})
+_SKIP_TAGS = frozenset(
+    {
+        "linesegarray",
+        "lineseg",
+        "charShape",
+        "paraShape",
+        "secPr",
+        "borderFill",
+        "fillBrush",
+        "trackChange",
+        "fieldBegin",
+        "fieldEnd",
+        "pageNum",
+        "cellAddr",
+        "cellSpan",
+        "cellSz",
+        "cellMargin",
+        "sz",
+        "pos",
+        "outMargin",
+        "inMargin",
+        "rotationInfo",
+        "orgSz",
+        "curSz",
+        "flip",
+        "offset",
+        "stringParam",
+        "head",
+    }
+)
 
 _INLINE_OBJECT_TAGS = frozenset({"tbl", "pic", "img", "image"})
 _TEXT_BOX_TAGS = frozenset({"gso", "drawText"})
 
-#Tags whose text content is extracted with a label prefix.
+# Tags whose text content is extracted with a label prefix.
 _NOTE_TAGS = frozenset({"footnote", "endnote", "footNote", "endNote"})
 _EQUATION_TAGS = frozenset({"equation", "equationObject"})
 
@@ -114,18 +138,28 @@ _EQUATION_TAGS = frozenset({"equation", "equationObject"})
 class BoundedXmlBuilder(ET.TreeBuilder):
     """Bound XML structure as it is built and reject entity declarations."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        max_depth: int = 128,
+        max_elements: int = 1_000_000,
+        checkpoint: Callable[[], None] | None = None,
+    ) -> None:
         super().__init__()
+        self.max_depth = max_depth
+        self.max_elements = max_elements
         self.depth = 0
         self.elements = 0
+        self.checkpoint = checkpoint
 
     def start(self, tag: str, attrs: dict[str, str]) -> ET.Element:
         self.depth += 1
         self.elements += 1
-        if self.depth > 128:
-            raise NotSupportedError("HWPX XML depth limit (128)")
-        if self.elements > 1_000_000:
-            raise NotSupportedError("HWPX XML element limit (1000000)")
+        if self.checkpoint is not None and self.elements % 128 == 0:
+            self.checkpoint()
+        if self.depth > self.max_depth:
+            raise NotSupportedError(f"HWPX XML depth limit ({self.max_depth})")
+        if self.elements > self.max_elements:
+            raise NotSupportedError(f"HWPX XML element limit ({self.max_elements})")
         return super().start(tag, attrs)
 
     def end(self, tag: str) -> ET.Element:

@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "openhanji"
 version = "0.1.0"
-description = "Open-source Python parser for Hancom Office HWPX documents"
+description = "Native Python extraction for Hancom Office HWP and HWPX documents"
 readme = "README.md"
 license = { text = "Apache-2.0" }
 authors = [{ name = "SxA Lab", email = "dev@sxa-lab.com" }]
@@ -28,10 +28,12 @@ requires-python = ">=3.10"
 dependencies = [
     "click>=8.3.3",
     "olefile>=0.47",
+    "cryptography>=43",
 ]
 
 [project.optional-dependencies]
 dev = [
+    "jsonschema>=4.19",
     "build>=1.5.0",
     "pytest>=9.0.3",
     "pytest-cov>=7.1.0",
@@ -60,6 +62,7 @@ packages = ["src/openhanji"]
 only-include = [
     ".github",
     "docs",
+    "scripts",
     "src",
     "tests",
     ".gitignore",

@@ -6,6 +6,7 @@ import abc
 import pathlib
 from typing import Literal
 
+from openhanji.diagnostics import ExtractionReport
 from openhanji.document import Document
 
 HeadingDetection = Literal["auto", "structural", "none"]
@@ -19,6 +20,7 @@ class BaseParser(abc.ABC):
         with_images: bool = False,
         heading_detection: HeadingDetection = "auto",
     ) -> None:
+        self.report = ExtractionReport()
         self.strict = strict
         self.with_images = with_images
         self.heading_detection: HeadingDetection = heading_detection

@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import struct
 import zlib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
-from openhanji.exceptions import CorruptedFileError, NotSupportedError
+from openhanji.exceptions import (
+    CorruptedFileError,
+    ExtractionCancelledError,
+    NotSupportedError,
+)
 
 
 @dataclass(frozen=True)
@@ -43,10 +47,23 @@ class TextToken:
     control: str | None = None
 
 
-def records(data: bytes, stream: str, limits: Limits = Limits()) -> Iterator[Record]:
+def check_cancelled(cancelled: Callable[[], bool] | None) -> None:
+    if cancelled is not None and cancelled():
+        raise ExtractionCancelledError("HWP extraction cancelled")
+
+
+def records(
+    data: bytes,
+    stream: str,
+    limits: Limits = Limits(),
+    *,
+    cancelled: Callable[[], bool] | None = None,
+) -> Iterator[Record]:
     offset = 0
     count = 0
     while offset < len(data):
+        if count % 256 == 0:
+            check_cancelled(cancelled)
         start = offset
         if len(data) - offset < 4:
             raise CorruptedFileError(f"{stream}, offset {start}: truncated header")
@@ -67,24 +84,45 @@ def records(data: bytes, stream: str, limits: Limits = Limits()) -> Iterator[Rec
         offset += size
 
 
-def decompress(data: bytes, context: str, limit: int) -> bytes:
-    try:
-        decoder = zlib.decompressobj(-15)
-        result = decoder.decompress(data, limit + 1)
-        if len(result) > limit or decoder.unconsumed_tail:
-            raise NotSupportedError(f"{context}: decompressed byte limit ({limit})")
-        # Some Hancom writers append a gzip CRC32/ISIZE trailer to raw DEFLATE.
-        # Accept only a verified trailer, never arbitrary trailing bytes.
-        trailing = decoder.unused_data
-        valid_trailer = len(trailing) == 8 and struct.unpack("<II", trailing) == (
-            zlib.crc32(result),
-            len(result) & 0xFFFFFFFF,
-        )
-        if not decoder.eof or (trailing and not valid_trailer):
-            raise CorruptedFileError(f"{context}: incomplete or trailing DEFLATE data")
-        return result
-    except zlib.error as exc:
-        raise CorruptedFileError(f"{context}: invalid DEFLATE stream") from exc
+def decompress(
+    data: bytes,
+    context: str,
+    limit: int,
+    *,
+    cancelled: Callable[[], bool] | None = None,
+) -> bytes:
+    decoder = zlib.decompressobj(-15)
+    chunks: list[bytes] = []
+    total = 0
+    trailing = b""
+    for start in range(0, len(data), 65536):
+        pending = data[start : start + 65536]
+        while pending:
+            check_cancelled(cancelled)
+            try:
+                chunk = decoder.decompress(pending, min(65536, limit - total + 1))
+            except zlib.error as exc:
+                raise CorruptedFileError(f"{context}: invalid DEFLATE stream") from exc
+            chunks.append(chunk)
+            total += len(chunk)
+            if total > limit:
+                raise NotSupportedError(f"{context}: decompressed byte limit ({limit})")
+            pending = decoder.unconsumed_tail
+            if decoder.eof:
+                trailing = decoder.unused_data + data[start + 65536 :]
+                break
+        if decoder.eof:
+            break
+    check_cancelled(cancelled)
+    result = b"".join(chunks)
+    # Accept only the verified optional gzip CRC32/ISIZE trailer.
+    valid_trailer = len(trailing) == 8 and struct.unpack("<II", trailing) == (
+        zlib.crc32(result),
+        len(result) & 0xFFFFFFFF,
+    )
+    if not decoder.eof or (trailing and not valid_trailer):
+        raise CorruptedFileError(f"{context}: incomplete or trailing DEFLATE data")
+    return result
 
 
 class Reader:
@@ -122,15 +160,21 @@ def control_id(data: bytes) -> str:
 
 
 def text_tokens(
-    data: bytes, context: str, max_units: int = 1_000_000
+    data: bytes,
+    context: str,
+    max_units: int = 1_000_000,
+    *,
+    cancelled: Callable[[], bool] | None = None,
 ) -> list[TextToken]:
     if len(data) // 2 > max_units:
         raise NotSupportedError(f"{context}: paragraph text unit limit")
     if len(data) % 2:
         raise CorruptedFileError(f"{context}: odd UTF-16LE byte length")
-    result = []
+    result: list[TextToken] = []
     offset = 0
     while offset < len(data):
+        if len(result) % 1024 == 0:
+            check_cancelled(cancelled)
         code = struct.unpack_from("<H", data, offset)[0]
         position = offset // 2
         if code < 32:

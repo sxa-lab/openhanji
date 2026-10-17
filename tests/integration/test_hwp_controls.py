@@ -27,7 +27,7 @@ def test_headers_footers_notes_and_equation(tmp_path):
             + record(72, bytes(8), 2)
             + paragraph(value + "\r", 2)
         )
-    body += record(71, control("eqed") + bytes(42), 1) + record(88, bytes(8), 2)
+    body += record(71, control("eqed") + bytes(42), 1) + record(88, bytes(14), 2)
     doc = openhanji.open(make_hwp(tmp_path / "a.hwp", body={0: body}), strict=True)
     assert len(doc.headers) == 1 and doc.headers[0].text == "header"
     assert len(doc.footers) == 1 and doc.footers[0].text == "footer"
@@ -53,7 +53,7 @@ def test_hyperlink_span_only(tmp_path):
         make_hwp(tmp_path / "a.hwp", body={0: paragraph(text) + record(71, field, 1)}),
         strict=True,
     )
-    assert [(r.text, r.href) for r in doc.paragraphs[0].runs] == [
+    assert [(r.text, r.href) for r in doc.paragraphs[0].runs if r.text] == [
         ("before ", None),
         ("link", "https://example.com/a"),
         (" after", None),
@@ -97,8 +97,8 @@ def test_hyperlink_can_span_body_paragraphs(tmp_path):
     doc = openhanji.open(
         make_hwp(tmp_path / "a.hwp", body={0: first + second}), strict=True
     )
-    assert doc.paragraphs[0].runs[0].href == "https://example.com"
-    assert [(r.text, r.href) for r in doc.paragraphs[1].runs] == [
+    assert next(r for r in doc.paragraphs[0].runs if r.text).href == "https://example.com"
+    assert [(r.text, r.href) for r in doc.paragraphs[1].runs if r.text] == [
         ("second", "https://example.com"),
         (" outside", None),
     ]

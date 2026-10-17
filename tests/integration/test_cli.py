@@ -21,7 +21,8 @@ def runner():
     return CliRunner()
 
 
-#extract markdown
+# extract markdown
+
 
 class TestExtractMarkdown:
     def test_default_format_is_markdown(self, runner):
@@ -40,31 +41,33 @@ class TestExtractMarkdown:
         assert len(result.output) > 100
 
 
-#extract json
+# extract json
+
 
 class TestExtractJson:
     def test_json_is_valid(self, runner):
         result = runner.invoke(main, ["extract", str(BASIC), "--format", "json"])
         assert result.exit_code == 0
-        data = json.loads(result.output)
+        data = json.loads(result.stdout)
         assert "metadata" in data
         assert "body" in data
 
     def test_json_body_has_items(self, runner):
         result = runner.invoke(main, ["extract", str(BUSINESS), "-f", "json"])
         assert result.exit_code == 0
-        data = json.loads(result.output)
+        data = json.loads(result.stdout)
         assert len(data["body"]) > 0
 
     def test_json_types_valid(self, runner):
         result = runner.invoke(main, ["extract", str(BASIC), "-f", "json"])
         assert result.exit_code == 0
-        data = json.loads(result.output)
+        data = json.loads(result.stdout)
         types = {item["type"] for item in data["body"]}
         assert types <= {"paragraph", "table", "image"}
 
 
-#extract text
+# extract text
+
 
 class TestExtractText:
     def test_text_output(self, runner):
@@ -78,7 +81,8 @@ class TestExtractText:
         assert len(result.output) > 0
 
 
-#extract to file
+# extract to file
+
 
 class TestExtractToFile:
     def test_writes_to_file(self, runner, tmp_path):
@@ -98,7 +102,8 @@ class TestExtractToFile:
         assert "body" in data
 
 
-#extract errors
+# extract errors
+
 
 class TestExtractErrors:
     def test_missing_file_exits_nonzero(self, runner):
@@ -124,7 +129,8 @@ class TestExtractErrors:
         assert result.exit_code != 0
 
 
-#info
+# info
+
 
 class TestInfo:
     def test_info_basic(self, runner):
@@ -137,9 +143,9 @@ class TestInfo:
     def test_info_business_plan(self, runner):
         result = runner.invoke(main, ["info", str(BUSINESS)])
         assert result.exit_code == 0
-        assert "90" in result.output   # paragraphs
-        assert "19" in result.output   # tables
-        assert "7" in result.output    # images
+        assert "90" in result.output  # paragraphs
+        assert "19" in result.output  # tables
+        assert "7" in result.output  # images
 
     def test_info_shows_metadata_fields(self, runner):
         result = runner.invoke(main, ["info", str(BASIC)])
@@ -161,8 +167,8 @@ class TestInfo:
                 '<?xml version="1.0" encoding="UTF-8"?>'
                 '<hs:sec xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section"'
                 ' xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph">'
-                '<hp:p><hp:run><hp:t>x</hp:t></hp:run></hp:p>'
-                '</hs:sec>',
+                "<hp:p><hp:run><hp:t>x</hp:t></hp:run></hp:p>"
+                "</hs:sec>",
             )
         result = runner.invoke(main, ["info", str(path)])
         assert result.exit_code == 0
@@ -175,7 +181,8 @@ class TestInfo:
         assert result.exit_code != 0
 
 
-#version
+# version
+
 
 def test_version_flag(runner):
     result = runner.invoke(main, ["--version"])
@@ -183,18 +190,29 @@ def test_version_flag(runner):
     assert "0.1" in result.output
 
 
-#batch directory mode
+# batch directory mode
+
 
 class TestExtractDirectory:
     def test_directory_requires_out(self, runner, tmp_path):
         result = runner.invoke(main, ["extract", str(TEST_FILES / "hwpx")])
         assert result.exit_code != 0
-        assert "--out" in result.output or "--out" in (result.output + (result.exception or ""))
+        assert "--out" in result.output or "--out" in (
+            result.output + (result.exception or "")
+        )
 
     def test_directory_writes_files(self, runner, tmp_path):
         out_dir = tmp_path / "out"
         result = runner.invoke(
-            main, ["extract", str(TEST_FILES / "hwpx"), "--format", "markdown", "--out", str(out_dir)]
+            main,
+            [
+                "extract",
+                str(TEST_FILES / "hwpx"),
+                "--format",
+                "markdown",
+                "--out",
+                str(out_dir),
+            ],
         )
         assert result.exit_code == 0
         md_files = list(out_dir.glob("*.md"))
@@ -203,7 +221,15 @@ class TestExtractDirectory:
     def test_directory_json_format(self, runner, tmp_path):
         out_dir = tmp_path / "out"
         result = runner.invoke(
-            main, ["extract", str(TEST_FILES / "hwpx"), "--format", "json", "--out", str(out_dir)]
+            main,
+            [
+                "extract",
+                str(TEST_FILES / "hwpx"),
+                "--format",
+                "json",
+                "--out",
+                str(out_dir),
+            ],
         )
         assert result.exit_code == 0
         json_files = list(out_dir.glob("*.json"))
@@ -215,7 +241,15 @@ class TestExtractDirectory:
     def test_directory_text_format(self, runner, tmp_path):
         out_dir = tmp_path / "out"
         result = runner.invoke(
-            main, ["extract", str(TEST_FILES / "hwpx"), "--format", "text", "--out", str(out_dir)]
+            main,
+            [
+                "extract",
+                str(TEST_FILES / "hwpx"),
+                "--format",
+                "text",
+                "--out",
+                str(out_dir),
+            ],
         )
         assert result.exit_code == 0
         txt_files = list(out_dir.glob("*.txt"))
@@ -234,7 +268,72 @@ class TestExtractDirectory:
         empty_dir = tmp_path / "empty"
         empty_dir.mkdir()
         out_dir = tmp_path / "out"
-        result = runner.invoke(
-            main, ["extract", str(empty_dir), "--out", str(out_dir)]
-        )
+        result = runner.invoke(main, ["extract", str(empty_dir), "--out", str(out_dir)])
         assert result.exit_code != 0
+
+
+class TestJsonSchemaCompatibility:
+    def test_legacy_notice_is_stderr_only(self, runner):
+        result = runner.invoke(main, ["extract", str(BASIC), "-f", "json"])
+        assert result.exit_code == 0
+        assert "body" in json.loads(result.stdout)
+        assert result.stderr.count("Legacy JSON") == 1
+        assert "--schema-version 2" in result.stderr
+        assert "No retirement date is set" in result.stderr
+
+    def test_schema_two(self, runner):
+        result = runner.invoke(
+            main, ["extract", str(BASIC), "-f", "json", "--schema-version", "2"]
+        )
+        assert result.exit_code == 0
+        data = json.loads(result.stdout)
+        assert data["schema_version"] == 2
+        assert "sections" in data
+        assert "Legacy JSON" not in result.stderr
+
+    def test_legacy_directory_notice_once(self, runner, tmp_path):
+        source = tmp_path / "source"
+        source.mkdir()
+        for name in ("one.hwpx", "two.hwpx"):
+            (source / name).write_bytes(BASIC.read_bytes())
+        result = runner.invoke(
+            main, ["extract", str(source), "-f", "json", "--out", str(tmp_path / "out")]
+        )
+        assert result.exit_code == 0
+        assert result.stderr.count("Legacy JSON") == 1
+        for path in (tmp_path / "out").glob("*.json"):
+            assert "body" in json.loads(path.read_text())
+
+    def test_non_json_has_no_legacy_notice(self, runner):
+        result = runner.invoke(main, ["extract", str(BASIC), "-f", "text"])
+        assert result.exit_code == 0
+        assert "Legacy JSON" not in result.stderr
+
+
+class TestInspectAndSelection:
+    def test_inspect_records_does_not_extract_text(self, runner, tmp_path):
+        from tests.helpers.hwp_fixtures import make_hwp, paragraph
+
+        path = make_hwp(tmp_path / "inspect.hwp", body={0: paragraph("secret body")})
+        result = runner.invoke(main, ["inspect", str(path), "--records"])
+        assert result.exit_code == 0
+        data = json.loads(result.stdout)
+        assert data["format"] == "hwp"
+        assert data["records"]
+        assert "secret body" not in result.stdout
+        assert "Legacy JSON" not in result.stderr
+
+    def test_section_selection_large_profile(self, runner, tmp_path):
+        from tests.helpers.hwp_fixtures import make_hwp, paragraph
+
+        path = make_hwp(
+            tmp_path / "select.hwp",
+            body={0: paragraph("first"), 1: paragraph("second")},
+        )
+        result = runner.invoke(
+            main,
+            ["extract", str(path), "-f", "text", "--section", "1", "--large-document"],
+        )
+        assert result.exit_code == 0
+        assert "second" in result.stdout
+        assert "first" not in result.stdout

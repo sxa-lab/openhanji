@@ -23,13 +23,15 @@ BASIC = TEST_FILES / "hwpx" / "sxa_owpml-structure-coverage.hwpx"
 BUSINESS = TEST_FILES / "hwpx" / "sxa_business-plan-90p-19tbl-7img.hwpx"
 
 
-#helpers
+# helpers
+
 
 def _open(path: pathlib.Path, strict: bool = False) -> Document:
     return openhanji.open(path, strict=strict)
 
 
-#sxa_owpml-structure-coverage.hwpx
+# sxa_owpml-structure-coverage.hwpx
+
 
 class TestBasicDocument:
     """Known counts: 18 paragraphs, 2 tables, 2 images, 22 body items."""
@@ -84,10 +86,10 @@ class TestBasicDocument:
         assert isinstance(md, str)
         assert len(md) > 0
 
-    def test_to_markdown_has_gfm_table(self, doc):
+    def test_to_markdown_preserves_headerless_table(self, doc):
         md = doc.to_markdown()
-        assert "|" in md
-        assert "---" in md
+        assert "<table>" in md
+        assert "<td>" in md
 
     def test_to_text_produces_output(self, doc):
         text = doc.to_text()
@@ -96,13 +98,15 @@ class TestBasicDocument:
 
     def test_metadata_is_metadata_object(self, doc):
         from openhanji.document import Metadata
+
         assert isinstance(doc.metadata, Metadata)
 
     def test_strict_mode_does_not_crash_on_valid_file(self, doc_strict):
         assert isinstance(doc_strict, Document)
 
 
-#business-plan-90p-19tbl-7img.hwpx
+# business-plan-90p-19tbl-7img.hwpx
+
 
 class TestBusinessPlanDocument:
     """Known counts: 90 paragraphs, 19 tables, 7 images."""
@@ -169,7 +173,8 @@ class TestBusinessPlanDocument:
         assert len(doc_strict.paragraphs) == 90
 
 
-#error handling
+# error handling
+
 
 class TestErrorHandling:
     def test_corrupted_zip_raises(self, tmp_path):
@@ -178,31 +183,30 @@ class TestErrorHandling:
         with pytest.raises(CorruptedFileError):
             openhanji.open(bad)
 
-    def test_empty_zip_produces_empty_document(self, tmp_path):
+    def test_empty_zip_rejected(self, tmp_path):
         empty = tmp_path / "empty.hwpx"
         with zipfile.ZipFile(empty, "w"):
             pass
-        doc = openhanji.open(empty)
-        assert isinstance(doc, Document)
-        assert len(doc.blocks) == 0
+        with pytest.raises(CorruptedFileError):
+            openhanji.open(empty)
 
-    def test_zip_without_section_produces_empty_body(self, tmp_path):
+    def test_zip_without_section_rejected(self, tmp_path):
         path = tmp_path / "nosection.hwpx"
         with zipfile.ZipFile(path, "w") as zf:
             zf.writestr(
                 "content.hpf",
                 "<package><metadata><title>T</title></metadata></package>",
             )
-        doc = openhanji.open(path)
-        assert len(doc.blocks) == 0
+        with pytest.raises(CorruptedFileError):
+            openhanji.open(path)
 
-    def test_malformed_xml_section_skipped(self, tmp_path):
+    def test_malformed_xml_section_rejected(self, tmp_path):
         path = tmp_path / "badxml.hwpx"
         with zipfile.ZipFile(path, "w") as zf:
             zf.writestr("content.hpf", "<package/>")
             zf.writestr("Contents/section0.xml", "<<not valid xml>>")
-        doc = openhanji.open(path)
-        assert isinstance(doc, Document)
+        with pytest.raises(CorruptedFileError):
+            openhanji.open(path)
 
     def test_malformed_xml_section_strict_raises(self, tmp_path):
         path = tmp_path / "badxml_strict.hwpx"
@@ -224,27 +228,25 @@ class TestErrorHandling:
             '<?xml version="1.0" encoding="UTF-8"?>'
             '<hs:sec xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section"'
             ' xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph"'
-            ' xmlns:ht="http://www.hancom.co.kr/hwpml/2011/table">'
-            + body
-            + "</hs:sec>"
+            ' xmlns:ht="http://www.hancom.co.kr/hwpml/2011/table">' + body + "</hs:sec>"
         )
 
     def test_text_box_gso_text_extracted(self, tmp_path):
         sec = self._sec(
-            '<hp:p><hp:run>'
-            '<hp:gso>'
-            '<hp:p><hp:run><hp:t>텍스트 박스 내용</hp:t></hp:run></hp:p>'
-            '</hp:gso>'
-            '</hp:run></hp:p>'
+            "<hp:p><hp:run>"
+            "<hp:gso>"
+            "<hp:p><hp:run><hp:t>텍스트 박스 내용</hp:t></hp:run></hp:p>"
+            "</hp:gso>"
+            "</hp:run></hp:p>"
         )
         doc = openhanji.open(self._make_hwpx(tmp_path, "gso.hwpx", sec))
         assert any("텍스트 박스 내용" in p.text for p in doc.paragraphs)
 
     def test_footnote_inlined(self, tmp_path):
         sec = self._sec(
-            '<hp:p><hp:run><hp:t>본문 텍스트</hp:t></hp:run>'
-            '<hp:footnote><hp:p><hp:run><hp:t>각주 내용</hp:t></hp:run></hp:p></hp:footnote>'
-            '</hp:p>'
+            "<hp:p><hp:run><hp:t>본문 텍스트</hp:t></hp:run>"
+            "<hp:footnote><hp:p><hp:run><hp:t>각주 내용</hp:t></hp:run></hp:p></hp:footnote>"
+            "</hp:p>"
         )
         doc = openhanji.open(self._make_hwpx(tmp_path, "fn.hwpx", sec))
         assert len(doc.paragraphs) == 1
@@ -253,9 +255,9 @@ class TestErrorHandling:
 
     def test_endnote_inlined(self, tmp_path):
         sec = self._sec(
-            '<hp:p><hp:run><hp:t>본문</hp:t></hp:run>'
-            '<hp:endnote><hp:p><hp:run><hp:t>미주 내용</hp:t></hp:run></hp:p></hp:endnote>'
-            '</hp:p>'
+            "<hp:p><hp:run><hp:t>본문</hp:t></hp:run>"
+            "<hp:endnote><hp:p><hp:run><hp:t>미주 내용</hp:t></hp:run></hp:p></hp:endnote>"
+            "</hp:p>"
         )
         doc = openhanji.open(self._make_hwpx(tmp_path, "en.hwpx", sec))
         assert "[endnote:" in doc.paragraphs[0].text
@@ -263,9 +265,9 @@ class TestErrorHandling:
 
     def test_equation_placeholder_extracted(self, tmp_path):
         sec = self._sec(
-            '<hp:p><hp:run><hp:t>수식: </hp:t>'
-            '<hp:equation><hp:t>E=mc^2</hp:t></hp:equation>'
-            '</hp:run></hp:p>'
+            "<hp:p><hp:run><hp:t>수식: </hp:t>"
+            "<hp:equation><hp:t>E=mc^2</hp:t></hp:equation>"
+            "</hp:run></hp:p>"
         )
         doc = openhanji.open(self._make_hwpx(tmp_path, "eq.hwpx", sec))
         assert len(doc.paragraphs) == 1
@@ -273,22 +275,23 @@ class TestErrorHandling:
 
     def test_nested_table_keeps_structured_blocks_and_recursive_text(self, tmp_path):
         sec = self._sec(
-            '<ht:tbl>'
-            '<ht:tr>'
-            '<ht:tc>'
-            '<hp:p><hp:run><hp:t>외부 셀</hp:t></hp:run></hp:p>'
-            '<ht:tbl><ht:tr><ht:tc>'
-            '<hp:p><hp:run><hp:t>내부 셀</hp:t></hp:run></hp:p>'
-            '</ht:tc></ht:tr></ht:tbl>'
-            '</ht:tc>'
-            '</ht:tr>'
-            '</ht:tbl>'
+            "<ht:tbl>"
+            "<ht:tr>"
+            "<ht:tc>"
+            "<hp:p><hp:run><hp:t>외부 셀</hp:t></hp:run></hp:p>"
+            "<ht:tbl><ht:tr><ht:tc>"
+            "<hp:p><hp:run><hp:t>내부 셀</hp:t></hp:run></hp:p>"
+            "</ht:tc></ht:tr></ht:tbl>"
+            "</ht:tc>"
+            "</ht:tr>"
+            "</ht:tbl>"
         )
         doc = openhanji.open(self._make_hwpx(tmp_path, "nested.hwpx", sec))
         assert len(doc.tables) >= 1
         outer_cell = doc.tables[0].rows[0].cells[0]
         assert [type(block).__name__ for block in outer_cell.blocks] == [
-            "Paragraph", "Table"
+            "Paragraph",
+            "Table",
         ]
         assert outer_cell.paragraphs[0].text == "외부 셀"
         assert len(outer_cell.tables) == 1
@@ -296,17 +299,19 @@ class TestErrorHandling:
         assert outer_cell.text == "외부 셀\n내부 셀"
         assert "외부 셀\n내부 셀" in doc.to_text()
 
-    def test_nested_table_only_document_renders_and_does_not_warn(self, tmp_path, caplog):
+    def test_nested_table_only_document_renders_and_does_not_warn(
+        self, tmp_path, caplog
+    ):
         sec = self._sec(
-            '<ht:tbl>'
-            '<ht:tr>'
-            '<ht:tc>'
-            '<ht:tbl><ht:tr><ht:tc>'
-            '<hp:p><hp:run><hp:t>내부 셀</hp:t></hp:run></hp:p>'
-            '</ht:tc></ht:tr></ht:tbl>'
-            '</ht:tc>'
-            '</ht:tr>'
-            '</ht:tbl>'
+            "<ht:tbl>"
+            "<ht:tr>"
+            "<ht:tc>"
+            "<ht:tbl><ht:tr><ht:tc>"
+            "<hp:p><hp:run><hp:t>내부 셀</hp:t></hp:run></hp:p>"
+            "</ht:tc></ht:tr></ht:tbl>"
+            "</ht:tc>"
+            "</ht:tr>"
+            "</ht:tbl>"
         )
         with caplog.at_level(logging.WARNING, logger="openhanji.parsers.hwpx"):
             doc = openhanji.open(self._make_hwpx(tmp_path, "nested_only.hwpx", sec))
@@ -319,28 +324,30 @@ class TestErrorHandling:
 
     def test_inline_table_splits_paragraph_and_preserves_order(self, tmp_path):
         sec = self._sec(
-            '<hp:p><hp:run><hp:t>앞</hp:t>'
-            '<ht:tbl><ht:tr><ht:tc>'
-            '<hp:p><hp:run><hp:t>표</hp:t></hp:run></hp:p>'
-            '</ht:tc></ht:tr></ht:tbl>'
-            '<hp:t>뒤</hp:t></hp:run></hp:p>'
+            "<hp:p><hp:run><hp:t>앞</hp:t>"
+            "<ht:tbl><ht:tr><ht:tc>"
+            "<hp:p><hp:run><hp:t>표</hp:t></hp:run></hp:p>"
+            "</ht:tc></ht:tr></ht:tbl>"
+            "<hp:t>뒤</hp:t></hp:run></hp:p>"
         )
         doc = openhanji.open(self._make_hwpx(tmp_path, "mixed.hwpx", sec))
         assert [type(item).__name__ for item in doc.blocks] == [
-            "Paragraph", "Table", "Paragraph"
+            "Paragraph",
+            "Table",
+            "Paragraph",
         ]
         assert [para.text for para in doc.paragraphs] == ["앞", "뒤"]
         markdown = doc.to_markdown()
-        assert markdown.index("앞") < markdown.index("| 표 |")
-        assert markdown.index("| 표 |") < markdown.index("뒤")
+        assert markdown.index("앞") < markdown.index("<td><p>표</p></td>")
+        assert markdown.index("<td><p>표</p></td>") < markdown.index("뒤")
 
     def test_equation_in_cell_survives_recursive_text_and_renderers(self, tmp_path):
         sec = self._sec(
-            '<ht:tbl><ht:tr><ht:tc>'
-            '<hp:p><hp:run>'
-            '<hp:equation><hp:t>E=mc^2</hp:t></hp:equation>'
-            '</hp:run></hp:p>'
-            '</ht:tc></ht:tr></ht:tbl>'
+            "<ht:tbl><ht:tr><ht:tc>"
+            "<hp:p><hp:run>"
+            "<hp:equation><hp:t>E=mc^2</hp:t></hp:equation>"
+            "</hp:run></hp:p>"
+            "</ht:tc></ht:tr></ht:tbl>"
         )
         doc = openhanji.open(self._make_hwpx(tmp_path, "cell_eq.hwpx", sec))
         cell = doc.tables[0].rows[0].cells[0]
@@ -350,12 +357,12 @@ class TestErrorHandling:
 
     def test_simple_table_markdown_stays_gfm(self, tmp_path):
         sec = self._sec(
-            '<ht:tbl>'
-            '<ht:tr><ht:tc><hp:p><hp:run><hp:t>A</hp:t></hp:run></hp:p></ht:tc>'
-            '<ht:tc><hp:p><hp:run><hp:t>B</hp:t></hp:run></hp:p></ht:tc></ht:tr>'
-            '<ht:tr><ht:tc><hp:p><hp:run><hp:t>C</hp:t></hp:run></hp:p></ht:tc>'
-            '<ht:tc><hp:p><hp:run><hp:t>D</hp:t></hp:run></hp:p></ht:tc></ht:tr>'
-            '</ht:tbl>'
+            '<ht:tbl repeatHeader="1">'
+            "<ht:tr><ht:tc header='1'><hp:p><hp:run><hp:t>A</hp:t></hp:run></hp:p></ht:tc>"
+            "<ht:tc header='1'><hp:p><hp:run><hp:t>B</hp:t></hp:run></hp:p></ht:tc></ht:tr>"
+            "<ht:tr><ht:tc><hp:p><hp:run><hp:t>C</hp:t></hp:run></hp:p></ht:tc>"
+            "<ht:tc><hp:p><hp:run><hp:t>D</hp:t></hp:run></hp:p></ht:tc></ht:tr>"
+            "</ht:tbl>"
         )
         doc = openhanji.open(self._make_hwpx(tmp_path, "simple_md.hwpx", sec))
         markdown = doc.to_markdown()
@@ -364,17 +371,17 @@ class TestErrorHandling:
 
     def test_complex_table_markdown_uses_html_and_preserves_spans(self, tmp_path):
         sec = self._sec(
-            '<ht:tbl>'
-            '<ht:tr>'
+            "<ht:tbl>"
+            "<ht:tr>"
             '<ht:tc><ht:cellSpan colSpan="2" rowSpan="1"/>'
-            '<hp:p><hp:run><hp:t>헤더</hp:t></hp:run></hp:p>'
-            '</ht:tc>'
-            '</ht:tr>'
-            '<ht:tr>'
-            '<ht:tc><hp:p><hp:run><hp:t>왼쪽</hp:t></hp:run></hp:p></ht:tc>'
-            '<ht:tc><hp:p><hp:run><hp:t>오른쪽</hp:t></hp:run></hp:p></ht:tc>'
-            '</ht:tr>'
-            '</ht:tbl>'
+            "<hp:p><hp:run><hp:t>헤더</hp:t></hp:run></hp:p>"
+            "</ht:tc>"
+            "</ht:tr>"
+            "<ht:tr>"
+            "<ht:tc><hp:p><hp:run><hp:t>왼쪽</hp:t></hp:run></hp:p></ht:tc>"
+            "<ht:tc><hp:p><hp:run><hp:t>오른쪽</hp:t></hp:run></hp:p></ht:tc>"
+            "</ht:tr>"
+            "</ht:tbl>"
         )
         doc = openhanji.open(self._make_hwpx(tmp_path, "complex_md.hwpx", sec))
         markdown = doc.to_markdown()
@@ -384,13 +391,16 @@ class TestErrorHandling:
 
     def test_bindata_case_insensitive(self, tmp_path):
         png_bytes = (
-            pathlib.Path(__file__).parent.parent / "test_files" / "png" / "inline-rgb-1x1.png"
+            pathlib.Path(__file__).parent.parent
+            / "test_files"
+            / "png"
+            / "inline-rgb-1x1.png"
         ).read_bytes()
         sec = self._sec(
-            '<hp:p><hp:run>'
+            "<hp:p><hp:run>"
             '<hp:pic caption="img"><hp:img binaryItemIDRef="1"/>'
             '<hp:sz width="10" height="10"/></hp:pic>'
-            '</hp:run></hp:p>'
+            "</hp:run></hp:p>"
         )
         path = tmp_path / "bincase.hwpx"
         with zipfile.ZipFile(path, "w") as zf:
@@ -402,13 +412,16 @@ class TestErrorHandling:
 
     def test_bindata_named_reference_resolves(self, tmp_path):
         png_bytes = (
-            pathlib.Path(__file__).parent.parent / "test_files" / "png" / "inline-rgb-1x1.png"
+            pathlib.Path(__file__).parent.parent
+            / "test_files"
+            / "png"
+            / "inline-rgb-1x1.png"
         ).read_bytes()
         sec = self._sec(
-            '<hp:p><hp:run>'
+            "<hp:p><hp:run>"
             '<hp:pic caption="img"><hp:img binaryItemIDRef="image1"/>'
             '<hp:sz width="10" height="10"/></hp:pic>'
-            '</hp:run></hp:p>'
+            "</hp:run></hp:p>"
         )
         path = tmp_path / "binname.hwpx"
         with zipfile.ZipFile(path, "w") as zf:
@@ -420,20 +433,20 @@ class TestErrorHandling:
 
     def test_spine_order_overrides_filename_sort(self, tmp_path):
         path = tmp_path / "spine.hwpx"
-        section0 = self._sec('<hp:p><hp:run><hp:t>zero</hp:t></hp:run></hp:p>')
-        section1 = self._sec('<hp:p><hp:run><hp:t>one</hp:t></hp:run></hp:p>')
+        section0 = self._sec("<hp:p><hp:run><hp:t>zero</hp:t></hp:run></hp:p>")
+        section1 = self._sec("<hp:p><hp:run><hp:t>one</hp:t></hp:run></hp:p>")
         content = (
             '<?xml version="1.0" encoding="UTF-8"?>'
             '<opf:package xmlns:opf="http://www.idpf.org/2007/opf">'
-            '<opf:manifest>'
+            "<opf:manifest>"
             '<opf:item id="sec0" href="section0.xml"/>'
             '<opf:item id="sec1" href="section1.xml"/>'
-            '</opf:manifest>'
-            '<opf:spine>'
+            "</opf:manifest>"
+            "<opf:spine>"
             '<opf:itemref idref="sec1"/>'
             '<opf:itemref idref="sec0"/>'
-            '</opf:spine>'
-            '</opf:package>'
+            "</opf:spine>"
+            "</opf:package>"
         )
         with zipfile.ZipFile(path, "w") as zf:
             zf.writestr("Contents/header.xml", "<hh:head/>")
@@ -450,38 +463,38 @@ class TestErrorHandling:
             '<hh:head xmlns:hh="http://www.hancom.co.kr/hwpml/2011/head" '
             'version="1.5" secCnt="1">'
             '<hh:beginNum page="1" footnote="1" endnote="1" pic="1" tbl="1" equation="1"/>'
-            '<hh:refList>'
+            "<hh:refList>"
             '<hh:fontfaces itemCnt="2">'
             '<hh:fontface lang="HANGUL" fontCnt="2">'
             '<hh:font id="0" face="함초롬돋움"/>'
             '<hh:font id="1" face="함초롬바탕"/>'
-            '</hh:fontface>'
-            '</hh:fontfaces>'
+            "</hh:fontface>"
+            "</hh:fontfaces>"
             '<hh:charProperties itemCnt="1">'
             '<hh:charPr id="7" textColor="#6182D6" height="1200">'
             '<hh:fontRef hangul="1" latin="0"/>'
-            '</hh:charPr>'
-            '</hh:charProperties>'
+            "</hh:charPr>"
+            "</hh:charProperties>"
             '<hh:paraProperties itemCnt="1">'
             '<hh:paraPr id="20"><hh:align horizontal="CENTER"/></hh:paraPr>'
-            '</hh:paraProperties>'
+            "</hh:paraProperties>"
             '<hh:styles itemCnt="1">'
             '<hh:style id="3" name="Heading 1"/>'
-            '</hh:styles>'
-            '</hh:refList>'
-            '</hh:head>'
+            "</hh:styles>"
+            "</hh:refList>"
+            "</hh:head>"
         )
         section = self._sec(
             '<hp:p paraPrIDRef="20" styleIDRef="3">'
             '<hp:run charPrIDRef="7"><hp:t>제목</hp:t></hp:run>'
-            '</hp:p>'
+            "</hp:p>"
         )
         content = (
             '<?xml version="1.0" encoding="UTF-8"?>'
             '<opf:package xmlns:opf="http://www.idpf.org/2007/opf">'
             '<opf:manifest><opf:item id="sec0" href="section0.xml"/></opf:manifest>'
             '<opf:spine><opf:itemref idref="sec0"/></opf:spine>'
-            '</opf:package>'
+            "</opf:package>"
         )
         with zipfile.ZipFile(path, "w") as zf:
             zf.writestr("Contents/content.hpf", content)
@@ -498,19 +511,22 @@ class TestErrorHandling:
 
     def test_image_binary_extraction(self, tmp_path):
         png_bytes = (
-            pathlib.Path(__file__).parent.parent / "test_files" / "png" / "inline-rgb-1x1.png"
+            pathlib.Path(__file__).parent.parent
+            / "test_files"
+            / "png"
+            / "inline-rgb-1x1.png"
         ).read_bytes()
         sec = (
             '<?xml version="1.0" encoding="UTF-8"?>'
             '<hs:sec xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section"'
             ' xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph">'
-            '<hp:p><hp:run>'
+            "<hp:p><hp:run>"
             '<hp:pic caption="Test Image">'
             '<hp:img binaryItemIDRef="1"/>'
             '<hp:sz width="400" height="150"/>'
-            '</hp:pic>'
-            '</hp:run></hp:p>'
-            '</hs:sec>'
+            "</hp:pic>"
+            "</hp:run></hp:p>"
+            "</hs:sec>"
         )
         path = tmp_path / "imgtest.hwpx"
         with zipfile.ZipFile(path, "w") as zf:

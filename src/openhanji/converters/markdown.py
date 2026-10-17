@@ -4,8 +4,17 @@ from __future__ import annotations
 
 import base64
 import html
+from collections.abc import Sequence
 
-from openhanji.document import Document, ImageRef, Paragraph, ParagraphStyle, Run, Table
+from openhanji.document import (
+    Document,
+    Drawing,
+    ImageRef,
+    Paragraph,
+    ParagraphStyle,
+    Run,
+    Table,
+)
 
 _HEADING_PREFIX = {
     ParagraphStyle.HEADING1: "#",
@@ -19,10 +28,14 @@ _HEADING_PREFIX = {
 
 def to_markdown(doc: Document) -> str:
     parts: list[str] = []
-    def render(items: list[Paragraph | Table | ImageRef]) -> list[str]:
+
+    def render(items: Sequence[Paragraph | Table | ImageRef | Drawing]) -> list[str]:
         result: list[str] = []
         for item in items:
-            if isinstance(item, Paragraph):
+            if isinstance(item, Drawing):
+                result.extend(render(item.children))
+                result.extend(render(item.caption_blocks))
+            elif isinstance(item, Paragraph):
                 result.append(_paragraph_to_md(item))
             elif isinstance(item, Table):
                 result.append(_table_to_md(item))
@@ -30,7 +43,9 @@ def to_markdown(doc: Document) -> str:
                 result.append(_image_to_md(item))
         return result
 
-    def region(name: str, items: list[Paragraph | Table | ImageRef]) -> None:
+    def region(
+        name: str, items: Sequence[Paragraph | Table | ImageRef | Drawing]
+    ) -> None:
         if not items:
             return
         if all(isinstance(item, Paragraph) for item in items):
@@ -53,8 +68,9 @@ def to_markdown(doc: Document) -> str:
 def _paragraph_to_md(para: Paragraph) -> str:
     prefix = _HEADING_PREFIX.get(para.style)
 
-    if para.runs and any(r.bold or r.italic or r.underline or r.href
-                         for r in para.runs):
+    if para.runs and any(
+        r.bold or r.italic or r.underline or r.href or r.children for r in para.runs
+    ):
         text = "".join(_run_to_md(r) for r in para.runs).strip()
     else:
         text = para.text
@@ -69,6 +85,8 @@ def _paragraph_to_md(para: Paragraph) -> str:
 
 
 def _run_to_md(run: Run) -> str:
+    if run.children:
+        return _owned_content_html(run)
     text = run.text
     if run.bold and run.italic:
         text = f"***{text}***"
@@ -89,6 +107,10 @@ def _table_to_md(table: Table) -> str:
 
 def _is_simple_table(table: Table) -> bool:
     if not table.rows or not table.rows[0].cells:
+        return False
+    if table.header_rows is not None and table.header_rows != (0,):
+        return False
+    if any(not isinstance(block, Paragraph) for block in table.caption_blocks):
         return False
     for row in table.rows:
         for cell in row.cells:
@@ -128,12 +150,18 @@ def _plain_cell_md(text: str) -> str:
 
 def _complex_table_to_html(table: Table) -> str:
     lines = ["<table>"]
-    if table.caption:
+    if table.caption_blocks:
+        lines.append(f"<caption>{_blocks_to_html(table.caption_blocks)}</caption>")
+    elif table.caption:
         lines.append(f"<caption>{html.escape(table.caption)}</caption>")
     for row_index, row in enumerate(table.rows):
         lines.append("<tr>")
-        cell_tag = "th" if row_index == 0 else "td"
+        headers = (0,) if table.header_rows is None else table.header_rows
         for cell in row.cells:
+            header = (
+                cell.is_header if cell.is_header is not None else row_index in headers
+            )
+            cell_tag = "th" if header else "td"
             attrs: list[str] = []
             if cell.col_span > 1:
                 attrs.append(f' colspan="{cell.col_span}"')
@@ -146,10 +174,13 @@ def _complex_table_to_html(table: Table) -> str:
     return "\n".join(lines)
 
 
-def _blocks_to_html(blocks: list[Paragraph | Table | ImageRef]) -> str:
+def _blocks_to_html(blocks: Sequence[Paragraph | Table | ImageRef | Drawing]) -> str:
     parts: list[str] = []
     for block in blocks:
-        if isinstance(block, Paragraph):
+        if isinstance(block, Drawing):
+            parts.append(_blocks_to_html(block.children))
+            parts.append(_blocks_to_html(block.caption_blocks))
+        elif isinstance(block, Paragraph):
             parts.append(_paragraph_to_html(block))
         elif isinstance(block, Table):
             parts.append(_complex_table_to_html(block))
@@ -167,7 +198,18 @@ def _paragraph_to_html(para: Paragraph) -> str:
     return f"<p>{content}</p>"
 
 
+def _owned_content_html(run: Run) -> str:
+    kind = str((run.semantic or {}).get("type", "content"))
+    return (
+        f'<aside data-type="{html.escape(kind, quote=True)}">'
+        + _blocks_to_html(run.children)
+        + "</aside>"
+    )
+
+
 def _run_to_html(run: Run) -> str:
+    if run.children:
+        return _owned_content_html(run)
     text = html.escape(run.text).replace("\n", "<br />")
     if run.underline:
         text = f"<u>{text}</u>"

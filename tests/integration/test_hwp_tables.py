@@ -32,7 +32,8 @@ def test_table_ownership_and_reading_order(tmp_path):
     assert doc.to_text() == "before\nA\tB\nC\tD\nafter"
     assert [p.text for p in doc.paragraphs] == ["before", "after"]
     assert len(doc.tables) == 1
-    assert "| A | B |" in doc.to_markdown()
+    assert "<td><p>A</p></td>" in doc.to_markdown()
+    assert "<th>" not in doc.to_markdown()
 
 
 def test_nested_and_merged_cells(tmp_path):

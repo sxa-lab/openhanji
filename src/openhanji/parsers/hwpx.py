@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import pathlib
 import re
 import xml.etree.ElementTree as ET
 import zipfile
+from collections.abc import Callable, Iterator, Mapping
 from copy import deepcopy
 from datetime import datetime
+from typing import cast
 
+from openhanji.diagnostics import ExtractionReport
 from openhanji.document import (
     Cell,
     Document,
+    Drawing,
     ImageRef,
     Metadata,
     Paragraph,
@@ -21,15 +26,19 @@ from openhanji.document import (
     Run,
     Section,
     Table,
+    _metadata_only,
 )
 from openhanji.exceptions import (
     CorruptedFileError,
+    ExtractionCancelledError,
     NotSupportedError,
     OpenHanjiError,
+    ProtectedDocumentError,
     UnknownRecordError,
 )
-from openhanji.parsers.base import BaseParser
+from openhanji.parsers.base import BaseParser, HeadingDetection
 from openhanji.parsers.hwpx_charts import chart_table
+from openhanji.parsers.hwpx_resources import ResourceIndex
 from openhanji.parsers.hwpx_support import (
     _BODY_FONT_FACES,
     _BULLET_NUM_FORMATS,
@@ -49,16 +58,81 @@ from openhanji.parsers.hwpx_support import (
     _resolve_part,
     _strip_ns,
 )
+from openhanji.revisions import split_revision_text
 
 __all__ = ["HwpxParser", "CharShape", "HeaderIndex", "ParaShape"]
 
 logger = logging.getLogger(__name__)
+
+_TEXT_REVISION_TAGS = frozenset(
+    {
+        "insertBegin",
+        "insertEnd",
+        "deleteBegin",
+        "deleteEnd",
+    }
+)
+
+_DRAWING_TAGS = frozenset(
+    {
+        "container",
+        "gso",
+        "drawText",
+        "rect",
+        "ellipse",
+        "arc",
+        "line",
+        "polygon",
+        "curve",
+        "connectLine",
+        "textart",
+    }
+)
+
+
+class _CancellationCallbackFailure(Exception):
+    """Keep application callback failures out of format-recovery handlers."""
+
+    def __init__(self, error: Exception) -> None:
+        self.error = error
 
 
 class HwpxParser(BaseParser):
     max_part_bytes = 64 * 1024 * 1024
     max_document_bytes = 256 * 1024 * 1024
     max_parts = 10_000
+    max_xml_depth = 128
+    max_xml_elements = 1_000_000
+    max_text_units = 1_000_000
+
+    def __init__(
+        self,
+        strict: bool = False,
+        with_images: bool = False,
+        heading_detection: HeadingDetection = "auto",
+        *,
+        cancelled: Callable[[], bool] | None = None,
+    ) -> None:
+        super().__init__(strict, with_images, heading_detection)
+        self.cancelled = cancelled
+        self._work_since_checkpoint = 0
+
+    def _check_cancelled(self) -> None:
+        if self.cancelled is None:
+            return
+        try:
+            cancelled = self.cancelled()
+        except Exception as exc:
+            raise _CancellationCallbackFailure(exc) from exc
+        if cancelled:
+            raise ExtractionCancelledError("HWPX extraction cancelled")
+
+    def _checkpoint(self) -> None:
+        if self.cancelled is not None:
+            self._work_since_checkpoint += 1
+            if self._work_since_checkpoint >= 128:
+                self._work_since_checkpoint = 0
+                self._check_cancelled()
 
     def _validate_archive(self, zf: zipfile.ZipFile) -> None:
         infos = zf.infolist()
@@ -72,17 +146,56 @@ class HwpxParser(BaseParser):
             if info.file_size > self.max_part_bytes:
                 raise NotSupportedError(f"{info.filename}: HWPX part byte limit")
             if info.flag_bits & 1:
-                raise NotSupportedError("Encrypted HWPX ZIP parts are unsupported")
+                raise ProtectedDocumentError("Encrypted HWPX ZIP parts are unsupported")
+
+        if "META-INF/manifest.xml" in zf.namelist():
+            manifest = self._read_xml(zf, "META-INF/manifest.xml")
+            if any(
+                _strip_ns(element.tag) == "encryption-data"
+                for element in manifest.iter()
+            ):
+                raise ProtectedDocumentError(
+                    "Encrypted HWPX package parts are unsupported"
+                )
 
     def _read_xml(self, zf: zipfile.ZipFile, name: str) -> ET.Element:
+        parser = ET.XMLParser(
+            target=BoundedXmlBuilder(
+                self.max_xml_depth,
+                self.max_xml_elements,
+                self._check_cancelled if self.cancelled is not None else None,
+            )
+        )
+        total = 0
         with zf.open(name) as source:
-            data = source.read(self.max_part_bytes + 1)
-        if len(data) > self.max_part_bytes:
-            raise NotSupportedError(f"{name}: HWPX part byte limit")
-        parser = ET.XMLParser(target=BoundedXmlBuilder())
-        return ET.fromstring(data, parser=parser)
+            while True:
+                self._check_cancelled()
+                chunk = source.read(min(64 * 1024, self.max_part_bytes - total + 1))
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > self.max_part_bytes:
+                    raise NotSupportedError(f"{name}: HWPX part byte limit")
+                parser.feed(chunk)
+        return parser.close()
 
-    def _unsupported(self, context: str) -> None:
+    def _unsupported(
+        self,
+        context: str,
+        *,
+        feature: str | None = None,
+        source: str | None = None,
+        xml_path: str | None = None,
+    ) -> None:
+        self.report.add(
+            "unsupported_content",
+            context,
+            source=source,
+            feature=feature,
+            source_location={"source_path": source, "xml_path": xml_path}
+            if source is not None and xml_path is not None
+            else None,
+        )
         if self.strict:
             raise UnknownRecordError(context)
         logger.warning("%s", context)
@@ -94,6 +207,7 @@ class HwpxParser(BaseParser):
         elements = list(root.iter())
         expanded_count = len(elements)
         for elem in elements:
+            self._checkpoint()
             if _strip_ns(elem.tag) != "chart":
                 continue
             path = self._match_name(elem.get("chartIDRef", ""), names)
@@ -107,46 +221,122 @@ class HwpxParser(BaseParser):
                         raise CorruptedFileError(
                             f"Malformed chart part: {path}"
                         ) from exc
+                    self.report.add(
+                        "malformed_chart", f"Malformed chart part: {path}", source=path
+                    )
                     logger.warning("Malformed chart part %s; data unavailable", path)
                     cache[path] = None
             table = cache[path]
             if table is not None:
                 expanded_count += sum(1 for _ in table.iter())
-                if expanded_count > 1_000_000:
-                    raise NotSupportedError("Chart expansion element limit (1000000)")
+                if expanded_count > self.max_xml_elements:
+                    raise NotSupportedError(
+                        f"Chart expansion element limit ({self.max_xml_elements})"
+                    )
                 replacement = deepcopy(table)
                 elem.tag = replacement.tag
                 elem.attrib.clear()
                 elem.attrib.update(replacement.attrib)
                 elem[:] = list(replacement)
 
-    def _check_content(self, root: ET.Element, source: str) -> None:
-        for elem in root.iter():
+    def _check_content(
+        self,
+        root: ET.Element,
+        source: str,
+    ) -> list[dict[str, object]]:
+        """Retain source annotations and diagnose unsupported content semantics."""
+        annotations: list[dict[str, object]] = []
+        revision_tags = {
+            "trackChange",
+            "trackChangeBegin",
+            "trackChangeEnd",
+            "insertBegin",
+            "insertEnd",
+            "deleteBegin",
+            "deleteEnd",
+        }
+        comment_tags = {"memo", "comment"}
+        object_tags = {"ole", "chart", "video"}
+        supported_markers: set[int] = set()
+
+        def visit(elem: ET.Element, location: str) -> None:
+            self._checkpoint()
             tag = _strip_ns(elem.tag)
-            if tag in {"ole", "chart", "video"}:
-                self._unsupported(
-                    f"{source}: {tag} object semantics are unsupported; "
-                    "available text or preview content is retained"
+            if tag == "t" and any(
+                _strip_ns(child.tag) in _TEXT_REVISION_TAGS for child in elem
+            ):
+                try:
+                    split_revision_text(elem)
+                except NotSupportedError:
+                    pass  # Preserve annotations and report unsupported markers below.
+                else:
+                    supported_markers.update(
+                        id(child)
+                        for child in elem
+                        if _strip_ns(child.tag) in _TEXT_REVISION_TAGS
+                    )
+            if tag in revision_tags | comment_tags | object_tags:
+                kind = (
+                    "revision"
+                    if tag in revision_tags
+                    else "comment"
+                    if tag in comment_tags
+                    else "unsupported_object"
                 )
-            elif tag == "fieldBegin" and elem.get("type", "") not in {
-                "HYPERLINK", "BOOKMARK", "CLICK_HERE", "",
-                "PAGE_NUM", "TOTAL_PAGE_COUNT",
-            }:
-                self._unsupported(
-                    f"{source}: field {elem.get('type')} is not evaluated; "
-                    "available display text is retained"
+                source_element = deepcopy(elem)
+                source_element.tail = None
+                annotations.append(
+                    {
+                        "type": kind,
+                        "element_type": tag,
+                        "attributes": dict(elem.attrib),
+                        "xml": ET.canonicalize(
+                            ET.tostring(source_element, encoding="unicode")
+                        ),
+                        "source": source,
+                        "source_ref": location,
+                    }
                 )
+                if id(elem) not in supported_markers:
+                    self._unsupported(
+                        f"{source}: {tag} semantics are unsupported; source XML and "
+                        "available text or preview content are retained",
+                        feature=kind,
+                        source=source,
+                        xml_path=location,
+                    )
+            for index, child in enumerate(elem):
+                visit(child, f"{location}/{_strip_ns(child.tag)}[{index}]")
+
+        visit(root, f"/{_strip_ns(root.tag)}")
+        return annotations
 
     def parse(self, path: pathlib.Path) -> Document:
+        sections = list(self.iter_sections(path))
+        return Document(metadata=self.metadata, sections=sections, report=self.report)
+
+    def iter_sections(
+        self,
+        path: pathlib.Path,
+        *,
+        section_indices: frozenset[int] | None = None,
+    ) -> Iterator[Section]:
+        self.report = ExtractionReport()
+        self._work_since_checkpoint = 0
         try:
+            self._check_cancelled()
             with zipfile.ZipFile(path, "r") as zf:
                 self._validate_archive(zf)
                 names = zf.namelist()
-                metadata = self._parse_metadata(zf, names)
-                sections = self._parse_body(zf, names)
-                doc = Document(metadata=metadata, sections=sections)
-                self._reindex_images(doc)
-                return doc
+                self.metadata = self._parse_metadata(zf, names)
+                image_seq = 0
+                for section in self._iter_body(zf, names, section_indices):
+                    for image in Document(sections=[section]).iter_images():
+                        image.image_seq = image_seq
+                        image_seq += 1
+                    yield section
+        except _CancellationCallbackFailure as exc:
+            raise exc.error from None
         except zipfile.BadZipFile as exc:
             raise CorruptedFileError(f"Not a valid HWPX file: {path}") from exc
         except OpenHanjiError:
@@ -167,7 +357,7 @@ class HwpxParser(BaseParser):
         """
         counter = 0
 
-        def visit_blocks(blocks: list[Paragraph | Table | ImageRef]) -> None:
+        def visit_blocks(blocks: list[Paragraph | Table | ImageRef | Drawing]) -> None:
             nonlocal counter
             for block in blocks:
                 if isinstance(block, ImageRef):
@@ -177,6 +367,9 @@ class HwpxParser(BaseParser):
                     for row in block.rows:
                         for cell in row.cells:
                             visit_blocks(cell.blocks)
+                elif isinstance(block, Drawing):
+                    visit_blocks(block.children)
+                    visit_blocks(block.caption_blocks)
 
         for section in doc.sections:
             visit_blocks(section.headers)
@@ -186,13 +379,14 @@ class HwpxParser(BaseParser):
     def _parse_metadata(self, zf: zipfile.ZipFile, names: list[str]) -> Metadata:
         meta = Metadata()
 
-        #header.xml (hh:head / Dublin Core) is the fallback source for
-        #title and author when content.hpf does not provide them.
+        # header.xml (hh:head / Dublin Core) is the fallback source for
+        # title and author when content.hpf does not provide them.
         header = next((n for n in names if n.endswith("header.xml")), None)
         if header:
             try:
                 header_xml = self._read_xml(zf, header)
                 for elem in header_xml.iter():
+                    self._checkpoint()
                     tag = _strip_ns(elem.tag)
                     text = (elem.text or "").strip()
                     if not text:
@@ -204,14 +398,20 @@ class HwpxParser(BaseParser):
                     elif tag == "subject":
                         meta.subject = text
             except ET.ParseError as exc:
+                self.report.add(
+                    "malformed_metadata", "Could not parse header.xml", source=header
+                )
+                if self.strict:
+                    raise CorruptedFileError("Could not parse header.xml") from exc
                 logger.warning("Could not parse header.xml: %s", exc)
 
-        #content.hpf (OPF) holds title, author, subject, dates, and keywords.
+        # content.hpf (OPF) holds title, author, subject, dates, and keywords.
         hpf = next((n for n in names if n.endswith("content.hpf")), None)
         if hpf:
             try:
                 hpf_xml = self._read_xml(zf, hpf)
                 for elem in hpf_xml.iter():
+                    self._checkpoint()
                     tag = _strip_ns(elem.tag)
                     text = (elem.text or "").strip()
                     name_attr = elem.get("name", "")
@@ -248,32 +448,53 @@ class HwpxParser(BaseParser):
                             except ValueError:
                                 pass
             except ET.ParseError as exc:
+                self.report.add(
+                    "malformed_metadata", "Could not parse content.hpf", source=hpf
+                )
+                if self.strict:
+                    raise CorruptedFileError("Could not parse content.hpf") from exc
                 logger.warning("Could not parse content.hpf: %s", exc)
 
         return meta
 
-    def _parse_body(
-        self, zf: zipfile.ZipFile, names: list[str]
-    ) -> list[Section]:
+    def _iter_body(
+        self,
+        zf: zipfile.ZipFile,
+        names: list[str],
+        section_indices: frozenset[int] | None = None,
+    ) -> Iterator[Section]:
         package = self._parse_package(zf, names)
-        bindata = self._index_bindata(zf, names)
+        bindata = self._index_bindata(
+            zf, names, cast(Mapping[str, str], package["manifest"])
+        )
         header_index = self._index_header(zf, names)
 
         section_files = self._section_files(names, package)
         if not section_files:
-            logger.warning("No section files found in HWPX archive")
-            return []
+            raise CorruptedFileError("Missing required HWPX section parts")
 
-        sections: list[Section] = []
         body_index = 0
         for sec_idx, section_path in enumerate(section_files):
-            blocks: list[Paragraph | Table | ImageRef] = []
-            headers: list[Paragraph | Table | ImageRef] = []
-            footers: list[Paragraph | Table | ImageRef] = []
+            if section_indices is not None and sec_idx not in section_indices:
+                continue
+            blocks: list[Paragraph | Table | ImageRef | Drawing] = []
+            headers: list[Paragraph | Table | ImageRef | Drawing] = []
+            footers: list[Paragraph | Table | ImageRef | Drawing] = []
             try:
                 section_xml = self._read_xml(zf, section_path)
                 self._expand_charts(section_xml, zf, names)
-                self._check_content(section_xml, section_path)
+                annotations = self._check_content(section_xml, section_path)
+                self._source_locations: dict[int, str] = {}
+
+                def mark_source(element: ET.Element, location: str) -> None:
+                    self._checkpoint()
+                    self._source_locations[id(element)] = location
+                    for child_index, child in enumerate(element):
+                        mark_source(
+                            child, f"{location}/{_strip_ns(child.tag)}[{child_index}]"
+                        )
+
+                mark_source(section_xml, f"/{_strip_ns(section_xml.tag)}")
                 body_index = self._walk(
                     section_xml,
                     blocks,
@@ -284,25 +505,15 @@ class HwpxParser(BaseParser):
                     footers,
                 )
             except ET.ParseError as exc:
-                logger.warning("Could not parse %s: %s", section_path, exc)
-                if self.strict:
-                    raise CorruptedFileError(f"Parse error in {section_path}") from exc
-            sections.append(Section(
+                raise CorruptedFileError(f"Parse error in {section_path}") from exc
+            yield Section(
                 blocks=blocks,
                 headers=headers,
                 footers=footers,
                 index=sec_idx,
                 source_path=section_path,
-            ))
-
-        all_blocks = [b for s in sections for b in s.blocks]
-        if not self._has_text(all_blocks):
-            logger.warning(
-                "Document parsed, but no text was extracted from paragraphs "
-                "or table cells."
+                annotations=annotations,
             )
-
-        return sections
 
     def _parse_package(
         self,
@@ -321,67 +532,62 @@ class HwpxParser(BaseParser):
         try:
             package_xml = self._read_xml(zf, content_path)
         except ET.ParseError as exc:
-            logger.warning("Could not parse content.hpf: %s", exc)
-            return package
+            raise CorruptedFileError("Malformed HWPX package manifest") from exc
 
         manifest: dict[str, str] = {}
         for elem in package_xml.iter():
+            self._checkpoint()
             if _strip_ns(elem.tag) != "item":
                 continue
             item_id = elem.get("id")
             href = elem.get("href")
             if item_id and href:
-                manifest[item_id] = _resolve_part(content_path, href)
+                if item_id in manifest:
+                    raise CorruptedFileError(
+                        f"Duplicate manifest identifier: {item_id}"
+                    )
+                target = href if href in names else _resolve_part(content_path, href)
+                if target.startswith(("/", "../")) or "\\" in target:
+                    raise CorruptedFileError(f"Unsafe manifest target: {target}")
+                manifest[item_id] = target
         package["manifest"] = manifest
 
         spine: list[str] = []
         for elem in package_xml.iter():
+            self._checkpoint()
             if _strip_ns(elem.tag) != "itemref":
                 continue
             idref = elem.get("idref")
             if not idref:
                 continue
-            target = manifest.get(idref)
-            if not target:
-                continue
-            resolved = self._match_name(target, names)
+            spine_target = manifest.get(idref)
+            if not spine_target:
+                raise CorruptedFileError(f"Unresolved spine reference: {idref}")
+            resolved = self._match_name(spine_target, names)
             if not resolved:
-                continue
+                raise CorruptedFileError(f"Missing spine part: {spine_target}")
             spine.append(resolved)
         package["spine"] = spine
 
         return package
 
     def _index_bindata(
-        self, zf: zipfile.ZipFile, names: list[str]
-    ) -> dict[str, tuple[bytes, str]]:
-        """Return {binaryItemIDRef: (bytes, ext)} for every BinData/ entry.
-
-        Indexes by both the full stem (e.g. 'image1') and the numeric id ('1')
-        so that both binaryItemIDRef='image1' and binaryItemIDRef='1' resolve.
-        Returns {} immediately when with_images=False — no zip reads performed.
-        """
+        self,
+        zf: zipfile.ZipFile,
+        names: list[str],
+        manifest: Mapping[str, str] | None = None,
+    ) -> Mapping[str, tuple[bytes, str]]:
+        """Index aliases without reading payloads; load referenced images on demand."""
         if not self.with_images:
             return {}
-        index: dict[str, tuple[bytes, str]] = {}
-        for name in names:
-            if not name.lower().startswith("bindata/"):
-                continue
-            stem = name.rsplit("/", 1)[-1] 
-            ext = stem.rsplit(".", 1)[-1].lower() if "." in stem else ""
-            stem_no_ext = stem.rsplit(".", 1)[0] if "." in stem else stem
-            m = re.search(r"(\d+)", stem_no_ext)
-            try:
-                data = zf.read(name)
-            except Exception as exc:
-                logger.warning("Could not read BinData entry %s: %s", name, exc)
-                continue
-            #Index by full stem to match Hancom HWPX binaryItemIDRef values.
-            index[stem_no_ext] = (data, ext)
-            #Also index by bare numeric id for synthetic fixtures.
-            if m:
-                index[str(int(m.group(1)))] = (data, ext)
-        return index
+        return ResourceIndex(
+            zf,
+            names,
+            manifest or {},
+            max_bytes=self.max_part_bytes,
+            report=self.report,
+            strict=self.strict,
+        )
 
     def _index_header(self, zf: zipfile.ZipFile, names: list[str]) -> HeaderIndex:
         index = HeaderIndex()
@@ -391,6 +597,7 @@ class HwpxParser(BaseParser):
         try:
             header_xml = self._read_xml(zf, header)
             for elem in header_xml.iter():
+                self._checkpoint()
                 tag = _strip_ns(elem.tag)
                 if tag == "fontface":
                     lang = (elem.get("lang") or "").upper()
@@ -437,15 +644,19 @@ class HwpxParser(BaseParser):
                         if font_face is None:
                             font_face = font_face_latin
                     index.char_shapes[cid] = CharShape(
-                        bold=bold, italic=italic, underline=underline,
-                        font_size=font_size, color=color,
-                        font_face=font_face, font_face_latin=font_face_latin,
+                        bold=bold,
+                        italic=italic,
+                        underline=underline,
+                        font_size=font_size,
+                        color=color,
+                        font_face=font_face,
+                        font_face_latin=font_face_latin,
                     )
                 elif tag == "numbering":
                     nid = elem.get("id")
                     if nid is None:
                         continue
-                    #Inspect the first paraHead to determine ordered vs unordered.
+                    # Inspect the first paraHead to determine ordered vs unordered.
                     first_head = elem.find(".//{*}paraHead")
                     if first_head is not None:
                         nfmt = first_head.get("numFormat", "DIGIT")
@@ -475,8 +686,8 @@ class HwpxParser(BaseParser):
                     align_elem = elem.find(".//{*}align")
                     if align_elem is not None:
                         align = align_elem.get("horizontal", "")
-                    #Prefer hh:heading(type="OUTLINE"), then fall back to
-                    #the paraPr outlineLevel attribute.
+                    # Prefer hh:heading(type="OUTLINE"), then fall back to
+                    # the paraPr outlineLevel attribute.
                     outline_level = elem.get("outlineLevel", "")
                     heading_child = elem.find(".//{*}heading")
                     if heading_child is not None:
@@ -502,6 +713,11 @@ class HwpxParser(BaseParser):
                     if name:
                         index.styles[sid] = name
         except ET.ParseError as exc:
+            self.report.add(
+                "malformed_header", "Could not index header.xml", source=header
+            )
+            if self.strict:
+                raise CorruptedFileError("Could not index header.xml") from exc
             logger.warning("Could not index header.xml: %s", exc)
         return index
 
@@ -512,7 +728,12 @@ class HwpxParser(BaseParser):
     ) -> list[str]:
         spine = package.get("spine")
         if isinstance(spine, list) and spine:
-            return [name for name in spine if isinstance(name, str)]
+            return [
+                name
+                for name in spine
+                if isinstance(name, str)
+                and re.search(r"section\d*\.xml$", name, re.IGNORECASE)
+            ]
         return sorted(
             [n for n in names if re.search(r"section\d*\.xml$", n, re.IGNORECASE)],
             key=self._section_order,
@@ -529,16 +750,20 @@ class HwpxParser(BaseParser):
         return int(m.group(1)) if m else 999
 
     def _walk(
-        self, elem: ET.Element, body: list[Paragraph | Table | ImageRef], index: int,
-        bindata: dict[str, tuple[bytes, str]] | None = None,
+        self,
+        elem: ET.Element,
+        body: list[Paragraph | Table | ImageRef | Drawing],
+        index: int,
+        bindata: Mapping[str, tuple[bytes, str]] | None = None,
         header_index: HeaderIndex | None = None,
-        headers: list[Paragraph | Table | ImageRef] | None = None,
-        footers: list[Paragraph | Table | ImageRef] | None = None,
+        headers: list[Paragraph | Table | ImageRef | Drawing] | None = None,
+        footers: list[Paragraph | Table | ImageRef | Drawing] | None = None,
         fields: dict[str, str] | None = None,
     ) -> int:
         if fields is None:
             fields = {}
         for child in elem:
+            self._checkpoint()
             tag = _strip_ns(child.tag)
 
             if tag in _SKIP_TAGS:
@@ -564,6 +789,9 @@ class HwpxParser(BaseParser):
                 if table:
                     body.append(table)
                     index += 1
+            elif tag in _DRAWING_TAGS:
+                body.append(self._parse_drawing(child, index, bindata, header_index))
+                index += 1
             elif tag in _INLINE_OBJECT_TAGS:
                 image = self._parse_image(child, index, bindata)
                 if image:
@@ -579,8 +807,8 @@ class HwpxParser(BaseParser):
     def _parse_header_footer(
         self,
         elem: ET.Element,
-        target: list[Paragraph | Table | ImageRef],
-        bindata: dict[str, tuple[bytes, str]] | None = None,
+        target: list[Paragraph | Table | ImageRef | Drawing],
+        bindata: Mapping[str, tuple[bytes, str]] | None = None,
         header_index: HeaderIndex | None = None,
     ) -> None:
         """Extract all blocks from a header or footer element's subList children."""
@@ -611,13 +839,21 @@ class HwpxParser(BaseParser):
                         if table:
                             target.append(table)
                             index += 1
+                    elif sub_tag in _DRAWING_TAGS:
+                        target.append(
+                            self._parse_drawing(sub_elem, index, bindata, header_index)
+                        )
+                        index += 1
 
     def _process_p(
-        self, p: ET.Element, body: list[Paragraph | Table | ImageRef], index: int,
-        bindata: dict[str, tuple[bytes, str]] | None = None,
+        self,
+        p: ET.Element,
+        body: list[Paragraph | Table | ImageRef | Drawing],
+        index: int,
+        bindata: Mapping[str, tuple[bytes, str]] | None = None,
         header_index: HeaderIndex | None = None,
-        headers: list[Paragraph | Table | ImageRef] | None = None,
-        footers: list[Paragraph | Table | ImageRef] | None = None,
+        headers: list[Paragraph | Table | ImageRef | Drawing] | None = None,
+        footers: list[Paragraph | Table | ImageRef | Drawing] | None = None,
         fields: dict[str, str] | None = None,
     ) -> int:
         for block in self._parse_paragraph_blocks(
@@ -625,20 +861,21 @@ class HwpxParser(BaseParser):
         ):
             block.index = index
             body.append(block)
-            index += 1
+            if not _metadata_only(block):
+                index += 1
 
         return index
 
     def _parse_paragraph_blocks(
         self,
         p: ET.Element,
-        bindata: dict[str, tuple[bytes, str]] | None = None,
+        bindata: Mapping[str, tuple[bytes, str]] | None = None,
         header_index: HeaderIndex | None = None,
-        headers: list[Paragraph | Table | ImageRef] | None = None,
-        footers: list[Paragraph | Table | ImageRef] | None = None,
+        headers: list[Paragraph | Table | ImageRef | Drawing] | None = None,
+        footers: list[Paragraph | Table | ImageRef | Drawing] | None = None,
         fields: dict[str, str] | None = None,
-    ) -> list[Paragraph | Table | ImageRef]:
-        blocks: list[Paragraph | Table | ImageRef] = []
+    ) -> list[Paragraph | Table | ImageRef | Drawing]:
+        blocks: list[Paragraph | Table | ImageRef | Drawing] = []
         runs: list[Run] = []
         text_parts: list[str] = []
         style = self._detect_style(p, header_index)
@@ -647,72 +884,126 @@ class HwpxParser(BaseParser):
         style_name = self._paragraph_style_name(p, header_index)
         char_shapes = header_index.char_shapes if header_index else None
 
+        text_units = 0
+
         def flush_paragraph() -> None:
+            nonlocal text_units
+            text_units = 0
             text = "".join(text_parts)
-            if not text.strip():
+            if not text.strip() and not any(run.semantic for run in runs):
                 runs.clear()
                 text_parts.clear()
                 return
-            blocks.append(Paragraph(
-                text=text,
-                style=style,
-                level=level,
-                runs=list(runs),
-                index=0,
-                align=align,
-                style_name=style_name,
-            ))
+            blocks.append(
+                Paragraph(
+                    text=text,
+                    style=style,
+                    level=level,
+                    runs=list(runs),
+                    index=0,
+                    align=align,
+                    style_name=style_name,
+                    source_ref=getattr(self, "_source_locations", {}).get(id(p)),
+                )
+            )
             runs.clear()
             text_parts.clear()
 
-        #field_id -> URL for currently open HYPERLINK spans
+        # field_id -> URL for currently open HYPERLINK spans
         active_hrefs = fields if fields is not None else {}
 
         def _current_href() -> str | None:
-            #Return the most recently opened still-active hyperlink.
+            # Return the most recently opened still-active hyperlink.
             return next(reversed(active_hrefs.values()), None) if active_hrefs else None
 
-        def append_text(text: str, fmt: CharShape | None) -> None:
+        def append_text(
+            text: str,
+            fmt: CharShape | None,
+            revision: dict[str, object] | None = None,
+        ) -> None:
+            nonlocal text_units
             if not text:
                 return
+            text_units += len(text.encode("utf-16le")) // 2
+            if text_units > self.max_text_units:
+                raise NotSupportedError("HWPX paragraph text unit limit")
             shape = fmt or CharShape()
-            runs.append(Run(
-                text=text,
-                bold=shape.bold,
-                italic=shape.italic,
-                underline=shape.underline,
-                font_size=shape.font_size,
-                color=shape.color,
-                font_face=shape.font_face,
-                href=_current_href(),
-            ))
+            runs.append(
+                Run(
+                    text=text,
+                    bold=shape.bold,
+                    italic=shape.italic,
+                    underline=shape.underline,
+                    font_size=shape.font_size,
+                    color=shape.color,
+                    font_face=shape.font_face,
+                    href=_current_href(),
+                    revision=revision,
+                )
+            )
             text_parts.append(text)
 
         def append_note(elem: ET.Element) -> None:
             label = _strip_ns(elem.tag).lower()
             note_blocks = self._parse_cell_blocks(elem, bindata, header_index)
-            if len(note_blocks) == 1 and isinstance(note_blocks[0], Paragraph):
-                append_text(f"[{label}: ", None)
-                note = note_blocks[0]
-                runs.extend(note.runs)
-                text_parts.append(note.text)
-                append_text("]", None)
-            elif note_blocks:
-                append_text(f"[{label}:", None)
-                flush_paragraph()
-                blocks.extend(note_blocks)
-                append_text("]", None)
+            if note_blocks:
+                note_text = Document(body=note_blocks).to_text(revision_view="all")
+                append_text(f"[{label}: {note_text}]", None)
+                runs[-1].children = note_blocks
+                runs[-1].semantic = {
+                    "type": label,
+                    "number": elem.get("number"),
+                }
+
+        def append_field(child: ET.Element) -> None:
+            start = _strip_ns(child.tag) == "fieldBegin"
+            parameters = [
+                {
+                    "type": _strip_ns(param.tag),
+                    "name": param.get("name"),
+                    "attributes": dict(param.attrib),
+                    "value": "".join(param.itertext()),
+                    "xml": ET.tostring(param, encoding="unicode"),
+                }
+                for container in child
+                if _strip_ns(container.tag) == "parameters"
+                for param in container
+            ]
+            semantic: dict[str, object] = {
+                "type": "field_start" if start else "field_end",
+                "field_id": child.get("id", "")
+                if start
+                else child.get("beginIDRef", ""),
+                "field_type": child.get("type"),
+                "name": child.get("name"),
+                "instruction": child.get("instruction")
+                or child.get("command")
+                or next(
+                    (
+                        param["value"]
+                        for param in parameters
+                        if isinstance(param["name"], str)
+                        and param["name"].lower()
+                        in {"command", "instruction", "formula"}
+                    ),
+                    "",
+                ),
+                "parameters": parameters,
+                "attributes": dict(child.attrib),
+            }
+            runs.append(Run(text="", semantic=semantic))
+            if start and child.get("type") == "HYPERLINK":
+                url = _extract_hyperlink_url(child)
+                if url:
+                    active_hrefs[child.get("id", "")] = url
+            elif not start:
+                active_hrefs.pop(child.get("beginIDRef", ""), None)
 
         def _handle_ctrl(ctrl_elem: ET.Element, fmt: CharShape | None) -> None:
             for child in ctrl_elem:
                 ctag = _strip_ns(child.tag)
-                if ctag == "fieldBegin" and child.get("type") == "HYPERLINK":
-                    url = _extract_hyperlink_url(child)
-                    if url:
-                        active_hrefs[child.get("id", "")] = url
-                elif ctag == "fieldEnd":
-                    begin_ref = child.get("beginIDRef", "")
-                    active_hrefs.pop(begin_ref, None)
+                if ctag in {"fieldBegin", "fieldEnd"}:
+                    append_field(child)
                 elif ctag in _NOTE_TAGS:
                     append_note(child)
                 elif ctag == "autoNum":
@@ -721,10 +1012,42 @@ class HwpxParser(BaseParser):
                     self._parse_header_footer(child, headers, bindata, header_index)
                 elif ctag == "footer" and footers is not None:
                     self._parse_header_footer(child, footers, bindata, header_index)
+                elif ctag in _DRAWING_TAGS:
+                    flush_paragraph()
+                    blocks.append(self._parse_drawing(child, 0, bindata, header_index))
+                elif ctag in {"colPr", "pageHiding"}:
+                    runs.append(
+                        Run(
+                            text="",
+                            semantic={
+                                "type": "layout_control",
+                                "control_type": ctag,
+                                "attributes": dict(child.attrib),
+                                "xml": ET.tostring(child, encoding="unicode"),
+                            },
+                        )
+                    )
+                elif ctag not in _SKIP_TAGS:
+                    runs.append(
+                        Run(
+                            text="",
+                            semantic={
+                                "type": "unknown_control",
+                                "control_type": ctag,
+                                "attributes": dict(child.attrib),
+                                "xml": ET.tostring(child, encoding="unicode"),
+                            },
+                        )
+                    )
+                    self._unsupported(f"Unsupported HWPX control: {ctag}")
 
         def walk(node: ET.Element, fmt: CharShape | None = None) -> None:
             for child in node:
+                self._checkpoint()
                 tag = _strip_ns(child.tag)
+                if tag in {"fieldBegin", "fieldEnd"}:
+                    append_field(child)
+                    continue
                 if tag in _SKIP_TAGS:
                     continue
                 if tag == "run":
@@ -734,13 +1057,31 @@ class HwpxParser(BaseParser):
                     ) or fmt
                     walk(child, next_fmt)
                 elif tag == "t":
-                    append_text(self._text_content(child), fmt)
+                    if any(
+                        _strip_ns(part.tag) in _TEXT_REVISION_TAGS for part in child
+                    ):
+                        try:
+                            chunks = split_revision_text(child)
+                        except NotSupportedError as exc:
+                            self._unsupported(
+                                f"Unsupported HWPX revision range: {exc}; "
+                                "available text retained"
+                            )
+                            append_text(self._text_content(child), fmt)
+                        else:
+                            for text, revision in chunks:
+                                append_text(text, fmt, revision)
+                    else:
+                        append_text(self._text_content(child), fmt)
                 elif tag == "autoNum":
                     append_text(self._automatic_number(child), fmt)
                 elif tag == "lineBreak":
                     append_text("\n", fmt)
                 elif tag in _SPACE_TAGS:
                     append_text(" ", fmt)
+                elif tag in _DRAWING_TAGS:
+                    flush_paragraph()
+                    blocks.append(self._parse_drawing(child, 0, bindata, header_index))
                 elif tag in _TEXT_BOX_TAGS or tag == "subList":
                     flush_paragraph()
                     blocks.extend(self._parse_cell_blocks(child, bindata, header_index))
@@ -748,6 +1089,16 @@ class HwpxParser(BaseParser):
                     append_note(child)
                 elif tag in _EQUATION_TAGS:
                     append_text(self._equation_placeholder(child), fmt)
+                    expression = "".join(
+                        "".join(elem.itertext())
+                        for elem in child.iter()
+                        if _strip_ns(elem.tag) == "script"
+                    )
+                    runs[-1].semantic = {
+                        "type": "equation",
+                        "expression": expression,
+                        "language": "hwp-script",
+                    }
                 elif tag in {"ole", "chart", "video"}:
                     append_text(
                         "[embedded object]" if tag == "ole" else f"[{tag}]", fmt
@@ -800,13 +1151,15 @@ class HwpxParser(BaseParser):
 
     def _equation_placeholder(self, elem: ET.Element) -> str:
         scripts = [
-            "".join(desc.itertext()).strip() for desc in elem.iter()
+            "".join(desc.itertext()).strip()
+            for desc in elem.iter()
             if _strip_ns(desc.tag) == "script"
         ]
         eq_parts = [script for script in scripts if script]
         if not eq_parts:
             eq_parts = [
-                self._text_content(desc) for desc in elem.iter()
+                self._text_content(desc)
+                for desc in elem.iter()
                 if _strip_ns(desc.tag) == "t"
             ]
         text = "".join(eq_parts).strip()
@@ -876,9 +1229,7 @@ class HwpxParser(BaseParser):
                 return ParagraphStyle.LIST_ORDERED
             if list_kind == "unordered":
                 return ParagraphStyle.LIST_UNORDERED
-        combined_for_list = (
-            (p.get("styleIDRef", "") or p.get("styleId", "")).lower()
-        )
+        combined_for_list = (p.get("styleIDRef", "") or p.get("styleId", "")).lower()
         if "list" in combined_for_list or "bullet" in combined_for_list:
             return ParagraphStyle.LIST_UNORDERED
         if self.heading_detection == "auto" and header_index:
@@ -894,13 +1245,11 @@ class HwpxParser(BaseParser):
     ) -> ParagraphStyle | None:
         """Heuristic: infer heading level from dominant font size and face.
 
-        Korean documents rarely use Hancom's structural heading styles.
-        Instead, heading-like paragraphs use large or bold-display font faces
-        (HY헤드라인M, 한양중고딕, etc.) with sizes above the body baseline.
-        Only fires on short paragraphs (< 120 chars) to avoid false positives
-        on body sentences that happen to share a font face.
+        Use configured font-face candidates, size thresholds, and bold formatting
+        when structural heading information is unavailable. Restrict inference
+        to paragraphs shorter than 120 characters to reduce false positives.
         """
-        #Collect all charPrIDRef references used by this paragraph's runs.
+        # Collect all charPrIDRef references used by this paragraph's runs.
         sizes: list[float] = []
         is_heading_face = False
         is_body_face = False
@@ -938,11 +1287,11 @@ class HwpxParser(BaseParser):
                 return ParagraphStyle.HEADING1
             if max_size >= 12:
                 return ParagraphStyle.HEADING2
-            #Heading face below 12pt is usually annotation-sized, not a heading.
+            # Heading face below 12pt is usually annotation-sized, not a heading.
             return None
-        #Without a heading face, size alone is ambiguous; require bold too.
-        #10-11pt is Hancom's default body size, but some templates use
-        #16pt non-bold body text.
+        # Without a heading face, size alone is ambiguous; require bold too.
+        # 10-11pt is Hancom's default body size, but some templates use
+        # 16pt non-bold body text.
         if not is_bold:
             return None
         if max_size >= 18:
@@ -951,35 +1300,37 @@ class HwpxParser(BaseParser):
             return ParagraphStyle.HEADING2
         return None
 
-    def _caption_text(
-        self, elem: ET.Element, bindata: dict[str, tuple[bytes, str]] | None,
+    def _caption_blocks(
+        self,
+        elem: ET.Element,
+        bindata: Mapping[str, tuple[bytes, str]] | None,
         header_index: HeaderIndex | None,
-    ) -> str | None:
-        parts: list[str] = []
+    ) -> list[Paragraph | Table | ImageRef | Drawing]:
+        blocks: list[Paragraph | Table | ImageRef | Drawing] = []
         for child in elem:
-            if _strip_ns(child.tag) != "caption":
-                continue
-            blocks = self._parse_cell_blocks(child, bindata, header_index)
-            if any(not isinstance(block, Paragraph) for block in blocks):
-                self._unsupported("Complex caption structure is flattened to text")
-            parts.append(Cell(blocks=blocks).text)
-        return "\n".join(parts).strip() or elem.get("caption") or elem.get("title")
+            if _strip_ns(child.tag) == "caption":
+                blocks.extend(self._parse_cell_blocks(child, bindata, header_index))
+        return blocks
 
     def _parse_table(
-        self, tbl: ET.Element, index: int,
-        bindata: dict[str, tuple[bytes, str]] | None = None,
+        self,
+        tbl: ET.Element,
+        index: int,
+        bindata: Mapping[str, tuple[bytes, str]] | None = None,
         header_index: HeaderIndex | None = None,
     ) -> Table | None:
         rows: list[Row] = []
 
         for tr in tbl:
+            self._checkpoint()
             if _strip_ns(tr.tag) != "tr":
                 continue
             cells: list[Cell] = []
             for tc in tr:
+                self._checkpoint()
                 if _strip_ns(tc.tag) != "tc":
                     continue
-                #Cell spans live on a child <cellSpan>, not on <tc> itself.
+                # Cell spans live on a child <cellSpan>, not on <tc> itself.
                 col_span = 1
                 row_span = 1
                 for child in tc:
@@ -991,39 +1342,83 @@ class HwpxParser(BaseParser):
                                 "Table cell spans must be positive"
                             )
                         break
+                address = next(
+                    (child for child in tc if _strip_ns(child.tag) == "cellAddr"), None
+                )
+                row_address = (
+                    int(address.get("rowAddr", "0")) if address is not None else None
+                )
+                col_address = (
+                    int(address.get("colAddr", "0")) if address is not None else None
+                )
+                if (row_address is not None and row_address < 0) or (
+                    col_address is not None and col_address < 0
+                ):
+                    raise CorruptedFileError("Negative table cell address")
                 blocks = self._parse_cell_blocks(tc, bindata, header_index)
-                cells.append(Cell(
-                    col_span=col_span,
-                    row_span=row_span,
-                    blocks=blocks,
-                ))
+                cells.append(
+                    Cell(
+                        col_span=col_span,
+                        row_span=row_span,
+                        blocks=blocks,
+                        row=row_address,
+                        column=col_address,
+                        is_header=tc.get("header") in {"1", "true"},
+                    )
+                )
             if cells:
                 rows.append(Row(cells=cells))
 
         if not rows:
             return None
 
+        captions = self._caption_blocks(tbl, bindata, header_index)
         return Table(
-            rows=rows, index=index,
-            caption=self._caption_text(tbl, bindata, header_index),
+            rows=rows,
+            index=index,
+            source_ref=getattr(self, "_source_locations", {}).get(id(tbl)),
+            header_rows=tuple(
+                ri
+                for ri, row in enumerate(rows)
+                if row.cells and all(cell.is_header for cell in row.cells)
+            ),
+            repeat_header=tbl.get("repeatHeader") in {"1", "true"},
+            caption=Cell(blocks=captions).text.strip()
+            or tbl.get("caption")
+            or tbl.get("title"),
+            caption_blocks=captions,
+            semantic=json.loads(tbl.get("chartData", "null")),
         )
 
     def _parse_cell_blocks(
         self,
         elem: ET.Element,
-        bindata: dict[str, tuple[bytes, str]] | None = None,
+        bindata: Mapping[str, tuple[bytes, str]] | None = None,
         header_index: HeaderIndex | None = None,
-    ) -> list[Paragraph | Table | ImageRef]:
-        blocks: list[Paragraph | Table | ImageRef] = []
+        *,
+        exclude_caption: bool = False,
+    ) -> list[Paragraph | Table | ImageRef | Drawing]:
+        blocks: list[Paragraph | Table | ImageRef | Drawing] = []
         fields: dict[str, str] = {}
 
-        def append_block(block: Paragraph | Table | ImageRef) -> None:
+        def append_block(block: Paragraph | Table | ImageRef | Drawing) -> None:
             block.index = len(blocks)
             blocks.append(block)
 
         def walk(node: ET.Element) -> None:
             for child in node:
+                self._checkpoint()
                 tag = _strip_ns(child.tag)
+                if exclude_caption and node is elem and tag == "caption":
+                    continue
+                if (
+                    exclude_caption
+                    and node is elem
+                    and tag == "drawText"
+                    and _strip_ns(elem.tag) != "container"
+                ):
+                    walk(child)
+                    continue
                 if tag in _SKIP_TAGS:
                     continue
                 if tag == "p":
@@ -1035,6 +1430,10 @@ class HwpxParser(BaseParser):
                     table = self._parse_table(child, len(blocks), bindata, header_index)
                     if table:
                         append_block(table)
+                elif tag in _DRAWING_TAGS:
+                    append_block(
+                        self._parse_drawing(child, len(blocks), bindata, header_index)
+                    )
                 elif tag in _INLINE_OBJECT_TAGS:
                     image = self._parse_image(child, len(blocks), bindata)
                     if image:
@@ -1045,7 +1444,88 @@ class HwpxParser(BaseParser):
         walk(elem)
         return blocks
 
-    def _has_text(self, blocks: list[Paragraph | Table | ImageRef]) -> bool:
+    def _parse_drawing(
+        self,
+        elem: ET.Element,
+        index: int,
+        bindata: Mapping[str, tuple[bytes, str]] | None,
+        header_index: HeaderIndex | None,
+    ) -> Drawing:
+        """Retain native ownership and source properties without rendering geometry."""
+        self._checkpoint()
+        # Each property belongs to its nearest drawing only. Copying canonical
+        # XML for the entire drawing would duplicate body text and every nested
+        # drawing once per ancestor (quadratic space for nested groups).
+        content_tags = _DRAWING_TAGS | {
+            "p",
+            "subList",
+            "caption",
+            "tbl",
+            "pic",
+            "header",
+            "footer",
+        }
+        properties: list[dict[str, object]] = []
+        pending = [(child, properties) for child in reversed(elem)]
+        while pending:
+            child, destination = pending.pop()
+            self._checkpoint()
+            if _strip_ns(child.tag) in content_tags:
+                continue
+            children: list[dict[str, object]] = []
+            # Preserve unknown local property names, namespaces and values too;
+            # these are opaque native data, not interpreted geometry.
+            prop: dict[str, object] = {
+                "tag": child.tag,
+                "attributes": dict(child.attrib),
+                "text": child.text,
+                "tail": child.tail,
+                "children": children,
+            }
+            destination.append(prop)
+            pending.extend((nested, children) for nested in reversed(child))
+        size = next((child for child in elem if _strip_ns(child.tag) == "sz"), None)
+
+        def dimension(name: str) -> int | None:
+            value = size.get(name) if size is not None else None
+            if value is None or not value.isascii() or not value.isdecimal():
+                return None
+            # Keep nonstandard or unreasonable source values opaque.
+            normalized = value.lstrip("0") or "0"
+            if len(normalized) > 10 or int(normalized) > 0xFFFFFFFF:
+                return None
+            return int(normalized)
+
+        native_type = _strip_ns(elem.tag)
+        kind = (
+            "group"
+            if native_type == "container"
+            else "textbox"
+            if native_type in {"gso", "drawText"}
+            or any(_strip_ns(child.tag) == "drawText" for child in elem)
+            else "shape"
+        )
+        return Drawing(
+            kind=kind,
+            index=index,
+            children=self._parse_cell_blocks(
+                elem,
+                bindata,
+                header_index,
+                exclude_caption=True,
+            ),
+            caption_blocks=self._caption_blocks(elem, bindata, header_index),
+            width=dimension("width"),
+            height=dimension("height"),
+            source_ref=getattr(self, "_source_locations", {}).get(id(elem)),
+            source_properties={
+                "native_type": native_type,
+                "attributes": dict(elem.attrib),
+                "properties": properties,
+            },
+        )
+
+    def _has_text(self, blocks: list[Paragraph | Table | ImageRef | Drawing]) -> bool:
         for block in blocks:
             if isinstance(block, Paragraph) and block.text.strip():
                 return True
@@ -1054,16 +1534,28 @@ class HwpxParser(BaseParser):
                     for cell in row.cells:
                         if self._has_text(cell.blocks):
                             return True
+            if isinstance(block, Drawing) and (
+                self._has_text(block.children) or self._has_text(block.caption_blocks)
+            ):
+                return True
         return False
 
     def _parse_image(
-        self, elem: ET.Element, index: int,
-        bindata: dict[str, tuple[bytes, str]] | None = None,
+        self,
+        elem: ET.Element,
+        index: int,
+        bindata: Mapping[str, tuple[bytes, str]] | None = None,
     ) -> ImageRef | None:
-        caption = self._caption_text(elem, bindata, None)
+        captions = self._caption_blocks(elem, bindata, None)
+        caption = (
+            Cell(blocks=captions).text.strip()
+            or elem.get("caption")
+            or elem.get("title")
+        )
         width = height = None
         data: bytes | None = None
         fmt: str | None = None
+        source_resource: str | None = None
 
         try:
             for child in elem.iter():
@@ -1075,24 +1567,32 @@ class HwpxParser(BaseParser):
                         width = int(float(w))
                     if h:
                         height = int(float(h))
-                elif tag == "img" and bindata:
-                    ref = child.get("binaryItemIDRef")
-                    if ref:
-                        ref_id = ref.strip()
-                        if ref_id in bindata:
-                            data, fmt = bindata[ref_id]
-                        else:
-                            try:
-                                numeric_ref = str(int(ref_id))
-                            except ValueError:
-                                numeric_ref = ""
-                            if numeric_ref and numeric_ref in bindata:
-                                data, fmt = bindata[numeric_ref]
+                elif tag == "img":
+                    ref_id = (child.get("binaryItemIDRef") or "").strip()
+                    source_resource = ref_id or None
+                    if not self.with_images:
+                        continue
+                    resource = bindata.get(ref_id) if bindata is not None else None
+                    if resource is None and ref_id.isdecimal() and bindata is not None:
+                        resource = bindata.get(str(int(ref_id)))
+                    if resource is not None:
+                        data, fmt = resource
+                    else:
+                        message = f"Unresolved image reference: {ref_id or '(empty)'}"
+                        self.report.add("missing_image_resource", message)
+                        if self.strict:
+                            raise CorruptedFileError(message)
         except (ValueError, TypeError):
             pass
 
         return ImageRef(
-            index=index, caption=caption,
-            width=width, height=height,
-            data=data, format=fmt,
+            index=index,
+            caption=caption,
+            source_ref=getattr(self, "_source_locations", {}).get(id(elem)),
+            width=width,
+            height=height,
+            data=data,
+            format=fmt,
+            caption_blocks=captions,
+            source_resource=source_resource,
         )

@@ -63,7 +63,7 @@ def test_grouped_textbox_table_survives_all_exporters(tmp_path, compressed):
             ][0]["text"]
             == "nested cell"
         )
-    assert "| nested cell |" in doc.to_markdown()
+    assert "<td><p>nested cell</p></td>" in doc.to_markdown()
     assert doc.to_text().count("nested cell") == 1
     assert all(i.caption is None for i in doc.images)
 

@@ -83,7 +83,8 @@ class DescribeCliWithImagesFlag:
         runner = CliRunner()
         result = runner.invoke(main, ["extract", str(BUSINESS), "-f", "json"])
         assert result.exit_code == 0
-        data = json.loads(result.output)
+        data = json.loads(result.stdout)
+        assert result.stderr.count("Legacy JSON") == 1
         images = [b for b in data["body"] if b["type"] == "image"]
         assert images
         assert all(b["data"] is None for b in images)
@@ -94,7 +95,8 @@ class DescribeCliWithImagesFlag:
             main, ["extract", str(BUSINESS), "-f", "json", "--with-images"]
         )
         assert result.exit_code == 0
-        data = json.loads(result.output)
+        data = json.loads(result.stdout)
+        assert result.stderr.count("Legacy JSON") == 1
         images = [b for b in data["body"] if b["type"] == "image"]
         assert any(isinstance(b["data"], str) for b in images)
 

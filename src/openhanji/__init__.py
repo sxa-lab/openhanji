@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-import pathlib
+from dataclasses import replace
 from typing import Literal
 
 from openhanji.document import (
     Cell,
     Document,
+    Drawing,
     ImageRef,
     Metadata,
     Paragraph,
@@ -17,15 +18,33 @@ from openhanji.document import (
 )
 from openhanji.exceptions import (
     CorruptedFileError,
+    ExtractionCancelledError,
     NotSupportedError,
     OpenHanjiError,
+    ProtectedDocumentError,
     UnknownRecordError,
 )
+from openhanji.inputs import Input
+from openhanji.inspection import inspect_document
+from openhanji.options import ParseOptions, ResourceLimits, SectionProgress
+from openhanji.resources import Resource, load_resources
+from openhanji.streaming import SectionEvent, SectionStream, iter_sections
 
 __version__ = "0.1.0"
 __all__ = [
     "open",
+    "ExtractionCancelledError",
+    "Resource",
+    "load_resources",
+    "iter_sections",
+    "inspect_document",
+    "ParseOptions",
+    "ResourceLimits",
+    "SectionProgress",
+    "SectionEvent",
+    "SectionStream",
     "Document",
+    "Drawing",
     "Section",
     "Paragraph",
     "Run",
@@ -36,49 +55,39 @@ __all__ = [
     "Metadata",
     "ParagraphStyle",
     "OpenHanjiError",
+    "ProtectedDocumentError",
     "NotSupportedError",
     "CorruptedFileError",
     "UnknownRecordError",
 ]
 
-_SUPPORTED_FORMATS = {".hwpx", ".hwp"}
-
-
-_HEADING_DETECTION_VALUES = frozenset({"auto", "structural", "none"})
-
 
 def open(
-    path: str | pathlib.Path,
+    path: Input,
     *,
-    strict: bool = False,
-    with_images: bool = False,
-    heading_detection: Literal["auto", "structural", "none"] = "auto",
+    max_input_bytes: int | None = None,
+    strict: bool | None = None,
+    with_images: bool | None = None,
+    heading_detection: Literal["auto", "structural", "none"] | None = None,
+    options: ParseOptions | None = None,
 ) -> Document:
-    if heading_detection not in _HEADING_DETECTION_VALUES:
-        raise ValueError(
-            f"heading_detection must be 'auto', 'structural', or 'none'; "
-            f"got {heading_detection!r}"
+    """Extract eagerly using the same bounded section pipeline as iter_sections.
+
+    Explicit legacy keyword arguments override their ParseOptions equivalents.
+    """
+    selected = options or ParseOptions()
+    if strict is not None:
+        selected = replace(selected, strict=strict)
+    if with_images is not None:
+        selected = replace(selected, with_images=with_images)
+    if heading_detection is not None:
+        selected = replace(selected, heading_detection=heading_detection)
+    if max_input_bytes is not None:
+        selected = replace(
+            selected, limits=replace(selected.limits, input_bytes=max_input_bytes)
         )
-    path = pathlib.Path(path)
-    if not path.exists():
-        raise FileNotFoundError(f"No such file: {path}")
-    suffix = path.suffix.lower()
-    if suffix not in _SUPPORTED_FORMATS:
-        raise NotSupportedError(f"{suffix!r} is not supported.")
-    from openhanji.parsers.base import BaseParser
-
-    parser_type: type[BaseParser]
-    if suffix == ".hwp":
-        from openhanji.parsers.hwp import HwpParser
-
-        parser_type = HwpParser
-    else:
-        from openhanji.parsers.hwpx import HwpxParser
-
-        parser_type = HwpxParser
-    parser = parser_type(
-        strict=strict,
-        with_images=with_images,
-        heading_detection=heading_detection,
-    )
-    return parser.parse(path)
+    with iter_sections(path, options=selected) as stream:
+        sections = [event.section for event in stream]
+        return Document(
+            metadata=stream.metadata, sections=sections, report=stream.report
+        )

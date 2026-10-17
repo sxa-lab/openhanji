@@ -2,31 +2,34 @@
 
 from __future__ import annotations
 
-from openhanji.document import Document, ImageRef, Paragraph, Table
+from collections.abc import Sequence
+
+from openhanji.document import Document, Drawing, ImageRef, Paragraph, Table
 
 
 def to_text(doc: Document) -> str:
     lines: list[str] = []
     if doc.headers:
-        header_text = " | ".join(
-            _blocks_to_lines(doc.headers)
-        )
+        header_text = " | ".join(_blocks_to_lines(doc.headers))
         if header_text:
             lines.append(f"[header: {header_text}]")
     lines.extend(_blocks_to_lines(doc.blocks))
     if doc.footers:
-        footer_text = " | ".join(
-            _blocks_to_lines(doc.footers)
-        )
+        footer_text = " | ".join(_blocks_to_lines(doc.footers))
         if footer_text:
             lines.append(f"[footer: {footer_text}]")
     return "\n".join(lines)
 
 
-def _blocks_to_lines(blocks: list[Paragraph | Table | ImageRef]) -> list[str]:
+def _blocks_to_lines(
+    blocks: Sequence[Paragraph | Table | ImageRef | Drawing],
+) -> list[str]:
     lines: list[str] = []
     for block in blocks:
-        if isinstance(block, Paragraph):
+        if isinstance(block, Drawing):
+            lines.extend(_blocks_to_lines(block.children))
+            lines.extend(_blocks_to_lines(block.caption_blocks))
+        elif isinstance(block, Paragraph):
             if block.text:
                 lines.append(block.text)
         elif isinstance(block, Table):

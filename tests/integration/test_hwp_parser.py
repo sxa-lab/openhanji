@@ -21,7 +21,7 @@ def test_real_ole_container_and_public_export(tmp_path, compressed):
     assert json.loads(doc.to_json())["body"][0]["runs"] == [{"text": "한글 Hello"}]
 
 
-@pytest.mark.parametrize("flags", [2, 4, 16, 256, 1024, 8192])
+@pytest.mark.parametrize("flags", [2, 16, 256, 1024, 8192])
 def test_protected_files_rejected_before_body(tmp_path, flags):
     with pytest.raises(NotSupportedError):
         HwpParser().parse(
@@ -141,13 +141,13 @@ def test_regular_fat_stream_and_extended_text_record(tmp_path):
     assert openhanji.open(p, strict=True).to_text() == text
 
 
-def test_paragraph_text_limit(tmp_path, monkeypatch):
-    from openhanji.parsers.hwp_records import Limits
+def test_paragraph_text_limit(tmp_path):
+    from openhanji import ParseOptions, ResourceLimits
 
-    monkeypatch.setattr(HwpParser, "limits", Limits(text_units=3))
+    options = ParseOptions(limits=ResourceLimits(text_units=3))
     p = make_hwp(tmp_path / "a.hwp", body={0: paragraph("1234\r")})
     with pytest.raises(NotSupportedError):
-        openhanji.open(p)
+        openhanji.open(p, options=options)
 
 
 def test_unknown_docinfo_subtree_is_skipped(tmp_path, caplog):
