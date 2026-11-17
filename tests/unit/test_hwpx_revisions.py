@@ -61,9 +61,8 @@ def test_supported_revision_keeps_native_inline_separators():
     "content",
     [
         f"<t>{BEGIN}unclosed</t>",
-        f"<t>{BEGIN}across</t><t>elements{END}</t>",
         f'<t>{BEGIN}mismatch<insertEnd Id="2" TcId="8"/></t>',
-        f'<t>{BEGIN}paragraph<insertEnd Id="1" TcId="8" paraend="true"/></t>',
+        f'<t>{BEGIN}paragraph<insertEnd Id="1" TcId="8" paraend="true"/>tail</t>',
         f"<t>{BEGIN}before<unknown/>after{END}</t>",
     ],
 )
@@ -77,9 +76,11 @@ def test_unsupported_ranges_keep_fallback_text_and_report_partial(content):
         load(content, strict=True)
 
 
-def test_cross_element_fallback_preserves_full_display_text():
+def test_cross_element_insert_preserves_source_and_original_view():
     doc = load(f"<t>before{BEGIN}first</t><t>second{END}after</t>")
     assert doc.to_text() == "beforefirstsecondafter"
+    assert doc.to_text(revision_view="original") == "beforeafter"
+    assert doc.report.status == "complete"
 
 
 def test_markers_outside_text_remain_explicitly_unsupported():

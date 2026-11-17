@@ -737,21 +737,48 @@ class Document:
             items: list[Paragraph | Table | ImageRef | Drawing],
         ) -> list[Paragraph | Table | ImageRef | Drawing]:
             result: list[Paragraph | Table | ImageRef | Drawing] = []
+            join_reference: str | None = None
+            joined_text: list[str] = []
+            joined_runs: list[Run] = []
+
+            def flush_join() -> None:
+                if joined_text:
+                    previous = result[-1]
+                    assert isinstance(previous, Paragraph)
+                    result[-1] = replace(
+                        previous, text="".join(joined_text), runs=list(joined_runs)
+                    )
+                    joined_text.clear()
+                    joined_runs.clear()
+
+            excluded = "delete" if view == "final" else "insert"
             for item in items:
+                join_previous = (
+                    isinstance(item, Paragraph)
+                    and join_reference is not None
+                    and item.source_ref == join_reference
+                    and bool(result)
+                    and isinstance(result[-1], Paragraph)
+                )
+                if not join_previous:
+                    flush_join()
+                join_reference = None
                 if isinstance(item, Paragraph):
-                    if not item.runs:
-                        result.append(item)
-                        continue
                     runs = []
                     for run in item.runs:
                         ranges = (run.revision or {}).get("ranges", [])
                         if not isinstance(ranges, list):
                             raise ValueError("revision ranges must be a list")
-                        excluded = "delete" if view == "final" else "insert"
-                        if any(
+                        hidden = any(
                             isinstance(r, dict) and r.get("kind") == excluded
                             for r in ranges
-                        ):
+                        )
+                        if (run.semantic or {}).get("type") == "paragraph_end":
+                            reference = (run.semantic or {}).get("next_source_ref")
+                            if hidden and isinstance(reference, str):
+                                join_reference = reference
+                            continue
+                        if hidden:
                             continue
                         children = blocks(run.children)
                         text = run.text
@@ -764,9 +791,21 @@ class Document:
                         runs.append(
                             replace(run, text=text, children=children, revision=None)
                         )
-                    result.append(
+                    projected = (
                         replace(item, text="".join(r.text for r in runs), runs=runs)
+                        if item.runs
+                        else item
                     )
+                    if join_previous:
+                        previous = result[-1]
+                        assert isinstance(previous, Paragraph)
+                        if not joined_text:
+                            joined_text.append(previous.text)
+                            joined_runs.extend(previous.runs or [Run(previous.text)])
+                        joined_text.append(projected.text)
+                        joined_runs.extend(projected.runs or [Run(projected.text)])
+                    else:
+                        result.append(projected)
                 elif isinstance(item, Drawing):
                     result.append(
                         replace(
@@ -802,6 +841,7 @@ class Document:
                         result.append(
                             replace(item, caption=caption, caption_blocks=captions)
                         )
+            flush_join()
             return result
 
         return Document(
@@ -846,6 +886,7 @@ def _metadata_only(node: Paragraph | Table | ImageRef | Drawing) -> bool:
             (run.semantic or {}).get("type")
             in {
                 "layout_control",
+                "paragraph_end",
                 "unknown_control",
                 "unsupported_control",
             }

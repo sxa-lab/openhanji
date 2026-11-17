@@ -1,4 +1,4 @@
-"""Conservative HWPX revision ranges contained in one text element.
+"""Conservative HWPX revision ranges within one source paragraph.
 
 Source: hancom-io/hwpx-owpml-model on GitHub,
 commit 1453388472c703a4b299a0834f425cdac16644b9.
@@ -6,12 +6,14 @@ OWPML/Class/Para/trackchangetag.cpp defines case-sensitive Id/TcId and
 end-marker paraend attributes. OWPML/Class/Para/t.cpp registers
 insertBegin/insertEnd/deleteBegin/deleteEnd as text children.
 This module does not interpret HWP binary revision records, formatting changes,
-paragraph-end changes, or ranges spanning text elements.
+ranges spanning source paragraphs. Paragraph-end revisions are opt-in for
+callers that preserve boundary metadata separately from displayed text.
 """
 
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
+from collections.abc import Callable, Iterable
 
 from openhanji.exceptions import NotSupportedError
 
@@ -22,6 +24,10 @@ _MARKERS = {
     "deleteEnd": ("delete", False),
 }
 _SEPARATORS = {"lineBreak": "\n", "tab": "\t", "nbSpace": "\u00a0", "fwSpace": "\u3000"}
+
+
+class RevisionLimitError(NotSupportedError):
+    """Revision metadata exceeds the configured resource budget."""
 
 
 def _uint_attribute(element: ET.Element, name: str) -> tuple[str, int]:
@@ -51,58 +57,116 @@ def split_revision_text(
     """
     if element.tag.rsplit("}", 1)[-1] != "t":
         raise NotSupportedError("Revision splitting requires a single t element")
+    return split_revision_scope([element])[id(element)]
+
+
+def split_revision_scope(
+    elements: Iterable[ET.Element | None],
+    *,
+    max_depth: int = 128,
+    checkpoint: Callable[[], None] | None = None,
+    paragraph_end_ranges: list[dict[str, str]] | None = None,
+    allow_repeated_ends: bool = False,
+) -> dict[int, list[tuple[str, dict[str, object] | None]]]:
+    """Validate an ordered text scope before returning any revision chunks.
+
+    ``None`` denotes a structural interruption that an active range cannot span.
+    Marker pairs may cross text elements, but the caller owns paragraph and
+    nested-content boundaries. Unknown children invalidate the whole scope.
+    ``paragraph_end_ranges`` opts into terminal paragraph-mark revisions; its
+    contents are extended only after validation succeeds. Repeated endpoints
+    are optional and must agree with an already closed range in this scope.
+    """
     stack: list[tuple[tuple[str, int, int], dict[str, str]]] = []
+    active: set[tuple[str, int, int]] = set()
+    closed: dict[tuple[str, int, int], bool] = {}
+    chunks: dict[int, list[tuple[str, dict[str, object] | None]]] = {}
     result: list[tuple[str, dict[str, object] | None]] = []
+    boundary: dict[tuple[str, int, int], dict[str, str]] = {}
 
     def append(text: str | None) -> None:
         if text:
+            if boundary:
+                raise NotSupportedError("Text follows a paragraph-end revision")
             revision: dict[str, object] | None = (
                 {"ranges": [item.copy() for _, item in stack]} if stack else None
             )
             result.append((text, revision))
 
-    append(element.text)
-    for child in element:
-        name = child.tag.rsplit("}", 1)[-1]
-        if name in _MARKERS:
-            if len(child) or child.text:
-                raise NotSupportedError("Revision markers must contain no content")
-            kind, begin = _MARKERS[name]
-            field_id, numeric_id = _uint_attribute(child, "Id")
-            change_id, numeric_change_id = _uint_attribute(child, "TcId")
-            paraend = child.get("paraend")
-            if paraend is not None:
-                if paraend not in {"true", "false", "1", "0"}:
-                    raise NotSupportedError("Revision paraend must be an XML boolean")
+    for element in elements:
+        if checkpoint:
+            checkpoint()
+        if element is None:
+            if stack or boundary:
+                raise NotSupportedError("Revision range spans a structural object")
+            continue
+        if element.tag.rsplit("}", 1)[-1] != "t":
+            raise NotSupportedError("Revision scope requires t elements")
+        result = []
+        chunks[id(element)] = result
+        append(element.text)
+        for child in element:
+            if checkpoint:
+                checkpoint()
+            name = child.tag.rsplit("}", 1)[-1]
+            if name in _MARKERS:
+                if len(child) or child.text:
+                    raise NotSupportedError("Revision markers must contain no content")
+                kind, begin = _MARKERS[name]
+                field_id, numeric_id = _uint_attribute(child, "Id")
+                change_id, numeric_change_id = _uint_attribute(child, "TcId")
+                paraend = child.get("paraend")
+                if paraend is not None:
+                    if paraend not in {"true", "false", "1", "0"}:
+                        raise NotSupportedError(
+                            "Revision paraend must be an XML boolean"
+                        )
+                    if begin:
+                        raise NotSupportedError("Revision begin marker has paraend")
+                    if paraend in {"true", "1"} and paragraph_end_ranges is None:
+                        raise NotSupportedError(
+                            "Paragraph-end revisions are unsupported"
+                        )
+                key = (kind, numeric_id, numeric_change_id)
                 if begin:
-                    raise NotSupportedError("Revision begin marker has paraend")
-                if paraend in {"true", "1"}:
-                    raise NotSupportedError("Paragraph-end revisions are unsupported")
-            key = (kind, numeric_id, numeric_change_id)
-            if begin:
-                if any(active == key for active, _ in stack):
-                    raise NotSupportedError("Duplicate active revision range")
-                stack.append(
-                    (
-                        key,
-                        {
-                            "kind": kind,
-                            "id": field_id,
-                            "change_id": change_id,
-                        },
+                    if boundary:
+                        raise NotSupportedError("Revision begins after paragraph end")
+                    if key in active:
+                        raise NotSupportedError("Duplicate active revision range")
+                    if len(stack) >= max_depth:
+                        raise RevisionLimitError("Revision range depth limit")
+                    active.add(key)
+                    stack.append(
+                        (
+                            key,
+                            {"kind": kind, "id": field_id, "change_id": change_id},
+                        )
                     )
-                )
-            elif not stack or stack[-1][0] != key:
-                raise NotSupportedError("Mismatched or crossing revision range")
+                elif (
+                    allow_repeated_ends
+                    and not stack
+                    and key in closed
+                    and closed[key] == (paraend in {"true", "1"})
+                ):
+                    pass
+                elif not stack or stack[-1][0] != key:
+                    raise NotSupportedError("Mismatched or crossing revision range")
+                else:
+                    if paraend in {"true", "1"}:
+                        for active_key, metadata in stack:
+                            boundary[active_key] = metadata.copy()
+                    stack.pop()
+                    active.remove(key)
+                    closed[key] = paraend in {"true", "1"}
+            elif name in _SEPARATORS:
+                if len(child) or child.text:
+                    raise NotSupportedError("Inline separator has unexpected content")
+                append(_SEPARATORS[name])
             else:
-                stack.pop()
-        elif name in _SEPARATORS:
-            if len(child) or child.text:
-                raise NotSupportedError("Inline separator has unexpected content")
-            append(_SEPARATORS[name])
-        else:
-            raise NotSupportedError(f"Unsupported revision text child: {name}")
-        append(child.tail)
+                raise NotSupportedError(f"Unsupported revision text child: {name}")
+            append(child.tail)
     if stack:
-        raise NotSupportedError("Revision range extends beyond a single t element")
-    return result
+        raise NotSupportedError("Revision range extends beyond its text scope")
+    if paragraph_end_ranges is not None:
+        paragraph_end_ranges.extend(boundary.values())
+    return chunks

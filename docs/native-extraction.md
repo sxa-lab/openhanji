@@ -230,19 +230,49 @@ eager; it does not provide access to container streams after returning.
 
 ### Revision views
 
-Balanced HWPX `insertBegin`/`insertEnd` and `deleteBegin`/`deleteEnd` ranges
-contained inside one text element preserve their identifiers and nested spans
-on `Run.revision`. Source paragraphs and JSON retain all source text.
+HWPX `insertBegin`/`insertEnd` and `deleteBegin`/`deleteEnd` ranges
+balanced within one source paragraph preserve their identifiers and nested spans
+on `Run.revision`. Ranges may cross text elements and formatted runs, including
+marker-free text elements between their endpoints. Source paragraphs and JSON
+retain all source text.
 `doc.to_text(revision_view="final")` and `doc.to_markdown(revision_view="final")`
 omit deleted spans by default; `"original"` omits inserted spans and `"all"`
 retains both. Views recurse through tables, captions, notes, headers and footers
 without mutating the source model. The CLI offers `--revision-view final|original|all`
 for text/Markdown; JSON always retains source revisions.
 
-Cross-paragraph ranges, paragraph-end changes, malformed ranges, binary HWP
-revision decoding and author-history resolution remain unsupported. Their source
-material is retained with diagnostics; strict parsing rejects them. A final view
-of a partial document does not establish that all revisions were applied.
+Before applying a view, all text ranges in a paragraph are validated together.
+A malformed or unsupported range disables revision filtering for that whole
+paragraph; nested paragraphs in cells, notes, drawings, and captions validate
+independently. Ranges enclosing structural objects or controls that emit text
+outside text elements remain unsupported. Revision depth shares the configured
+XML depth budget; exceeding it raises `NotSupportedError`.
+
+A terminal `insertEnd` or `deleteEnd` with `paraend="true"`/`"1"` also
+revises the paragraph break. Schema 2 retains that boundary as a zero-text run
+with `semantic.type="paragraph_end"`, its revision ranges, and the next sibling
+source paragraph reference. Empty paragraphs containing boundary metadata remain
+available in the rich source model; legacy JSON omits metadata-only paragraphs.
+
+The final view joins a deleted break; the original view joins an inserted break.
+Joining preserves run formatting and hyperlinks and uses the first paragraph's
+paragraph style. It requires adjacent paragraph blocks in the same owned list
+and an exact next-source reference. It never crosses sections, cells, notes,
+captions, unrelated sublists, or intervening table/drawing/image blocks. The
+`merged` attribute alone does not trigger a join. The all view and JSON retain
+source paragraphs, text, and annotations without applying paragraph joins.
+
+A repeated end marker is accepted only when its numeric kind/Id/TcId key has
+already closed in the same paragraph, no range remains active, and its paraend
+meaning agrees with the first endpoint. It contributes no second boundary.
+Orphan endpoints, crossing/unclosed ranges, conflicting endpoint flags, and
+text after a paragraph-end marker remain unsupported: default parsing retains
+unfiltered paragraph text with diagnostics; strict parsing rejects them.
+
+Begin/end pairs spanning source paragraphs, structural-object-spanning ranges,
+binary HWP revision decoding, formatting revisions and author-history resolution
+remain unsupported. A final view of a partial document does not establish that
+all revisions were applied.
 
 ### Drawing ownership
 

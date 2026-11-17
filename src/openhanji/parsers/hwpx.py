@@ -58,7 +58,7 @@ from openhanji.parsers.hwpx_support import (
     _resolve_part,
     _strip_ns,
 )
-from openhanji.revisions import split_revision_text
+from openhanji.revisions import RevisionLimitError, split_revision_scope
 
 __all__ = ["HwpxParser", "CharShape", "HeaderIndex", "ParaShape"]
 
@@ -73,6 +73,12 @@ _TEXT_REVISION_TAGS = frozenset(
     }
 )
 
+_REVISION_TAGS = _TEXT_REVISION_TAGS | {
+    "trackChange",
+    "trackChangeBegin",
+    "trackChangeEnd",
+}
+
 _DRAWING_TAGS = frozenset(
     {
         "container",
@@ -86,6 +92,26 @@ _DRAWING_TAGS = frozenset(
         "curve",
         "connectLine",
         "textart",
+    }
+)
+
+
+_REVISION_BOUNDARY_TAGS = (
+    _DRAWING_TAGS
+    | _INLINE_OBJECT_TAGS
+    | _NOTE_TAGS
+    | _EQUATION_TAGS
+    | _SPACE_TAGS
+    | {
+        "p",
+        "subList",
+        "header",
+        "footer",
+        "autoNum",
+        "lineBreak",
+        "ole",
+        "chart",
+        "video",
     }
 )
 
@@ -116,6 +142,10 @@ class HwpxParser(BaseParser):
         super().__init__(strict, with_images, heading_detection)
         self.cancelled = cancelled
         self._work_since_checkpoint = 0
+        self._revision_chunks: dict[
+            int, list[tuple[str, dict[str, object] | None]]
+        ] = {}
+        self._paragraph_end_runs: dict[int, Run] = {}
 
     def _check_cancelled(self) -> None:
         if self.cancelled is None:
@@ -239,22 +269,35 @@ class HwpxParser(BaseParser):
                 elem.attrib.update(replacement.attrib)
                 elem[:] = list(replacement)
 
+    def _revision_text_elements(
+        self, paragraph: ET.Element
+    ) -> Iterator[ET.Element | None]:
+        in_control = _strip_ns(paragraph.tag) == "ctrl"
+        for child in paragraph:
+            self._checkpoint()
+            tag = _strip_ns(child.tag)
+            if tag in _REVISION_TAGS:
+                yield child
+            elif tag in _SKIP_TAGS:
+                continue
+            elif in_control:
+                yield None
+            elif tag == "t":
+                yield child
+            elif tag in _REVISION_BOUNDARY_TAGS:
+                yield None
+            else:
+                yield from self._revision_text_elements(child)
+
     def _check_content(
         self,
         root: ET.Element,
         source: str,
+        revision_paragraphs: set[int],
+        paragraph_next: dict[int, str],
     ) -> list[dict[str, object]]:
         """Retain source annotations and diagnose unsupported content semantics."""
         annotations: list[dict[str, object]] = []
-        revision_tags = {
-            "trackChange",
-            "trackChangeBegin",
-            "trackChangeEnd",
-            "insertBegin",
-            "insertEnd",
-            "deleteBegin",
-            "deleteEnd",
-        }
         comment_tags = {"memo", "comment"}
         object_tags = {"ole", "chart", "video"}
         supported_markers: set[int] = set()
@@ -262,23 +305,50 @@ class HwpxParser(BaseParser):
         def visit(elem: ET.Element, location: str) -> None:
             self._checkpoint()
             tag = _strip_ns(elem.tag)
-            if tag == "t" and any(
-                _strip_ns(child.tag) in _TEXT_REVISION_TAGS for child in elem
-            ):
-                try:
-                    split_revision_text(elem)
-                except NotSupportedError:
-                    pass  # Preserve annotations and report unsupported markers below.
-                else:
-                    supported_markers.update(
-                        id(child)
-                        for child in elem
-                        if _strip_ns(child.tag) in _TEXT_REVISION_TAGS
-                    )
-            if tag in revision_tags | comment_tags | object_tags:
+            if id(elem) in revision_paragraphs:
+                elements = list(self._revision_text_elements(elem))
+                if any(
+                    _strip_ns(child.tag) in _TEXT_REVISION_TAGS
+                    for text in elements
+                    if text is not None
+                    for child in text
+                ):
+                    end_ranges: list[dict[str, str]] = []
+                    try:
+                        chunks = split_revision_scope(
+                            elements,
+                            max_depth=self.max_xml_depth,
+                            checkpoint=self._checkpoint,
+                            paragraph_end_ranges=end_ranges,
+                            allow_repeated_ends=True,
+                        )
+                    except RevisionLimitError:
+                        raise
+                    except NotSupportedError:
+                        pass
+                    else:
+                        self._revision_chunks.update(chunks)
+                        if end_ranges:
+                            self._paragraph_end_runs[id(elem)] = Run(
+                                text="",
+                                semantic={
+                                    "type": "paragraph_end",
+                                    "next_source_ref": paragraph_next.get(id(elem)),
+                                    "merged": elem.get("merged"),
+                                },
+                                revision={"ranges": end_ranges},
+                            )
+                        supported_markers.update(
+                            id(child)
+                            for text in elements
+                            if text is not None
+                            for child in text
+                            if _strip_ns(child.tag) in _TEXT_REVISION_TAGS
+                        )
+            if tag in _REVISION_TAGS | comment_tags | object_tags:
                 kind = (
                     "revision"
-                    if tag in revision_tags
+                    if tag in _REVISION_TAGS
                     else "comment"
                     if tag in comment_tags
                     else "unsupported_object"
@@ -322,6 +392,8 @@ class HwpxParser(BaseParser):
         section_indices: frozenset[int] | None = None,
     ) -> Iterator[Section]:
         self.report = ExtractionReport()
+        self._revision_chunks.clear()
+        self._paragraph_end_runs.clear()
         self._work_since_checkpoint = 0
         try:
             self._check_cancelled()
@@ -343,6 +415,9 @@ class HwpxParser(BaseParser):
             raise
         except Exception as exc:
             raise CorruptedFileError(f"Failed to parse {path}: {exc}") from exc
+        finally:
+            self._revision_chunks.clear()
+            self._paragraph_end_runs.clear()
 
     @staticmethod
     def _reindex_images(doc: Document) -> None:
@@ -483,18 +558,41 @@ class HwpxParser(BaseParser):
             try:
                 section_xml = self._read_xml(zf, section_path)
                 self._expand_charts(section_xml, zf, names)
-                annotations = self._check_content(section_xml, section_path)
                 self._source_locations: dict[int, str] = {}
+                revision_paragraphs: set[int] = set()
+                paragraph_next: dict[int, str] = {}
 
-                def mark_source(element: ET.Element, location: str) -> None:
+                def mark_source(
+                    element: ET.Element, location: str, paragraph: int | None = None
+                ) -> None:
                     self._checkpoint()
                     self._source_locations[id(element)] = location
+                    tag = _strip_ns(element.tag)
+                    if tag == "p":
+                        paragraph = id(element)
+                    elif tag in _REVISION_TAGS and paragraph is not None:
+                        revision_paragraphs.add(paragraph)
                     for child_index, child in enumerate(element):
                         mark_source(
-                            child, f"{location}/{_strip_ns(child.tag)}[{child_index}]"
+                            child,
+                            f"{location}/{_strip_ns(child.tag)}[{child_index}]",
+                            paragraph,
                         )
+                        if (
+                            id(child) in revision_paragraphs
+                            and child_index + 1 < len(element)
+                            and _strip_ns(element[child_index + 1].tag) == "p"
+                        ):
+                            paragraph_next[id(child)] = (
+                                f"{location}/p[{child_index + 1}]"
+                            )
 
                 mark_source(section_xml, f"/{_strip_ns(section_xml.tag)}")
+                self._revision_chunks.clear()
+                self._paragraph_end_runs.clear()
+                annotations = self._check_content(
+                    section_xml, section_path, revision_paragraphs, paragraph_next
+                )
                 body_index = self._walk(
                     section_xml,
                     blocks,
@@ -506,6 +604,8 @@ class HwpxParser(BaseParser):
                 )
             except ET.ParseError as exc:
                 raise CorruptedFileError(f"Parse error in {section_path}") from exc
+            self._revision_chunks.clear()
+            self._paragraph_end_runs.clear()
             yield Section(
                 blocks=blocks,
                 headers=headers,
@@ -824,7 +924,10 @@ class HwpxParser(BaseParser):
                             sub_elem, bindata, header_index, fields=fields
                         ):
                             if isinstance(block, Paragraph):
-                                if block.text:
+                                if block.text or any(
+                                    (run.semantic or {}).get("type") == "paragraph_end"
+                                    for run in block.runs
+                                ):
                                     block.index = index
                                     target.append(block)
                                     index += 1
@@ -1057,22 +1160,12 @@ class HwpxParser(BaseParser):
                     ) or fmt
                     walk(child, next_fmt)
                 elif tag == "t":
-                    if any(
-                        _strip_ns(part.tag) in _TEXT_REVISION_TAGS for part in child
-                    ):
-                        try:
-                            chunks = split_revision_text(child)
-                        except NotSupportedError as exc:
-                            self._unsupported(
-                                f"Unsupported HWPX revision range: {exc}; "
-                                "available text retained"
-                            )
-                            append_text(self._text_content(child), fmt)
-                        else:
-                            for text, revision in chunks:
-                                append_text(text, fmt, revision)
-                    else:
+                    chunks = self._revision_chunks.get(id(child))
+                    if chunks is None:
                         append_text(self._text_content(child), fmt)
+                    else:
+                        for text, revision in chunks:
+                            append_text(text, fmt, revision)
                 elif tag == "autoNum":
                     append_text(self._automatic_number(child), fmt)
                 elif tag == "lineBreak":
@@ -1120,6 +1213,9 @@ class HwpxParser(BaseParser):
                     walk(child, fmt)
 
         walk(p)
+        end_run = self._paragraph_end_runs.get(id(p))
+        if end_run is not None:
+            runs.append(end_run)
         flush_paragraph()
         return blocks
 
