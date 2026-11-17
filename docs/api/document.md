@@ -289,6 +289,10 @@ useful information.
 
 ### Special run content
 
+HWPX `MEMO` field starts retain comment blocks in `Run.children`. Recursive
+traversal and schema 2 JSON expose them; text and Markdown omit comment bodies.
+Comment-thread and anchor interpretation remain unsupported and diagnosed.
+
 Some paragraph content is not authored text but is inlined by the
 parser as synthetic runs:
 

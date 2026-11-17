@@ -1190,7 +1190,14 @@ class HwpxParser(BaseParser):
                 "parameters": parameters,
                 "attributes": dict(child.attrib),
             }
-            runs.append(Run(text="", semantic=semantic))
+            children: list[Paragraph | Table | ImageRef | Drawing] = []
+            if start and child.get("type") == "MEMO":
+                for container in child:
+                    if _strip_ns(container.tag) == "subList":
+                        children.extend(
+                            self._parse_cell_blocks(container, bindata, header_index)
+                        )
+            runs.append(Run(text="", semantic=semantic, children=children))
             if start and child.get("type") == "HYPERLINK":
                 url = _extract_hyperlink_url(child)
                 if url:

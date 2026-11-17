@@ -138,3 +138,52 @@ def test_cancellation_during_extended_memo_parse_closes_archive(tmp_path, monkey
     doc = parser.parse(path)
     assert doc.to_text() == "body"
     assert len(doc.sections[0].annotations) == 1
+
+
+@pytest.mark.parametrize("anchor", ["anchor", "  literal *text*  "])
+def test_memo_body_is_owned_by_field_without_changing_body_projection(anchor):
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr(
+            "Contents/section0.xml",
+            '<sec><p><run><ctrl><fieldBegin id="7" type="MEMO">'
+            '<subList><p><run><t>comment text</t></run></p></subList>'
+            f'</fieldBegin></ctrl><t>{anchor}</t>'
+            '<ctrl><fieldEnd beginIDRef="7"/></ctrl></run></p></sec>',
+        )
+    doc = openhanji.open(data.getvalue())
+    field = doc.sections[0].blocks[0].runs[0]
+    assert field.children[0].text == "comment text"
+    assert field.semantic["field_type"] == "MEMO"
+    assert doc.to_text() == anchor
+    assert doc.to_markdown() == anchor
+    assert doc.to_text(revision_view="original") == anchor
+    visits = list(doc.walk())
+    assert sum(getattr(v.node, "text", None) == "comment text" for v in visits) == 1
+    jsonschema.validate(json.loads(doc.to_json(schema_version=2)), SCHEMA)
+    assert doc.report.status == "partial"
+
+
+def test_comment_inside_table_cell_is_owned_without_rendering_as_cell_text():
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr(
+            "Contents/section0.xml",
+            '<sec><p><run><tbl rowCnt="1" colCnt="1"><tr><tc>'
+            '<cellAddr colAddr="0" rowAddr="0"/>'
+            '<cellSpan colSpan="1" rowSpan="1"/><subList>'
+            '<p><run><ctrl><fieldBegin id="7" type="MEMO"><subList>'
+            '<p><run><t>private comment</t></run></p></subList>'
+            '</fieldBegin></ctrl><t>cell text</t></run></p>'
+            '<p><run><t>second paragraph</t></run></p>'
+            '</subList></tc></tr></tbl></run></p></sec>',
+        )
+    doc = openhanji.open(data.getvalue())
+    cell = doc.tables[0].rows[0].cells[0]
+    assert cell.paragraphs[0].runs[0].children[0].text == "private comment"
+    rendered = doc.to_markdown()
+    assert "<table>" in rendered
+    assert "cell text" in rendered and "second paragraph" in rendered
+    assert "private comment" not in rendered
+    assert "private comment" not in cell.text
+    jsonschema.validate(json.loads(doc.to_json(schema_version=2)), SCHEMA)
