@@ -1097,7 +1097,10 @@ class Context:
         pr = Reader(node.record.payload, node.record.context)
         pr.take(71)
         reference = pr.number("H")
-        pr.take(5)
+        if self.version >= 0x05000202:
+            pr.take(1)
+        if self.version >= 0x05000205:
+            pr.take(4)
         image = ImageRef(
             index=self.next_index(),
             width=size[0],

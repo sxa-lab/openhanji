@@ -130,3 +130,35 @@ def test_description_length_must_fit():
     node = Node(Record(71, 1, bytes(44) + b"\x02\x00A\x00", 0, "test"))
     with pytest.raises(CorruptedFileError):
         Context(HwpParser(), None).object_properties(node)
+
+
+@pytest.mark.parametrize(
+    "version,size",
+    [
+        (0x05000106, 73),
+        (0x05000201, 73),
+        (0x05000202, 74),
+        (0x05000204, 74),
+        (0x05000205, 78),
+        (0x05000302, 78),
+    ],
+)
+def test_picture_tail_fields_follow_document_version(version, size):
+    context = Context(HwpParser(), None)
+    context.version = version
+    node = Node(Record(85, 2, bytes(size), 0, "BodyText/Section0"))
+    image = context.embedded_picture(node, (7200, 3600))
+    assert (image.width, image.height) == (7200, 3600)
+    assert image.source_resource == "BinData:0"
+
+
+@pytest.mark.parametrize(
+    "version,size",
+    [(0x05000106, 72), (0x05000202, 73), (0x05000205, 77)],
+)
+def test_picture_required_fields_remain_validated_for_each_version(version, size):
+    context = Context(HwpParser(), None)
+    context.version = version
+    node = Node(Record(85, 2, bytes(size), 0, "BodyText/Section0"))
+    with pytest.raises(CorruptedFileError):
+        context.embedded_picture(node, (7200, 3600))
