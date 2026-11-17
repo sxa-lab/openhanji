@@ -24,8 +24,8 @@ narrow:
   zip) may propagate unwrapped.
 
 `strict`, `with_images`, and `heading_detection` are stored on `self`
-and read by subclasses. `with_images=False` (the default) skips all
-binary reads from the zip. `heading_detection` is typed as
+and read by subclasses. `with_images=False` (the default) avoids loading
+image payloads. `heading_detection` is typed as
 `HeadingDetection = Literal["auto", "structural", "none"]`
 (importable from `openhanji.parsers.base`). Validation happens in
 `openhanji.open()` before the parser is instantiated.
@@ -34,8 +34,8 @@ binary reads from the zip. `heading_detection` is typed as
 
 1. Subclass `BaseParser`.
 2. Implement `parse()`.
-3. Wire dispatch into `openhanji.open()` by adding the extension to
-   the supported set and lazily importing the parser class.
+3. Add signature detection in `inputs.py` and parser construction in
+   `streaming.py:_make_parser`, including resource limits and cancellation.
 
 The binary `.hwp` parser follows exactly this shape.
 
@@ -46,7 +46,8 @@ The binary `.hwp` parser follows exactly this shape.
 ::: openhanji.parsers.hwpx.HwpxParser
 
 The HWPX implementation. Opens the HWPX as a zip, indexes
-`header.xml`, then walks every `section*.xml` in numeric order
+`header.xml`, then walks sections in package-spine order when available, falling back to
+`section*.xml` numeric order
 (`section0.xml`, `section1.xml`, …, **not** lexicographic, so
 `section10.xml` correctly comes after `section9.xml`).
 
@@ -54,14 +55,13 @@ The HWPX implementation. Opens the HWPX as a zip, indexes
 
 1. **Open the zip.** Raise [`CorruptedFileError`](exceptions.md#corruptedfileerror)
    if the file is not a valid zip or required parts are missing.
-2. **Read `content.hpf`** for OPF metadata: title (`<opf:title>`),
-   author (`<opf:meta name="creator">`), subject (`<opf:meta name="subject">`),
-   dates, and keywords (split on commas and newlines).
-3. **Read `header.xml`** for Dublin Core (`<dc:title>`, `<dc:creator>`,
-   `<dc:subject>`) as a fallback when `content.hpf` leaves those fields
-   empty. Also builds the [`HeaderIndex`](#headerindex):
-   font face table, char shapes table, para shapes table, styles table.
-4. **Walk sections** in numeric order. For each `<hp:p>`, build a
+2. **Read `header.xml`** for initial title, author and subject values.
+   It also supplies the [`HeaderIndex`](#headerindex): fonts, character and
+   paragraph shapes, styles, numbering and revision/author source records.
+3. **Read `content.hpf`** for OPF metadata. It fills missing title, author and
+   subject values and supplies dates and keywords. Existing header values retain
+   precedence in the current parser.
+4. **Walk sections** in package-spine order, with numeric filename fallback. For each `<hp:p>`, build a
    `Paragraph`, group consecutive `<hp:t>` nodes into `Run` objects
    keyed by `charPrIDRef`, attach character formatting from the
    `charPr` index, and resolve paragraph style/alignment from the
@@ -78,9 +78,9 @@ The HWPX implementation. Opens the HWPX as a zip, indexes
    footer paragraphs are stored per-section on `Section.headers` /
    `Section.footers`; `Document.headers` / `Document.footers` flatten
    across all sections.
-7. **Produce one `Section` per `section*.xml` file**, storing blocks,
-   headers, footers, section index, and source path. The parser returns
-   a `list[Section]` which `Document` stores on `doc.sections`.
+7. **Yield one `Section` per selected section part**, storing blocks,
+   headers, footers, section index, source path and annotations. Eager `parse()`
+   collects these sections into a `Document`; streaming exposes section events.
 8. **Resolve image binaries** via `binaryItemIDRef` against `BinData/`
    parts in the zip. Skipped entirely when `with_images=False`.
 
@@ -111,8 +111,7 @@ as table cells, with independent hyperlink scope.
 
 Recognized unsupported objects and field semantics warn in default mode and
 raise `UnknownRecordError` in strict mode. Unknown wrappers are traversed.
-Malformed section XML warns and skips the section by default; strict mode
-raises `CorruptedFileError`. Resource limits and DTD rejection apply in both
+Malformed section XML raises `CorruptedFileError` in both modes. Resource limits and DTD rejection apply in both
 modes. See [format support](../formats.md) for exact coverage and limits.
 
 ---
@@ -132,6 +131,7 @@ A bundle of lookup tables built once per document from `header.xml`:
 - `char_shapes` — `charPrID → CharShape` character formatting.
 - `para_shapes` — `paraPrID → ParaShape` paragraph formatting (`outline_level`, `list_kind`, `align`).
 - `styles` — `styleID → name` named-style table.
+- `revision_metadata` — source change/author records and numeric reference indexes.
 
 The walker holds a `HeaderIndex` and consults it for every `<hp:p>`
 and `<hp:run>`. Building it once up-front avoids repeated XML scans.
@@ -167,6 +167,6 @@ for older documents that don't include it.
 ::: openhanji.parsers.hwp.HwpParser
 
 Reads native OLE/DEFLATE binary records into the same `Document` model,
-using the same constructor options. See [HWP coverage](../formats.md#binary-hwp-coverage-development-branch)
+using the same constructor options. See [HWP coverage](../formats.md#capabilities)
 for implemented features, errors, and outstanding validation. It is independent
 of the HWPX XML parser and does not invoke a converter.

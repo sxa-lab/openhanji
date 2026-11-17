@@ -15,8 +15,11 @@ style: openhanji.ParagraphStyle
 ```
 
 Re-exported names: `open`, `Document`, `Section`, `Paragraph`, `Run`, `Table`, `Row`,
-`Cell`, `ImageRef`, `Metadata`, `ParagraphStyle`, `OpenHanjiError`,
-`NotSupportedError`, `CorruptedFileError`, `UnknownRecordError`.
+`Cell`, `ImageRef`, `Drawing`, `Metadata`, `ParagraphStyle`, `ParseOptions`,
+`ResourceLimits`, `SectionProgress`, `SectionEvent`, `SectionStream`,
+`iter_sections`, `inspect_document`, `Resource`, `load_resources`,
+`OpenHanjiError`, `NotSupportedError`, `CorruptedFileError`, `UnknownRecordError`,
+`ProtectedDocumentError`, `ExtractionCancelledError`.
 
 ## `open()`
 
@@ -26,18 +29,16 @@ Re-exported names: `open`, `Document`, `Section`, `Paragraph`, `Run`, `Table`, `
 
 ### What it does
 
-`openhanji.open()` is the **only** place format dispatch lives in the
-package. It:
+`openhanji.open()` consumes the bounded section pipeline used by
+`iter_sections()`.
+It accepts paths, bytes and binary streams. Input adaptation, ownership and
+spooling are handled by `inputs.py`; `streaming.py` detects container signatures
+and constructs the native HWP or HWPX parser. A mismatched filename extension
+produces a diagnostic rather than determining the parser.
 
-1. Resolves `path` to a `pathlib.Path` and verifies it exists
-   (raises `FileNotFoundError` if not — note: this is the standard
-   library exception, **not** an `OpenHanjiError` subclass).
-2. Lower-cases the suffix and checks it against the supported set
-   (`{".hwpx", ".hwp"}` in the development source).
-3. Raises [`NotSupportedError`](exceptions.md#notsupportederror) for
-   any other extension. Binary HWP is validated by the dedicated `HwpParser`.
-4. Lazily imports `HwpxParser` or `HwpParser`, instantiates it with `strict`,
-   `with_images`, and `heading_detection`, and returns `parser.parse(path)`.
+`ParseOptions` configures limits, section selection, progress and cancellation.
+Explicit keyword arguments override their corresponding options. The
+returned document retains sections, metadata and the extraction report.
 
 ### `with_images=True` — opt in to image binaries
 
@@ -87,8 +88,7 @@ Default mode retains supported content and logs recognized unsupported objects
 or fields. Strict mode raises `UnknownRecordError` for those cases. Unknown
 wrappers can still be traversed; strict mode is not a lossless-layout guarantee.
 
-Malformed section XML is skipped with a warning by default and raises
-`CorruptedFileError` in strict mode. Invalid ZIP containers, invalid cell spans,
+Malformed section XML raises `CorruptedFileError` in both modes. Invalid ZIP containers, invalid cell spans,
 and duplicate ZIP part names raise `CorruptedFileError` in both modes. Archive
 and XML resource limits raise `NotSupportedError` in both modes. These errors
 inherit from `OpenHanjiError`.
@@ -99,9 +99,11 @@ inherit from `OpenHanjiError`.
 ```
 FileNotFoundError                # path doesn't exist (stdlib)
 OpenHanjiError                   # base for everything below
-├── NotSupportedError            # unsupported extension (e.g. .hwp in v0.1)
+├── NotSupportedError            # unsupported format/feature or resource limit
+│   └── ProtectedDocumentError   # unsupported document protection
 ├── CorruptedFileError           # malformed zip / missing required parts
-└── UnknownRecordError           # strict mode: unrecognised XML element
+├── UnknownRecordError           # strict mode: unsupported record or semantics
+└── ExtractionCancelledError     # parser-level cancellation
 ```
 
 ### Examples
@@ -109,10 +111,10 @@ OpenHanjiError                   # base for everything below
 ```python
 import openhanji
 
-# default: skip unknown content, return whatever parsed cleanly
+# default: retain supported content and inspect doc.report
 doc = openhanji.open("document.hwpx")
 
-# strict: any surprise is fatal
+# strict: reject recognized unsupported content
 try:
     doc = openhanji.open("document.hwpx", strict=True)
 except openhanji.UnknownRecordError as e:

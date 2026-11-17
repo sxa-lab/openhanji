@@ -39,6 +39,7 @@ from openhanji.exceptions import (
 from openhanji.parsers.base import BaseParser, HeadingDetection
 from openhanji.parsers.hwpx_charts import chart_table
 from openhanji.parsers.hwpx_resources import ResourceIndex
+from openhanji.parsers.hwpx_revision_metadata import RevisionMetadata, revision_key
 from openhanji.parsers.hwpx_support import (
     _BODY_FONT_FACES,
     _BULLET_NUM_FORMATS,
@@ -295,6 +296,7 @@ class HwpxParser(BaseParser):
         source: str,
         revision_paragraphs: set[int],
         paragraph_next: dict[int, str],
+        header_index: HeaderIndex,
     ) -> list[dict[str, object]]:
         """Retain source annotations and diagnose unsupported content semantics."""
         annotations: list[dict[str, object]] = []
@@ -305,6 +307,13 @@ class HwpxParser(BaseParser):
         def visit(elem: ET.Element, location: str) -> None:
             self._checkpoint()
             tag = _strip_ns(elem.tag)
+            memo_field = tag == "fieldBegin" and elem.get("type") == "MEMO"
+            formatting_id = None
+            if tag == "p":
+                formatting_id = elem.get("paraTcId")
+            elif tag == "run":
+                formatting_id = elem.get("charTcId", elem.get("paraTcId"))
+            formatting = formatting_id is not None and revision_key(formatting_id) != 0
             if id(elem) in revision_paragraphs:
                 elements = list(self._revision_text_elements(elem))
                 if any(
@@ -315,6 +324,9 @@ class HwpxParser(BaseParser):
                 ):
                     end_ranges: list[dict[str, str]] = []
                     try:
+                        header_index.revision_metadata.validate_text_references(
+                            elements, self._checkpoint
+                        )
                         chunks = split_revision_scope(
                             elements,
                             max_depth=self.max_xml_depth,
@@ -345,15 +357,21 @@ class HwpxParser(BaseParser):
                             for child in text
                             if _strip_ns(child.tag) in _TEXT_REVISION_TAGS
                         )
-            if tag in _REVISION_TAGS | comment_tags | object_tags:
+            if (
+                formatting
+                or memo_field
+                or tag in _REVISION_TAGS | comment_tags | object_tags
+            ):
                 kind = (
                     "revision"
-                    if tag in _REVISION_TAGS
+                    if formatting or tag in _REVISION_TAGS
                     else "comment"
-                    if tag in comment_tags
+                    if memo_field or tag in comment_tags
                     else "unsupported_object"
                 )
-                source_element = deepcopy(elem)
+                source_element = (
+                    ET.Element(elem.tag, elem.attrib) if formatting else deepcopy(elem)
+                )
                 source_element.tail = None
                 annotations.append(
                     {
@@ -367,7 +385,21 @@ class HwpxParser(BaseParser):
                         "source_ref": location,
                     }
                 )
-                if id(elem) not in supported_markers:
+                metadata = header_index.revision_metadata
+                reference = formatting_id if formatting else elem.get("TcId")
+                metadata_valid = True
+                if formatting or (tag in _TEXT_REVISION_TAGS and metadata.has_changes):
+                    expected = None
+                    if tag in _TEXT_REVISION_TAGS:
+                        expected = "Insert" if tag.startswith("insert") else "Delete"
+                    metadata_valid = metadata.link_change(
+                        annotations[-1], reference, expected
+                    )
+                if (
+                    formatting
+                    or not metadata_valid
+                    or id(elem) not in supported_markers
+                ):
                     self._unsupported(
                         f"{source}: {tag} semantics are unsupported; source XML and "
                         "available text or preview content are retained",
@@ -454,8 +486,7 @@ class HwpxParser(BaseParser):
     def _parse_metadata(self, zf: zipfile.ZipFile, names: list[str]) -> Metadata:
         meta = Metadata()
 
-        # header.xml (hh:head / Dublin Core) is the fallback source for
-        # title and author when content.hpf does not provide them.
+        # Header metadata takes precedence; OPF fields below fill missing values.
         header = next((n for n in names if n.endswith("header.xml")), None)
         if header:
             try:
@@ -549,9 +580,26 @@ class HwpxParser(BaseParser):
             raise CorruptedFileError("Missing required HWPX section parts")
 
         body_index = 0
+        context_annotations: list[dict[str, object]] | None = None
         for sec_idx, section_path in enumerate(section_files):
             if section_indices is not None and sec_idx not in section_indices:
                 continue
+            if context_annotations is None:
+                context_annotations = self._extended_memo_annotations(zf, names)
+                for annotation in header_index.revision_metadata.annotations:
+                    self._checkpoint()
+                    context_annotations.append(deepcopy(annotation))
+                    if annotation.get("author_status") in {
+                        "missing",
+                        "invalid",
+                        "ambiguous",
+                    }:
+                        self._unsupported(
+                            "HWPX revision author reference is unresolved",
+                            feature="revision_metadata",
+                            source=str(annotation["source"]),
+                            xml_path=str(annotation["source_ref"]),
+                        )
             blocks: list[Paragraph | Table | ImageRef | Drawing] = []
             headers: list[Paragraph | Table | ImageRef | Drawing] = []
             footers: list[Paragraph | Table | ImageRef | Drawing] = []
@@ -591,8 +639,14 @@ class HwpxParser(BaseParser):
                 self._revision_chunks.clear()
                 self._paragraph_end_runs.clear()
                 annotations = self._check_content(
-                    section_xml, section_path, revision_paragraphs, paragraph_next
+                    section_xml,
+                    section_path,
+                    revision_paragraphs,
+                    paragraph_next,
+                    header_index,
                 )
+                annotations = context_annotations + annotations
+                context_annotations = []
                 body_index = self._walk(
                     section_xml,
                     blocks,
@@ -614,6 +668,45 @@ class HwpxParser(BaseParser):
                 source_path=section_path,
                 annotations=annotations,
             )
+
+    def _extended_memo_annotations(
+        self, zf: zipfile.ZipFile, names: list[str]
+    ) -> list[dict[str, object]]:
+        annotations: list[dict[str, object]] = []
+        for name in names:
+            if name.rsplit("/", 1)[-1] != "memoExtended.xml":
+                continue
+            self._check_cancelled()
+            try:
+                root = self._read_xml(zf, name)
+            except ET.ParseError as exc:
+                self.report.add(
+                    "malformed_comment", "Could not parse extended memos", source=name
+                )
+                if self.strict:
+                    raise CorruptedFileError(f"Could not parse {name}") from exc
+                continue
+            if not len(root) and not (root.text or "").strip():
+                continue
+            location = f"/{_strip_ns(root.tag)}"
+            annotations.append(
+                {
+                    "type": "comment",
+                    "element_type": _strip_ns(root.tag),
+                    "attributes": dict(root.attrib),
+                    "xml": ET.canonicalize(ET.tostring(root, encoding="unicode")),
+                    "source": name,
+                    "source_ref": location,
+                }
+            )
+            self._unsupported(
+                f"{name}: extended memo associations are unsupported; "
+                "source XML retained",
+                feature="comment",
+                source=name,
+                xml_path=location,
+            )
+        return annotations
 
     def _parse_package(
         self,
@@ -696,6 +789,9 @@ class HwpxParser(BaseParser):
             return index
         try:
             header_xml = self._read_xml(zf, header)
+            index.revision_metadata = RevisionMetadata.from_header(
+                header_xml, header, self._checkpoint
+            )
             for elem in header_xml.iter():
                 self._checkpoint()
                 tag = _strip_ns(elem.tag)

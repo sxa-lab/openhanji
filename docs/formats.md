@@ -7,9 +7,7 @@ the current source implementation. **Supported** means the stated bounded
 contract is implemented; **Partial** identifies retained content with remaining
 gaps; **Unsupported** means the capability is not implemented.
 
-For API examples, limits, resource lifetime, and report interpretation, see
-[native extraction](native-extraction.md). For JSON compatibility, see
-[legacy migration](legacy-migration.md).
+For API usage, see the [API reference](api/openhanji.md).
 
 ## Capabilities
 
@@ -17,7 +15,7 @@ For API examples, limits, resource lifetime, and report interpretation, see
 | --- | --- | --- |
 | Rich document model | Supported | Schema 2 represents owned nodes, sections, semantic runs, captions, resources, and reports; it is an extraction model, not the complete source format. |
 | HWP/HWPX parity | Partial | Shared document/API contracts; parser-specific field, drawing, chart, and typography coverage differs. |
-| Older HWP versions | Partial | HWP 5.x is handled, including bounded legacy layout variants; HWP 3.x is rejected. |
+| Older HWP versions | Partial | HWP 5.x is handled, including bounded older layout variants; HWP 3.x is rejected. |
 | Distribution documents | Partial | Recognized HWP distribution ViewText decoding is supported; this does not imply support for all security modes. |
 | Protection detection | Supported | Recognized password, DRM, certificate/private-security, and encrypted-package modes reject explicitly; no password-unlocking API. |
 | Empty-success prevention | Partial | Required-container checks and known protection reject misleading empty results; a genuinely empty document can still parse, and arbitrary unsupported content is not exhaustively detectable. |
@@ -46,20 +44,19 @@ For API examples, limits, resource lifetime, and report interpretation, see
 | Recursive queries | Supported | `walk()`, `iter_tables()`, `iter_images()`, and preserved-field queries include nested ownership regions. |
 | Inspection | Partial | Content-free container inventory and optional bounded HWP records; not full document validation. |
 | Exceptions and recovery | Supported | Distinct corruption/protection/unsupported exceptions, default diagnostics, and strict rejection; no repair of arbitrary damaged files. |
-| Export parity | Partial | Text, Markdown, and JSON share the parsed model; text/Markdown and legacy JSON flatten or omit rich semantics. |
+| Export parity | Partial | Text, Markdown, and JSON share the parsed model; text/Markdown and schema 1 JSON flatten or omit rich semantics. |
 | Performance and parallelism | Partial | Section iteration, bounded batch processes, and reproducible measurements; no universal speedup or fixed-memory guarantee. |
 | Occurrences, order, completeness | Partial | Recursive occurrence traversal is testable against source fixtures; object counts alone do not establish text/visual completeness. |
 | Corpus verification | Partial | Synthetic and local real-document checks exercise supported behavior; the available corpus is not an exhaustive format conformance suite. |
 | Independent PDF/visual verification | Partial | Matched PDF comparisons exist as local validation evidence; the expanded corpus still needs annotated visual acceptance. No built-in rendering oracle or full-page parity claim. |
 | Fuzzing and resource robustness | Partial | Malformed-input/resource-limit tests cover known failure modes; exhaustive fuzzing and all adversarial combinations are not established. |
-| Capability documentation and benchmarks | Supported | This matrix, API guidance, migration policy, and `scripts/benchmark_native.py` describe and measure the implemented scope. |
 
 ## Output projections
 
 Schema 2 JSON preserves the extraction model's semantic ownership and report.
 It references resources by default; inline base64 is opt-in. This does not make
-it a lossless representation of the original file. Legacy flat/structured JSON
-remain compatibility projections and omit newer semantic fields.
+it a lossless representation of the original file. Schema 1 flat/structured JSON
+omits newer semantic fields; see [JSON API reference](api/document.md#to_json).
 
 Markdown targets GitHub Flavoured Markdown. Simple tables with an established header use pipe tables; headerless tables,
 merged cells, nested content, or multi-paragraph cells use HTML tables. Underline

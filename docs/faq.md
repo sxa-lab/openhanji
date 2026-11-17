@@ -55,43 +55,18 @@ those for document identification in pipelines.
 
 ## 4. Why are images placeholders by default?
 
-Reading image binaries from the HWPX zip means decompressing every
-`BinData/` entry — potentially dozens of zip reads per document. For
-batch ingestion pipelines that don't need the actual pixels (most RAG
-and NLP use cases), this is wasted work that balloons output size by
-5–10×.
-
-The default (`with_images=False`) skips all binary reads. `ImageRef`
-nodes are still present in the document tree at their correct positions,
-with caption, dimensions, and format preserved. Pass `with_images=True`
-to attach the actual bytes:
-
-```python
-doc = openhanji.open("document.hwpx", with_images=True)
-```
+Image payloads are optional to reduce decoding work and output size. Use
+`openhanji.open("document.hwpx", with_images=True)` when you need the bytes.
+See [image extraction](api/document.md#binary-extraction) for payload behavior.
 
 ---
 
 ## 5. Why doesn't `doc.tables` include nested tables?
 
-`doc.tables` is a filtered view over `doc.blocks`, which holds only
-**top-level** blocks. Tables nested inside table cells are stored on
-`cell.blocks` and are intentionally not surfaced at the top level —
-flattening them there would lose their structural context and make the
-position ambiguous.
-
-To reach nested tables:
-
-```python
-for table in doc.tables:
-    for row in table.rows:
-        for cell in row.cells:
-            for nested in cell.tables:   # nested tables here
-                ...
-```
-
-`cell.text` recursively flattens everything — including nested tables —
-to plain text, which is usually what RAG pipelines want.
+`doc.tables` contains top-level body tables. Use `doc.iter_tables()` to include
+nested tables and other ownership regions, or `cell.tables` for a specific cell.
+See [body ordering](api/document.md#body-ordering) and
+[cell storage](api/document.md#cellblocks-is-the-canonical-storage).
 
 ---
 
@@ -106,9 +81,8 @@ Use `to_markdown()` when structure matters — heading hierarchy, table
 layout, bold emphasis. GFM renders well in most LLM context windows
 and gives the model more to work with than a flat text dump.
 
-Use `to_json()` when you need the full fidelity tree — run-level
-formatting, paragraph styles, image positions, metadata — for
-structured retrieval, reranking, or custom rendering.
+Use `to_json(schema_version=2)` for the supported owned structure, run formatting,
+paragraph styles, source annotations and resource references. Schema 1 JSON omits some of that information. Neither export reconstructs full page layout.
 
 ---
 

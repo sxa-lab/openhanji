@@ -25,13 +25,14 @@ doc = openhanji.open("document.hwpx")
 
 Returns a [`Document`](api/document.md#document). Raises
 [`NotSupportedError`](api/exceptions.md#notsupportederror) for
-unsupported extensions. Binary `.hwp` development support is described below.
+unsupported formats or resource limits. Container signatures select the parser;
+filename mismatches are diagnosed. Binary `.hwp` development support is described below.
 
 ### Options
 
 ```python
 doc = openhanji.open("document.hwpx", strict=True)
-# raises on unknown XML instead of skipping
+# rejects recognized unsupported content
 
 doc = openhanji.open("document.hwpx", heading_detection="structural")
 # "auto" (default) | "structural" | "none"

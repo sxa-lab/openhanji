@@ -12,7 +12,7 @@ or serialise. All composite nodes have a `to_dict()` method used by
 `Document` is constructed in one of two ways:
 
 ```python
-# Structured — one Section per source XML file, as the parser produces:
+# Structured — one Section per source section part:
 doc = Document(sections=[Section(blocks=[...], index=0, source_path="Contents/section0.xml")])
 
 # Flat convenience — wraps a block list into a single anonymous Section:
@@ -26,12 +26,22 @@ metadata (page headers/footers, source paths).
 ### Sections
 
 `doc.sections` is the canonical store — a list of [`Section`](#section)
-objects, one per source XML file. The parser builds one `Section` per
-`section*.xml` it walks, in numeric order.
+objects, one per source section part (HWPX XML or native HWP section stream).
+HWPX follows package-spine order when available, with numeric filename order
+as a fallback. Sections represent source structure, not rendered pages.
 
 The flattened properties (`doc.paragraphs`, `doc.tables`, `doc.images`,
 `doc.headers`, `doc.footers`) iterate across **all** sections. They are
 the right tool for document-wide queries.
+
+### Rich ownership
+
+`Section.blocks`, table cells, drawing children, captions and run-owned content
+retain their source ownership. These lists may include `Drawing` nodes in
+addition to paragraphs, tables and images. Use `doc.walk()` for recursive visits
+across all regions and `doc.to_json(schema_version=2)` to export the rich model,
+including revision/source annotations. Flattened properties and schema 1 JSON do not expose every owned node.
+See [`to_json()`](#to_json) for schema selection.
 
 ### Body ordering
 
@@ -81,7 +91,26 @@ doc = openhanji.open("document.hwpx")
 print(doc.to_json(indent=2))
 ```
 
-Two output shapes, controlled by the `mode` kwarg:
+`schema_version=1` is the default and supports the two `mode` values below.
+Use schema 2 for owned nodes, source annotations and extraction reports:
+
+```python
+rich = doc.to_json(schema_version=2)
+inline = doc.to_json(schema_version=2, asset_policy="inline")
+```
+
+Schema 2 contains `schema_version`, `metadata`, `report`, `sections`, `nodes`
+and `resources`. Resolve child IDs through `nodes` and resource IDs through
+`resources`. `asset_policy="inline"` includes loaded resource payloads.
+Validate output against `openhanji/schemas/document-v2.schema.json`.
+Ownership IDs are not persistent document identifiers; neither schema
+reconstructs page layout.
+
+Schema 1 remains available and emits `DeprecationWarning`. Its six-calendar-month
+compatibility window starts with the first replacement release; that release
+date has not been set, so there is no retirement date.
+
+Schema 1 output shapes are controlled by `mode`:
 
 The `mode` parameter is typed as `JsonMode = Literal["flat", "structured"]`
 (importable from `openhanji.document`). Any other value raises `ValueError`
