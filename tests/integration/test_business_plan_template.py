@@ -5,9 +5,8 @@ import pathlib
 
 import pytest
 
-from openhanji.document import ParagraphStyle
-
 import openhanji
+from openhanji.document import ParagraphStyle
 
 FIXTURE = (
     pathlib.Path(__file__).parent.parent
@@ -121,7 +120,7 @@ class DescribeOutputFormats:
         assert doc.to_markdown().strip()
 
     def it_to_markdown_has_hash_headings(self, doc):
-        assert any(l.startswith("#") for l in doc.to_markdown().splitlines())
+        assert any(line.startswith("#") for line in doc.to_markdown().splitlines())
 
     def it_to_text_is_non_empty(self, doc):
         assert doc.to_text().strip()
@@ -137,7 +136,16 @@ class DescribeStrictMode:
         charts = [t for t in doc.tables if (t.caption or "").startswith("Chart data")]
         assert len(charts) == 6
         assert len({t.source_ref for t in charts}) == 6
-        assert sum("/OOXMLChartContents" in t.semantic["source_part"] for t in charts) == 3
+        caches = {"xml": [], "ole": []}
+        for table in charts:
+            data = table.semantic
+            kind = "ole" if "/OOXMLChartContents" in data["source_part"] else "xml"
+            caches[kind].append(json.dumps(
+                {key: data[key] for key in ("chart_type", "title", "series")},
+                sort_keys=True,
+            ))
+        assert len(caches["ole"]) == len(caches["xml"]) == 3
+        assert sorted(caches["ole"]) == sorted(caches["xml"])
         assert charts[0].rows[1].cells[0].text == "매출"
         assert charts[0].rows[1].cells[2].text == "55000"
 
@@ -159,7 +167,9 @@ class DescribeHeadingDetection:
             if p.style != ParagraphStyle.BODY
         )
         struct = sum(
-            1 for p in openhanji.open(FIXTURE, heading_detection="structural").paragraphs
+            1 for p in openhanji.open(
+                FIXTURE, heading_detection="structural"
+            ).paragraphs
             if p.style != ParagraphStyle.BODY
         )
         assert struct <= auto
