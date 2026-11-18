@@ -85,3 +85,45 @@ def test_low_level_decompression_preserves_zlib_callback_exception():
     with pytest.raises(zlib.error) as caught:
         decompress(raw_deflate(b"a"), "test", 10, cancelled=broken)
     assert caught.value is error
+
+
+def test_cancel_during_large_matrix_sequence_closes_source_and_allows_reuse(
+    tmp_path, monkeypatch
+):
+    import struct
+    from openhanji.parsers import hwp
+    from tests.helpers.hwp_fixtures import anchor, control, drawing
+
+    count = 300
+    payload = control("$con") * 2 + bytes(42) + struct.pack("<H", count)
+    payload += bytes(48 + 96 * count)
+    body = paragraph(anchor("gso ") + b"\r\0") + drawing(record(76, payload, 2))
+    path = make_hwp(tmp_path / "matrices.hwp", body={0: body})
+    decoded = 0
+    original_unpack = struct.unpack
+    archives = []
+    original_ole = hwp.olefile.OleFileIO
+
+    def unpack(fmt, data):
+        nonlocal decoded
+        if fmt == "<6d":
+            decoded += 1
+        return original_unpack(fmt, data)
+
+    def capture(*args, **kwargs):
+        archive = original_ole(*args, **kwargs)
+        archives.append(archive)
+        return archive
+
+    monkeypatch.setattr(struct, "unpack", unpack)
+    monkeypatch.setattr(hwp.olefile, "OleFileIO", capture)
+    parser = HwpParser()
+    parser.cancelled = lambda: decoded >= 128
+    with pytest.raises(ExtractionCancelledError):
+        parser.parse(path)
+    assert decoded < 1 + 2 * count
+    assert archives and all(archive.fp is None or archive.fp.closed for archive in archives)
+    parser.cancelled = None
+    doc = parser.parse(path)
+    assert len(doc.sections[0].blocks[0].geometry["transforms"]) == 1 + 2 * count
+    assert all(archive.fp is None or archive.fp.closed for archive in archives)

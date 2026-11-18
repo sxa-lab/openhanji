@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import codecs
 import logging
+import math
 import pathlib
 import re
 import struct
@@ -940,9 +941,68 @@ class Context:
     def caption_text(self, blocks: list[Block], context: str) -> str | None:
         return Document(body=blocks).to_text() or None
 
+    def drawing_placement(
+        self, node: Node, width: int, height: int
+    ) -> dict[str, object]:
+        flags, vertical, horizontal = struct.unpack_from("<Iii", node.record.payload, 4)
+        anchor: dict[str, object] = {
+            "x": horizontal,
+            "y": vertical,
+            "inline": bool(flags & 1),
+            "allow_overlap": bool(flags & (1 << 14)),
+        }
+        size: dict[str, object] = {"width": width, "height": height}
+        fields = (
+            (anchor, "vertical_reference", (flags >> 3) & 3, ("PAPER", "PAGE", "PARA")),
+            (
+                anchor,
+                "horizontal_reference",
+                (flags >> 8) & 3,
+                ("PAPER", "PAGE", "COLUMN", "PARA"),
+            ),
+            (
+                anchor,
+                "vertical_alignment",
+                (flags >> 5) & 7,
+                ("TOP", "CENTER", "BOTTOM", "INSIDE", "OUTSIDE"),
+            ),
+            (
+                anchor,
+                "horizontal_alignment",
+                (flags >> 10) & 7,
+                ("LEFT", "CENTER", "RIGHT", "INSIDE", "OUTSIDE"),
+            ),
+            (
+                size,
+                "width_relative_to",
+                (flags >> 15) & 7,
+                ("PAPER", "PAGE", "COLUMN", "PARA", "ABSOLUTE"),
+            ),
+            (
+                size,
+                "height_relative_to",
+                (flags >> 18) & 3,
+                ("PAPER", "PAGE", "ABSOLUTE"),
+            ),
+        )
+        unparsed: dict[str, object] = {}
+        for target, key, value, labels in fields:
+            if value < len(labels):
+                target[key] = labels[value]
+            else:
+                unparsed[key] = value
+        result: dict[str, object] = {"unit": "hwpunit", "anchor": anchor, "size": size}
+        if unparsed:
+            result["unparsed"] = {"placement": unparsed}
+            self.unsupported(
+                node.record.context, "unknown drawing placement code; source retained"
+            )
+        return result
+
     def drawing(self, node: Node, section: Section) -> list[Block]:
         """Keep drawing membership and captions owned by their source container."""
         width, height, description = self.object_properties(node)
+        placement = self.drawing_placement(node, width, height)
         blocks: list[Block] = []
         captions: list[Block] = []
         fields: list[FieldState] = []
@@ -1001,7 +1061,34 @@ class Context:
                     index=self.next_index(),
                 )
             ]
+        if len(blocks) == 1 and isinstance(blocks[0], (Drawing, ImageRef)):
+            geometry = blocks[0].geometry
+            previous = geometry.get("unparsed")
+            geometry.update(placement)
+            current = geometry.get("unparsed")
+            if isinstance(previous, dict) and isinstance(current, dict):
+                geometry["unparsed"] = {**previous, **current}
         return blocks
+
+    def unknown_drawing_component(
+        self, node: Node, name: str, geometry: dict[str, object] | None = None
+    ) -> list[Block]:
+        self.unsupported(
+            node.record.context,
+            f"unsupported drawing member {name!r}; raw records preserved",
+        )
+        return [
+            Drawing(
+                kind="unknown",
+                source_ref=node.record.context,
+                geometry=geometry if geometry is not None else {},
+                source_properties={
+                    "control_id": name,
+                    "raw_records": self.raw_records(node),
+                },
+                index=self.next_index(),
+            )
+        ]
 
     def drawing_component(
         self,
@@ -1013,27 +1100,74 @@ class Context:
     ) -> list[Block]:
         r = Reader(node.record.payload, node.record.context)
         name = control_id(r.take(4))
-        if name not in {"$con", "$pic", "$rec"}:
-            self.unsupported(
-                node.record.context,
-                f"unsupported drawing member {name!r}; raw records preserved",
-            )
-            return [
-                Drawing(
-                    kind="unknown",
-                    source_ref=node.record.context,
-                    source_properties={
-                        "control_id": name,
-                        "raw_records": self.raw_records(node),
-                    },
-                    index=self.next_index(),
-                )
-            ]
+        content_types = {"$con", "$pic", "$rec"}
+        geometry_types = content_types | {
+            "$lin",
+            "$ell",
+            "$arc",
+            "$pol",
+            "$cur",
+            "$ole",
+        }
+        if name not in geometry_types or (
+            name not in content_types and self.parser.strict
+        ):
+            return self.unknown_drawing_component(node, name)
         if root and node.record.payload[:4] == node.record.payload[4:8]:
             r.take(4)  # GenShapeObject repeats its ID before element properties.
-        r.take(20)
+        offset_x, offset_y = r.number("i"), r.number("i")
+        r.take(4)
+        original_width, original_height = r.number("I"), r.number("I")
         width, height = r.number("I"), r.number("I")
-        r.take(14)  # remaining fixed flags/rotation-center properties
+        flags, angle = r.number("I"), r.number("h")
+        center_x, center_y = r.number("i"), r.number("i")
+        geometry: dict[str, object] = {
+            "unit": "hwpunit",
+            "offset": {"x": offset_x, "y": offset_y},
+            "original_size": {"width": original_width, "height": original_height},
+            "current_size": {"width": width, "height": height},
+            "flip": {"horizontal": bool(flags & 1), "vertical": bool(flags & 2)},
+            "rotation": {
+                "angle_degrees": angle,
+                "center_x": center_x,
+                "center_y": center_y,
+            },
+        }
+        count = r.number("H")
+        if 48 + count * 96 > len(r.data) - r.pos:
+            raise CorruptedFileError(
+                f"{node.record.context}: truncated rendering matrices"
+            )
+        transforms: list[dict[str, object]] = []
+        unparsed: dict[str, object] = {}
+        for matrix_index in range(1 + 2 * count):
+            if matrix_index % 128 == 0:
+                check_cancelled(self.parser._poll_cancellation)
+            payload = r.take(48)
+            coefficients = list(struct.unpack("<6d", payload))
+            if not all(math.isfinite(value) for value in coefficients):
+                if not unparsed:
+                    self.unsupported(
+                        node.record.context,
+                        "non-finite drawing matrix; source retained",
+                    )
+                unparsed[f"matrix[{matrix_index}]"] = payload.hex()
+                continue
+            transforms.append(
+                {
+                    "kind": "translation"
+                    if matrix_index == 0
+                    else "scale"
+                    if matrix_index % 2
+                    else "rotation",
+                    "matrix": coefficients,
+                }
+            )
+        geometry["transforms"] = transforms
+        if unparsed:
+            geometry["unparsed"] = unparsed
+        if name not in content_types:
+            return self.unknown_drawing_component(node, name, geometry)
         size = fallback_size if root else (width, height)
         blocks: list[Block] = []
         fields: list[FieldState] = []
@@ -1049,7 +1183,9 @@ class Context:
                         f"{child.record.context}: multiple picture records "
                         "in one member"
                     )
-                blocks.append(self.embedded_picture(child, size))
+                image = self.embedded_picture(child, size)
+                image.geometry.update(geometry)
+                blocks.append(image)
             elif name == "$rec" and tag == 66:
                 blocks.extend(self.paragraph(child, section, fields))
             elif name == "$rec" and tag == 72:
@@ -1080,6 +1216,7 @@ class Context:
             return [
                 Drawing(
                     kind="group" if name == "$con" else "textbox",
+                    geometry=geometry,
                     children=blocks,
                     width=size[0],
                     height=size[1],
@@ -1101,7 +1238,17 @@ class Context:
             pr.take(1)
         if self.version >= 0x05000205:
             pr.take(4)
+        left, top, right, bottom = struct.unpack_from("<4i", node.record.payload, 44)
         image = ImageRef(
+            geometry={
+                "unit": "hwpunit",
+                "crop": {
+                    "left": left,
+                    "top": top,
+                    "right": right,
+                    "bottom": bottom,
+                },
+            },
             index=self.next_index(),
             width=size[0],
             height=size[1],
