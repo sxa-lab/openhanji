@@ -161,3 +161,13 @@ def test_native_global_start_is_preserved_separately_from_level_starts():
     decoded = decode(next(records(record(23, data), "DocInfo")), 0x05000302)
     assert decoded.start == 9
     assert decoded.levels[0].start == 1
+
+
+def test_native_uninterpreted_record_subtrees_do_not_claim_numbering():
+    body = (
+        record(100, b"", 0)
+        + paragraph("unknown", level=1, shape=1)
+        + paragraph("body", shape=1)
+    )
+    result = annotations(state(), body)
+    assert [a["status"] for a in result] == ["unsupported_owner", "missing_context"]

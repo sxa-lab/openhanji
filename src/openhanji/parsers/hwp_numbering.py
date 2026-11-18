@@ -130,5 +130,8 @@ class HwpNumberingState(NumberingCounters):
                 else:
                     stack.extend((child, False) for child in reversed(node.children))
             else:
-                stack.extend((child, owned) for child in reversed(node.children))
+                stack.extend(
+                    (child, owned and record.tag in {66, 72})
+                    for child in reversed(node.children)
+                )
         return result
