@@ -147,3 +147,61 @@ class DescribeCliHeadingDetection:
         result = CliRunner().invoke(main, ["extract", str(path)])
         assert result.exit_code == 0
         assert "# 대제목" in result.output
+
+@pytest.mark.parametrize(
+    "kind,level,style",
+    [
+        ("OUTLINE", "0", ParagraphStyle.HEADING1),
+        ("OUTLINE", "1", ParagraphStyle.HEADING2),
+        ("OUTLINE", "5", ParagraphStyle.HEADING6),
+        ("NUMBER", "2", ParagraphStyle.LIST_ORDERED),
+        ("BULLET", "3", ParagraphStyle.LIST_UNORDERED),
+    ],
+)
+def test_native_heading_levels_are_zero_based(tmp_path, kind, level, style):
+    path = tmp_path / "native-heading.hwpx"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(
+            "Contents/header.xml",
+            '<head><paraPr id="1">'
+            f'<heading type="{kind}" idRef="1" level="{level}"/>'
+            "</paraPr></head>",
+        )
+        archive.writestr(
+            "Contents/section0.xml",
+            '<sec><p paraPrIDRef="1"><run><t>Content</t></run></p></sec>',
+        )
+    doc = openhanji.open(path, heading_detection="structural", strict=True)
+    assert doc.paragraphs[0].style == style
+    assert doc.paragraphs[0].level == int(level)
+    if kind == "OUTLINE":
+        assert doc.to_markdown() == "#" * (int(level) + 1) + " Content"
+        assert openhanji.open(path, heading_detection="none").paragraphs[0].style == (
+            ParagraphStyle.BODY
+        )
+    else:
+        assert (
+            openhanji.open(path, heading_detection="none").paragraphs[0].style == style
+        )
+
+
+@pytest.mark.parametrize("level", ["-1", "10", "invalid", "9" * 5000])
+def test_invalid_native_heading_levels_are_diagnosed_without_integer_overflow(
+    tmp_path, level
+):
+    path = tmp_path / "invalid-heading.hwpx"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(
+            "Contents/header.xml",
+            '<head><paraPr id="1"><heading type="OUTLINE" '
+            f'level="{level}"/></paraPr></head>',
+        )
+        archive.writestr(
+            "Contents/section0.xml",
+            '<sec><p paraPrIDRef="1"><run><t>Content</t></run></p></sec>',
+        )
+    doc = openhanji.open(path, heading_detection="structural")
+    assert doc.to_text() == "Content" and doc.report.status == "partial"
+    assert doc.paragraphs[0].style == ParagraphStyle.BODY
+    with pytest.raises(openhanji.UnknownRecordError, match="heading level"):
+        openhanji.open(path, strict=True)

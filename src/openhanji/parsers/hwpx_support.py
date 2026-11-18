@@ -32,6 +32,7 @@ class ParaShape:
     outline_level: str = ""
     list_kind: str = ""  # "ordered" | "unordered" | ""
     align: str = ""  # "left" | "center" | "right" | "justify" | ""
+    level: int | None = None
 
 
 _BULLET_NUM_FORMATS = frozenset({"BULLET", "DISC", "CIRCLE", "SQUARE", "NONE"})

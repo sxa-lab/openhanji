@@ -57,13 +57,19 @@ class DescribeStructure:
 
 class DescribeHeadings:
 
-    def it_detects_25_non_body_paragraphs(self, doc):
+    def it_detects_26_non_body_paragraphs(self, doc):
         non_body = [p for p in doc.paragraphs if p.style != ParagraphStyle.BODY]
-        assert len(non_body) == 25
+        assert len(non_body) == 26
 
-    def it_detects_23_headings(self, doc):
+    def it_detects_24_headings(self, doc):
         headings = [p for p in doc.paragraphs if p.style.value.startswith("HEADING")]
-        assert len(headings) == 23
+        assert len(headings) == 24
+
+    def it_keeps_native_outline_hierarchy(self, doc):
+        styles = {p.text: p.style for p in doc.paragraphs}
+        assert styles["캠페인 승인"] == ParagraphStyle.HEADING1
+        assert styles["계획 개요"] == ParagraphStyle.HEADING2
+        assert styles["제품 인구 통계"] == ParagraphStyle.HEADING3
 
     def it_detects_2_list_paragraphs(self, doc):
         lists = [p for p in doc.paragraphs if p.style in (

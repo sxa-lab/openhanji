@@ -1044,6 +1044,7 @@ class HwpxParser(BaseParser):
                     if pid is None:
                         continue
                     list_kind = ""
+                    native_level = None
                     for desc in elem.iter():
                         dtag = _strip_ns(desc.tag)
                         if dtag == "heading":
@@ -1051,6 +1052,17 @@ class HwpxParser(BaseParser):
                             hidref = desc.get("idRef", "0")
                             if htype == "NUMBER" and hidref != "0":
                                 list_kind = index.numbering.get(hidref, "ordered")
+                            elif htype == "BULLET" and hidref != "0":
+                                list_kind = "unordered"
+                            if htype in {"OUTLINE", "NUMBER", "BULLET"}:
+                                native_level = revision_key(desc.get("level", "0"))
+                                if native_level is None or native_level > 9:
+                                    self._unsupported(
+                                        "Invalid paragraph heading level",
+                                        feature="paragraph_structure",
+                                        source=header,
+                                    )
+                                    native_level = None
                             break
                         if dtag in ("autoNumFormat", "numPr"):
                             list_kind = "ordered"
@@ -1062,19 +1074,20 @@ class HwpxParser(BaseParser):
                     align_elem = elem.find(".//{*}align")
                     if align_elem is not None:
                         align = align_elem.get("horizontal", "")
-                    # Prefer hh:heading(type="OUTLINE"), then fall back to
-                    # the paraPr outlineLevel attribute.
                     outline_level = elem.get("outlineLevel", "")
                     heading_child = elem.find(".//{*}heading")
                     if heading_child is not None:
                         if heading_child.get("type") == "OUTLINE":
-                            child_level = heading_child.get("level", "0")
-                            if child_level and child_level != "0":
-                                outline_level = child_level
+                            outline_level = (
+                                str(native_level + 1)
+                                if native_level is not None
+                                else ""
+                            )
                     index.para_shapes[pid] = ParaShape(
                         outline_level=outline_level,
                         list_kind=list_kind,
                         align=align,
+                        level=native_level,
                     )
                 elif tag == "style":
                     sid = elem.get("id")
@@ -1564,7 +1577,10 @@ class HwpxParser(BaseParser):
         if not outline and header_index:
             pref = p.get("paraPrIDRef") or p.get("paraPrIdRef")
             if pref:
-                outline = header_index.para_shapes.get(pref, ParaShape()).outline_level
+                shape = header_index.para_shapes.get(pref, ParaShape())
+                if shape.level is not None:
+                    return shape.level
+                outline = shape.outline_level
         return int(outline or "0")
 
     def _paragraph_align(
