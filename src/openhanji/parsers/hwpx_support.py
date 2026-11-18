@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 
 from openhanji.document import ParagraphStyle
 from openhanji.exceptions import NotSupportedError
+from openhanji.parsers.hwpx_numbering import NumberingIndex
 from openhanji.parsers.hwpx_revision_metadata import RevisionMetadata
 
 
@@ -46,6 +47,7 @@ class HeaderIndex:
     styles: dict[str, str] = field(default_factory=dict)
     # Numbering ID -> "ordered" | "unordered"
     numbering: dict[str, str] = field(default_factory=dict)
+    numbering_source: NumberingIndex = field(default_factory=NumberingIndex)
     revision_metadata: RevisionMetadata = field(default_factory=RevisionMetadata)
 
 

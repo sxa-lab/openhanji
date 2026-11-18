@@ -107,6 +107,21 @@ Two named skip sets control what the walker ignores:
 automatic numbers. Drawing/text-box sublists use the same structured traversal
 as table cells, with independent hyperlink scope.
 
+### Source numbering annotations
+
+HWPX section annotations with `type="numbering"` retain the owning source
+paragraph, definition ID, zero-based source level and `label_basis="source"`.
+For verified digit and Hangul-syllable patterns, `status="resolved"` includes
+`counter`, `format`, `num_format` and `label`. Counters are per definition;
+outline counters continue across sections unless the source requests a restart.
+Empty numbered paragraphs count before their table cells.
+
+These annotations describe source order, not renumbered final/original revision
+views. Missing preceding sections, ambiguous definitions, revisions, unverified
+owners and unsupported formats produce explicit unresolved statuses without a
+label. Existing text, Markdown and legacy JSON output remains unchanged; JSON v2
+includes the annotations. Label generation obeys text limits and cancellation.
+
 ### Strict mode behaviour
 
 Recognized unsupported objects and field semantics warn in default mode and

@@ -1,0 +1,201 @@
+"""Source-order numbering annotations; independent of rendered revision views."""
+
+from __future__ import annotations
+
+import xml.etree.ElementTree as ET
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from openhanji.parsers.hwpx_revision_metadata import revision_key
+from openhanji.parsers.numbering import NumberingCounters, NumberingLevel
+
+
+def tag(element: ET.Element) -> str:
+    return element.tag.rsplit("}", 1)[-1]
+
+
+@dataclass
+class NumberingIndex:
+    definitions: dict[str, ET.Element | None] = field(default_factory=dict)
+    shapes: dict[str, ET.Element | None] = field(default_factory=dict)
+
+    @classmethod
+    def from_header(
+        cls, root: ET.Element, checkpoint: Callable[[], None]
+    ) -> NumberingIndex:
+        result = cls()
+        for element in root.iter():
+            checkpoint()
+            kind = tag(element)
+            if kind not in {"numbering", "paraPr"}:
+                continue
+            key = element.get("id")
+            if key is None:
+                continue
+            target = result.definitions if kind == "numbering" else result.shapes
+            value: ET.Element | None = element
+            if kind == "paraPr":
+                headings = []
+                for child in element:
+                    checkpoint()
+                    if tag(child) == "heading":
+                        headings.append(child)
+                value = (
+                    headings[0]
+                    if len(headings) == 1
+                    else ET.Element("heading", {"type": "NONE"})
+                    if not headings
+                    else None
+                )
+            target[key] = None if key in target else value
+        return result
+
+
+class NumberingState(NumberingCounters):
+    def __init__(
+        self,
+        index: NumberingIndex,
+        checkpoint: Callable[[], None] = lambda: None,
+        max_text_units: int = 1_000_000,
+    ) -> None:
+        super().__init__(checkpoint, max_text_units)
+        self.index = index
+        self.outline_id: str | None = None
+        self.revision_context = False
+        self.ambiguous_context = False
+
+    def section(
+        self,
+        root: ET.Element,
+        source: str,
+        locations: dict[int, str],
+        checkpoint: Callable[[], None],
+        *,
+        context_complete: bool = True,
+        reserve: Callable[[dict[str, object]], None] | None = None,
+    ) -> list[dict[str, object]]:
+        if not self.index.shapes:
+            return []
+        outline_ids = []
+        for element in root.iter():
+            checkpoint()
+            kind = tag(element)
+            if kind == "secPr":
+                outline_ids.append(element.get("outlineShapeIDRef"))
+            if kind in {"insertBegin", "deleteBegin", "insertEnd", "deleteEnd"}:
+                self.revision_context = True
+        outline_id = outline_ids[0] if len(outline_ids) == 1 else None
+        if outline_id != self.outline_id:
+            definition = self.index.definitions.get(outline_id or "")
+            if definition is not None:
+                start = revision_key(definition.get("start", "0"))
+                if start is not None and start > 0:
+                    self.outline = [None] * 10
+            self.outline_id = outline_id
+        result: list[dict[str, object]] = []
+        stack = [(root, True)]
+        while stack:
+            checkpoint()
+            element, owned = stack.pop()
+            kind = tag(element)
+            if kind in {
+                "header",
+                "footer",
+                "footNote",
+                "endNote",
+                "caption",
+                "drawText",
+                "textBox",
+                "memo",
+            }:
+                owned = False
+            if kind == "p":
+                shape_id = element.get("paraPrIDRef", "")
+                shape = self.index.shapes.get(shape_id)
+                if shape is None and shape_id:
+                    self.ambiguous_context = True
+                    unresolved: dict[str, object] = {
+                        "type": "numbering",
+                        "source": source,
+                        "source_ref": locations.get(id(element), ""),
+                        "shape_id": shape_id,
+                        "status": "unresolved_shape",
+                        "label_basis": "source",
+                    }
+                    if reserve is not None:
+                        reserve(unresolved)
+                    result.append(unresolved)
+                if shape is not None:
+                    if shape.get("type") in {"OUTLINE", "NUMBER"}:
+                        heading = shape
+                        is_outline = heading.get("type") == "OUTLINE"
+                        ref = outline_id if is_outline else heading.get("idRef")
+                        key = "outline" if is_outline else "number:" + (ref or "")
+                        item: dict[str, object] = {
+                            "type": "numbering",
+                            "source": source,
+                            "source_ref": locations.get(id(element), ""),
+                            "label_basis": "source",
+                            "kind": heading.get("type", ""),
+                            "definition_id": ref or "",
+                            "shape_id": shape_id,
+                            "level": heading.get("level", "0"),
+                        }
+                        definition = self.index.definitions.get(ref or "")
+                        if not owned:
+                            status = "unsupported_owner"
+                            self.uncertain.add(key)
+                        elif (
+                            not context_complete
+                            or self.ambiguous_context
+                            or key in self.uncertain
+                        ):
+                            status = "missing_context"
+                        elif self.revision_context:
+                            status = "revision_context"
+                        elif definition is None:
+                            status = "unresolved_definition"
+                            self.uncertain.add(key)
+                        else:
+                            status = self._advance(
+                                item, definition, heading, key, is_outline
+                            )
+                        item["status"] = status
+                        if reserve is not None:
+                            reserve(item)
+                        result.append(item)
+            stack.extend((child, owned) for child in reversed(element))
+        return result
+
+    def _advance(
+        self,
+        item: dict[str, object],
+        definition: ET.Element,
+        heading: ET.Element,
+        key: str,
+        is_outline: bool,
+    ) -> str:
+        if len(definition) > 10 or revision_key(definition.get("start", "0")) is None:
+            self.uncertain.add(key)
+            return "invalid_definition"
+        level = revision_key(heading.get("level", "0"))
+        heads: dict[int, ET.Element | None] = {}
+        for level_head in definition:
+            if tag(level_head) != "paraHead":
+                continue
+            number = revision_key(level_head.get("level"))
+            if number is None or not 1 <= number <= 10:
+                self.uncertain.add(key)
+                return "invalid_definition"
+            heads[number - 1] = None if number - 1 in heads else level_head
+        levels = {
+            i: NumberingLevel(
+                head.text or "",
+                head.get("numFormat", "DIGIT"),
+                revision_key(head.get("start", definition.get("start", "1"))),
+            )
+            if head is not None
+            else None
+            for i, head in heads.items()
+        }
+        return self.advance(item, levels, level, key, is_outline)

@@ -43,6 +43,7 @@ from openhanji.parsers.hwpx_charts import (
     extract_chart,
     workbook_sources,
 )
+from openhanji.parsers.hwpx_numbering import NumberingIndex, NumberingState
 from openhanji.parsers.hwpx_resources import ResourceIndex
 from openhanji.parsers.hwpx_revision_metadata import RevisionMetadata, revision_key
 from openhanji.parsers.hwpx_support import (
@@ -766,6 +767,18 @@ class HwpxParser(BaseParser):
         if not section_files:
             raise CorruptedFileError("Missing required HWPX section parts")
 
+        numbering_state = NumberingState(
+            header_index.numbering_source, self._checkpoint, self.max_text_units
+        )
+        numbering_bytes = 0
+
+        def reserve_numbering(annotation: dict[str, object]) -> None:
+            nonlocal numbering_bytes
+            self._checkpoint()
+            numbering_bytes += len(json.dumps(annotation).encode("utf-8"))
+            if numbering_bytes > self.max_document_bytes:
+                raise NotSupportedError("HWPX numbering metadata byte limit")
+
         body_index = 0
         context_annotations: list[dict[str, object]] | None = None
         for sec_idx, section_path in enumerate(section_files):
@@ -823,6 +836,19 @@ class HwpxParser(BaseParser):
                             )
 
                 mark_source(section_xml, f"/{_strip_ns(section_xml.tag)}")
+                numbering_annotations = numbering_state.section(
+                    section_xml,
+                    section_path,
+                    self._source_locations,
+                    self._checkpoint,
+                    reserve=reserve_numbering,
+                    context_complete=(
+                        section_indices is None
+                        or all(
+                            previous in section_indices for previous in range(sec_idx)
+                        )
+                    ),
+                )
                 self._expand_charts(section_xml, zf, names)
                 self._revision_chunks.clear()
                 self._paragraph_end_runs.clear()
@@ -833,7 +859,7 @@ class HwpxParser(BaseParser):
                     paragraph_next,
                     header_index,
                 )
-                annotations = context_annotations + annotations
+                annotations = context_annotations + annotations + numbering_annotations
                 context_annotations = []
                 body_index = self._walk(
                     section_xml,
@@ -978,6 +1004,9 @@ class HwpxParser(BaseParser):
             return index
         try:
             header_xml = self._read_xml(zf, header)
+            index.numbering_source = NumberingIndex.from_header(
+                header_xml, self._checkpoint
+            )
             index.revision_metadata = RevisionMetadata.from_header(
                 header_xml, header, self._checkpoint
             )
