@@ -319,3 +319,40 @@ def test_hwp_truncated_ole_reference_is_explicit(tmp_path):
     )
     with pytest.raises(CorruptedFileError, match="truncated ole reference"):
         load_resources(path, with_references=True)
+
+
+def test_hwp_resource_occurrences_follow_numeric_section_order(tmp_path):
+    import openhanji
+    from tests.helpers.hwp_fixtures import anchor, picture
+
+    content = paragraph(anchor("gso ") + b"\r\0") + picture()
+    path = make_hwp(
+        tmp_path / "sections.hwp",
+        body={10: content, 2: content, 0: content},
+        docinfo=bindata(),
+        assets={"BinData/BIN0001.png": raw_deflate(PNG)},
+    )
+    (resource,) = load_resources(path, with_references=True)
+    assert [r.source_path for r in resource.references] == [
+        "BodyText/Section0",
+        "BodyText/Section2",
+        "BodyText/Section10",
+    ]
+    assert [r.source_ref for r in resource.references] == [
+        image.source_ref for image in openhanji.open(path).iter_images()
+    ]
+    assert [r.source_order for r in resource.references] == sorted(
+        r.source_order for r in resource.references
+    )
+
+
+def test_hwp_resource_references_reject_duplicate_numeric_sections(tmp_path):
+    path = make_hwp(
+        tmp_path / "duplicate-sections.hwp",
+        body={0: paragraph("first"), "00": paragraph("duplicate")},
+    )
+    assert load_resources(path) == []
+    with pytest.raises(
+        CorruptedFileError, match="Duplicate HWP resource section numbers"
+    ):
+        load_resources(path, with_references=True)

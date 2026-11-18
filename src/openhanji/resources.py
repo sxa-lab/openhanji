@@ -408,10 +408,18 @@ def _hwp(
         if with_references:
             storage = "ViewText" if flags & 4 else "BodyText"
             sections = sorted(
-                "/".join(name)
-                for name in names
-                if re.fullmatch(storage + r"/Section\d+", "/".join(name), re.IGNORECASE)
+                (
+                    "/".join(name)
+                    for name in names
+                    if re.fullmatch(
+                        storage + r"/Section\d+", "/".join(name), re.IGNORECASE
+                    )
+                ),
+                key=lambda path: int(path.rsplit("/", 1)[1][7:]),
             )
+            numbers = {int(path.rsplit("/", 1)[1][7:]) for path in sections}
+            if len(numbers) != len(sections):
+                raise CorruptedFileError("Duplicate HWP resource section numbers")
             source_order = 0
             for section in sections:
                 data = ctx.read(section, ctx.compressed, distribution=bool(flags & 4))
