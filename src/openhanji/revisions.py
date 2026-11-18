@@ -68,6 +68,7 @@ def split_revision_scope(
     paragraph_end_ranges: list[dict[str, str]] | None = None,
     allow_repeated_ends: bool = False,
     object_ranges: dict[int, list[dict[str, str]]] | None = None,
+    allow_overlapping_kinds: bool = False,
 ) -> dict[int, list[tuple[str, dict[str, object] | None]]]:
     """Validate an ordered text scope before returning any revision chunks.
 
@@ -75,6 +76,9 @@ def split_revision_scope(
     Marker pairs may cross text elements, but the caller owns paragraph and
     nested-content boundaries. ``object_ranges`` opts into whole-table ranges;
     table cells remain separate text scopes. Unknown children invalidate the scope.
+    ``allow_overlapping_kinds`` permits crossing insert/delete history when the
+    closing marker does not delete a paragraph boundary. Same-kind crossings
+    remain unsupported.
     ``paragraph_end_ranges`` opts into terminal paragraph-mark revisions; its
     contents are extended only after validation succeeds. Repeated endpoints
     are optional and must agree with an already closed range in this scope.
@@ -159,13 +163,27 @@ def split_revision_scope(
                     and closed[key] == (paraend in {"true", "1"})
                 ):
                     pass
-                elif not stack or stack[-1][0] != key:
+                elif key not in active:
                     raise NotSupportedError("Mismatched or crossing revision range")
                 else:
+                    position = next(
+                        i
+                        for i, (active_key, _) in enumerate(stack)
+                        if active_key == key
+                    )
+                    if position != len(stack) - 1 and (
+                        not allow_overlapping_kinds
+                        or paraend in {"true", "1"}
+                        or any(
+                            active_key[0] == kind
+                            for active_key, _ in stack[position + 1 :]
+                        )
+                    ):
+                        raise NotSupportedError("Mismatched or crossing revision range")
                     if paraend in {"true", "1"}:
                         for active_key, metadata in stack:
                             boundary[active_key] = metadata.copy()
-                    stack.pop()
+                    stack.pop(position)
                     active.remove(key)
                     closed[key] = paraend in {"true", "1"}
             elif name in _SEPARATORS:

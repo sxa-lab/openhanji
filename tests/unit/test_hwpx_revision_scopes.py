@@ -103,6 +103,40 @@ def test_unclosed_object_revision_does_not_leave_partial_filtering_metadata():
         load(xml, strict=True)
 
 
+def test_overlapping_insert_and_delete_history_keeps_each_active_range():
+    doc = load(
+        '<p><run><t>201<insertBegin Id="1" TcId="18"/>8'
+        '<insertEnd Id="1" TcId="18" paraend="0"/>'
+        '<deleteBegin Id="2" TcId="20"/>7'
+        '<deleteEnd Id="2" TcId="20" paraend="0"/>. '
+        '<insertBegin Id="3" TcId="18"/><deleteBegin Id="4" TcId="194"/>4'
+        '<insertEnd Id="3" TcId="18" paraend="0"/>3'
+        '<deleteEnd Id="4" TcId="194" paraend="0"/>'
+        '<insertBegin Id="5" TcId="195"/>6'
+        '<insertEnd Id="5" TcId="195" paraend="0"/></t></run></p>',
+        strict=True,
+    )
+    assert doc.to_text() == "2018. 6"
+    assert doc.to_text(revision_view="original") == "2017. 3"
+    assert doc.to_text(revision_view="all") == "20187. 436"
+    overlap = next(run for run in doc.paragraphs[0].runs if run.text == "4")
+    assert [r["kind"] for r in overlap.revision["ranges"]] == ["insert", "delete"]
+
+
+@pytest.mark.parametrize("paraend,second_kind", [("1", "insert"), ("0", "delete")])
+def test_unverified_crossings_keep_unfiltered_source(paraend, second_kind):
+    xml = (
+        f'<p><run><t>{BEGIN}first<{second_kind}Begin Id="2" TcId="9"/>both'
+        f'<deleteEnd Id="1" TcId="8" paraend="{paraend}"/>last'
+        f'<{second_kind}End Id="2" TcId="9" paraend="0"/></t></run></p>'
+    )
+    doc = load(xml)
+    assert doc.to_text() == "firstbothlast"
+    assert doc.report.status == "partial"
+    with pytest.raises(UnknownRecordError):
+        load(xml, strict=True)
+
+
 def test_late_marker_outside_text_invalidates_earlier_revision_metadata():
     doc = load(f"<p><run><t>{BEGIN}old{END}</t>{BEGIN}<t>tail</t></run></p>")
     assert doc.to_text() == "oldtail"

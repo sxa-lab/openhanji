@@ -559,6 +559,7 @@ class HwpxParser(BaseParser):
                             paragraph_end_ranges=end_ranges,
                             allow_repeated_ends=True,
                             object_ranges=object_ranges,
+                            allow_overlapping_kinds=True,
                         )
                     except RevisionLimitError:
                         raise
