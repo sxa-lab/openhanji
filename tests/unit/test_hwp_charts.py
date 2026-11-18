@@ -251,3 +251,17 @@ def test_native_chart_workbook_reference_count_is_bounded(tmp_path, monkeypatch)
     path = document(tmp_path, chart_payload(tmp_path, xml))
     with pytest.raises(NotSupportedError, match="workbook reference count"):
         openhanji.open(path)
+
+
+@pytest.mark.parametrize("value", ["A" * 20, "\U0001f642" * 9])
+def test_native_chart_cells_obey_utf16_text_unit_limit(tmp_path, value):
+    path = document(
+        tmp_path, chart_payload(tmp_path, CHART.replace("<v>2</v>", f"<v>{value}</v>"))
+    )
+    with pytest.raises(NotSupportedError, match="Embedded chart text unit limit"):
+        openhanji.open(
+            path,
+            options=openhanji.ParseOptions(
+                limits=openhanji.ResourceLimits(text_units=16)
+            ),
+        )

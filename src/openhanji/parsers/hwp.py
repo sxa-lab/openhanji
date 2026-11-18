@@ -1356,6 +1356,8 @@ class Context:
             for cell in row:
                 checkpoint()
                 text = "".join(t.text or "" for t in cell.iter("t"))
+                if len(text.encode("utf-16le")) // 2 > self.parser.limits.text_units:
+                    raise NotSupportedError("Embedded chart text unit limit")
                 cells.append(
                     Cell(
                         blocks=[
