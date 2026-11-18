@@ -118,6 +118,35 @@ def test_old_contents_only_chart_is_preserved_as_unsupported(tmp_path):
         openhanji.open(path, strict=True)
 
 
+def test_legacy_grid_chart_preserves_source_payload_and_ownership(tmp_path):
+    from tests.unit.test_legacy_chart import grid
+
+    storage = tmp_path / "grid.cfb"
+    write_ole(storage, {"Contents": grid()})
+    payload = storage.read_bytes()
+    path = document(tmp_path, payload)
+    doc = openhanji.open(path, strict=True)
+    (table,) = doc.tables
+    assert table.semantic["chart_type"] == "legacyDataGrid"
+    assert table.semantic["source_part"] == "BinData/BIN0001.ole/Contents"
+    assert table.semantic["series"][0]["values"] == {"0": "3.5"}
+    assert "category\t3.5" in doc.to_text()
+    (resource,) = openhanji.load_resources(path, with_references=True)
+    assert resource.payload == payload
+    assert resource.references[0].source_ref == table.source_ref
+
+
+def test_corrupt_legacy_grid_keeps_body_and_strict_error(tmp_path):
+    from tests.unit.test_legacy_chart import grid
+
+    storage = tmp_path / "grid.cfb"
+    write_ole(storage, {"Contents": grid()[:-1]})
+    path = document(tmp_path, storage.read_bytes())
+    assert openhanji.open(path).to_text() == "before\nafter"
+    with pytest.raises(CorruptedFileError, match="chart"):
+        openhanji.open(path, strict=True)
+
+
 @pytest.mark.parametrize(
     "limits",
     [

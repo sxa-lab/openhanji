@@ -1341,7 +1341,7 @@ class Context:
         data, xml_bytes, elements = decoded
         self.total_bytes += xml_bytes
         self.total_xml_elements += elements
-        data["source_part"] = path + "/OOXMLChartContents"
+        data["source_part"] = path + "/" + (data["source_part"] or "OOXMLChartContents")
         data["source_object"] = {
             "geometry": geometry,
             "source_ref": node.record.context,
