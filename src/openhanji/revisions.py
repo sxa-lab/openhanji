@@ -6,7 +6,7 @@ OWPML/Class/Para/trackchangetag.cpp defines case-sensitive Id/TcId and
 end-marker paraend attributes. OWPML/Class/Para/t.cpp registers
 insertBegin/insertEnd/deleteBegin/deleteEnd as text children.
 This module does not interpret HWP binary revision records, formatting changes,
-ranges spanning source paragraphs. Paragraph-end revisions are opt-in for
+or ranges spanning source paragraphs. Paragraph-end revisions are opt-in for
 callers that preserve boundary metadata separately from displayed text.
 """
 
@@ -67,12 +67,14 @@ def split_revision_scope(
     checkpoint: Callable[[], None] | None = None,
     paragraph_end_ranges: list[dict[str, str]] | None = None,
     allow_repeated_ends: bool = False,
+    object_ranges: dict[int, list[dict[str, str]]] | None = None,
 ) -> dict[int, list[tuple[str, dict[str, object] | None]]]:
     """Validate an ordered text scope before returning any revision chunks.
 
     ``None`` denotes a structural interruption that an active range cannot span.
     Marker pairs may cross text elements, but the caller owns paragraph and
-    nested-content boundaries. Unknown children invalidate the whole scope.
+    nested-content boundaries. ``object_ranges`` opts into whole-table ranges;
+    table cells remain separate text scopes. Unknown children invalidate the scope.
     ``paragraph_end_ranges`` opts into terminal paragraph-mark revisions; its
     contents are extended only after validation succeeds. Repeated endpoints
     are optional and must agree with an already closed range in this scope.
@@ -83,6 +85,7 @@ def split_revision_scope(
     chunks: dict[int, list[tuple[str, dict[str, object] | None]]] = {}
     result: list[tuple[str, dict[str, object] | None]] = []
     boundary: dict[tuple[str, int, int], dict[str, str]] = {}
+    pending_objects: dict[int, list[dict[str, str]]] = {}
 
     def append(text: str | None) -> None:
         if text:
@@ -100,7 +103,14 @@ def split_revision_scope(
             if stack or boundary:
                 raise NotSupportedError("Revision range spans a structural object")
             continue
-        if element.tag.rsplit("}", 1)[-1] != "t":
+        tag = element.tag.rsplit("}", 1)[-1]
+        if tag == "tbl" and object_ranges is not None:
+            if boundary:
+                raise NotSupportedError("Object follows a paragraph-end revision")
+            if stack:
+                pending_objects[id(element)] = [item.copy() for _, item in stack]
+            continue
+        if tag != "t":
             raise NotSupportedError("Revision scope requires t elements")
         result = []
         chunks[id(element)] = result
@@ -169,4 +179,6 @@ def split_revision_scope(
         raise NotSupportedError("Revision range extends beyond its text scope")
     if paragraph_end_ranges is not None:
         paragraph_end_ranges.extend(boundary.values())
+    if object_ranges is not None:
+        object_ranges.update(pending_objects)
     return chunks

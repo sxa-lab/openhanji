@@ -37,6 +37,72 @@ def test_delete_range_across_text_elements_preserves_source_and_views():
     assert doc.report.status == "complete"
 
 
+@pytest.mark.parametrize("kind", ["insert", "delete"])
+def test_whole_table_revision_keeps_source_and_projects_owned_object(kind):
+    table = (
+        '<tbl rowCnt="1" colCnt="1"><tr><tc><subList><p><run>'
+        "<t>owned cell</t></run></p></subList></tc></tr></tbl>"
+    )
+    doc = load(
+        f'<p><run><t>before<{kind}Begin Id="1" TcId="8"/></t>'
+        + table
+        + f'<t><{kind}End Id="1" TcId="8" paraend="false"/>after</t></run></p>',
+        strict=True,
+    )
+    before = doc.to_json(schema_version=2)
+    assert len(doc.tables) == 1
+    assert "owned cell" in doc.to_text(revision_view="all")
+    hidden = "final" if kind == "delete" else "original"
+    visible = "original" if kind == "delete" else "final"
+    assert "owned cell" not in doc.to_text(revision_view=hidden)
+    assert "owned cell" not in doc.to_markdown(revision_view=hidden)
+    assert "owned cell" in doc.to_text(revision_view=visible)
+    annotation = next(
+        a for a in doc.sections[0].annotations if a["element_type"] == "object_range"
+    )
+    assert annotation["source_ref"] == doc.tables[0].source_ref
+    assert annotation["ranges"][0]["kind"] == kind
+    assert doc.to_json(schema_version=2) == before
+    jsonschema.validate(json.loads(before), SCHEMA)
+
+
+def test_table_revision_ownership_does_not_cross_sections_or_enter_cells():
+    table = (
+        "<tbl><tr><tc><subList><p><run><t>cell</t></run></p></subList></tc></tr></tbl>"
+    )
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr(
+            "Contents/section0.xml",
+            f"<sec><p><run><t>{BEGIN}</t>{table}<t>{END}</t></run></p></sec>",
+        )
+        archive.writestr(
+            "Contents/section1.xml",
+            "<sec><p><run><t/><tbl><tr><tc><p><run><t>retained</t></run></p>"
+            "</tc></tr></tbl><t/></run></p></sec>",
+        )
+    doc = openhanji.open(data.getvalue(), strict=True)
+    assert doc.tables[0].source_ref == doc.tables[1].source_ref
+    assert doc.to_text() == "retained"
+    assert "cell" in doc.to_text(revision_view="original")
+    assert len(doc._revision_projection("final").tables) == 1
+
+
+def test_unclosed_object_revision_does_not_leave_partial_filtering_metadata():
+    xml = (
+        f"<p><run><t>{BEGIN}</t><tbl><tr><tc><p><run><t>retained</t>"
+        "</run></p></tc></tr></tbl></run></p>"
+    )
+    doc = load(xml)
+    assert "retained" in doc.to_text()
+    assert not any(
+        a.get("element_type") == "object_range" for a in doc.sections[0].annotations
+    )
+    assert doc.report.status == "partial"
+    with pytest.raises(UnknownRecordError):
+        load(xml, strict=True)
+
+
 def test_late_marker_outside_text_invalidates_earlier_revision_metadata():
     doc = load(f"<p><run><t>{BEGIN}old{END}</t>{BEGIN}<t>tail</t></run></p>")
     assert doc.to_text() == "oldtail"
@@ -199,7 +265,6 @@ def test_cell_boundaries_do_not_pair_duplicate_revision_ids():
 @pytest.mark.parametrize(
     "object_xml",
     [
-        "<tbl><tr><tc><p><run><t>cell</t></run></p></tc></tr></tbl>",
         "<ctrl><footNote><subList><p><run><t>note</t></run></p></subList></footNote></ctrl>",
         "<rect><drawText><subList><p><run><t>box</t></run></p></subList></drawText></rect>",
         '<autoNum num="7"/>',

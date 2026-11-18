@@ -439,6 +439,8 @@ class HwpxParser(BaseParser):
                 yield None
             elif tag == "t":
                 yield child
+            elif tag == "tbl":
+                yield child
             elif tag in _REVISION_BOUNDARY_TAGS:
                 yield None
             else:
@@ -545,6 +547,7 @@ class HwpxParser(BaseParser):
                     for child in text
                 ):
                     end_ranges: list[dict[str, str]] = []
+                    object_ranges: dict[int, list[dict[str, str]]] = {}
                     try:
                         header_index.revision_metadata.validate_text_references(
                             elements, self._checkpoint
@@ -555,6 +558,7 @@ class HwpxParser(BaseParser):
                             checkpoint=self._checkpoint,
                             paragraph_end_ranges=end_ranges,
                             allow_repeated_ends=True,
+                            object_ranges=object_ranges,
                         )
                     except RevisionLimitError:
                         raise
@@ -562,6 +566,22 @@ class HwpxParser(BaseParser):
                         pass
                     else:
                         self._revision_chunks.update(chunks)
+                        for object_id, ranges in object_ranges.items():
+                            annotation: dict[str, object] = {
+                                "type": "revision",
+                                "element_type": "object_range",
+                                "source": source,
+                                "source_ref": self._source_locations[object_id],
+                                "ranges": ranges,
+                            }
+                            self._metadata_expansion_bytes += len(
+                                json.dumps(annotation).encode("utf-8")
+                            )
+                            if self._metadata_expansion_bytes > self.max_document_bytes:
+                                raise NotSupportedError(
+                                    "Revision object metadata byte limit"
+                                )
+                            annotations.append(annotation)
                         if end_ranges:
                             self._paragraph_end_runs[id(elem)] = Run(
                                 text="",

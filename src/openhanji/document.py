@@ -731,16 +731,25 @@ class Document:
     def _revision_projection(self, view: str) -> Document:
         if view not in {"final", "original", "all"}:
             raise ValueError("revision_view must be final, original or all")
-        if view == "all" or not any(
-            run.revision
-            for visit in self.walk()
-            if isinstance(visit.node, Paragraph)
-            for run in visit.node.runs
+        has_object_ranges = any(
+            a.get("element_type") == "object_range"
+            for section in self.sections
+            for a in section.annotations
+        )
+        if view == "all" or (
+            not has_object_ranges
+            and not any(
+                run.revision
+                for visit in self.walk()
+                if isinstance(visit.node, Paragraph)
+                for run in visit.node.runs
+            )
         ):
             return self
 
         def blocks(
             items: list[Paragraph | Table | ImageRef | Drawing],
+            object_ranges: dict[str, list[object]],
         ) -> list[Paragraph | Table | ImageRef | Drawing]:
             result: list[Paragraph | Table | ImageRef | Drawing] = []
             join_reference: str | None = None
@@ -759,6 +768,11 @@ class Document:
 
             excluded = "delete" if view == "final" else "insert"
             for item in items:
+                if isinstance(item, Table) and any(
+                    isinstance(r, dict) and r.get("kind") == excluded
+                    for r in object_ranges.get(item.source_ref or "", [])
+                ):
+                    continue
                 join_previous = (
                     isinstance(item, Paragraph)
                     and join_reference is not None
@@ -786,7 +800,7 @@ class Document:
                             continue
                         if hidden:
                             continue
-                        children = blocks(run.children)
+                        children = blocks(run.children, object_ranges)
                         text = run.text
                         if run.children and not (
                             (run.semantic or {}).get("type") == "field_start"
@@ -819,12 +833,12 @@ class Document:
                     result.append(
                         replace(
                             item,
-                            children=blocks(item.children),
-                            caption_blocks=blocks(item.caption_blocks),
+                            children=blocks(item.children, object_ranges),
+                            caption_blocks=blocks(item.caption_blocks, object_ranges),
                         )
                     )
                 else:
-                    captions = blocks(item.caption_blocks)
+                    captions = blocks(item.caption_blocks, object_ranges)
                     caption = item.caption
                     if item.caption_blocks:
                         caption = Document(body=captions).to_text(revision_view="all")
@@ -838,7 +852,12 @@ class Document:
                                     replace(
                                         row,
                                         cells=[
-                                            replace(cell, blocks=blocks(cell.blocks))
+                                            replace(
+                                                cell,
+                                                blocks=blocks(
+                                                    cell.blocks, object_ranges
+                                                ),
+                                            )
                                             for cell in row.cells
                                         ],
                                     )
@@ -853,18 +872,26 @@ class Document:
             flush_join()
             return result
 
+        def project_section(section: Section) -> Section:
+            ranges: dict[str, list[object]] = {}
+            for annotation in section.annotations:
+                if annotation.get("element_type") != "object_range":
+                    continue
+                reference = annotation.get("source_ref")
+                values = annotation.get("ranges")
+                if isinstance(reference, str) and isinstance(values, list):
+                    ranges.setdefault(reference, []).extend(values)
+            return replace(
+                section,
+                blocks=blocks(section.blocks, ranges),
+                headers=blocks(section.headers, ranges),
+                footers=blocks(section.footers, ranges),
+            )
+
         return Document(
             metadata=self.metadata,
             report=self.report,
-            sections=[
-                replace(
-                    section,
-                    blocks=blocks(section.blocks),
-                    headers=blocks(section.headers),
-                    footers=blocks(section.footers),
-                )
-                for section in self.sections
-            ],
+            sections=[project_section(section) for section in self.sections],
         )
 
     def to_markdown(self, *, revision_view: str = "final") -> str:
