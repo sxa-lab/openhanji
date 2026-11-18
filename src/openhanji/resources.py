@@ -30,6 +30,7 @@ from openhanji.parsers.hwp import Context, HwpParser
 from openhanji.parsers.hwp_records import Limits
 from openhanji.parsers.hwp_support import asset
 from openhanji.parsers.hwpx import HwpxParser
+from openhanji.parsers.hwpx_charts import workbook_sources
 from openhanji.parsers.hwpx_support import _strip_ns
 
 
@@ -42,6 +43,7 @@ class ResourceReference:
     object_type: str
     reference_id: str
     source_order: int = 0
+    via_parts: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -155,7 +157,9 @@ def _hwpx_references(
             spine.append(next(iter(candidates)))
     count = 0
     position = 0
+    chart_workbooks: dict[str, list[dict[str, object]]] = {}
     for source in parser._section_files(names, {"spine": spine}):
+        _safe_path(source)
         root = parser._read_xml(archive, source)
         pending: list[tuple[ET.Element, str, tuple[str, str] | None]] = [
             (root, "/" + _strip_ns(root.tag), None)
@@ -165,6 +169,50 @@ def _hwpx_references(
             tag = _strip_ns(element.tag)
             if tag in owners:
                 owner = (tag, location)
+            chart_reference = element.get("chartIDRef") if tag == "chart" else None
+            if chart_reference is not None:
+                chart_part = parser._match_name(chart_reference, names)
+                if chart_part is None:
+                    raise CorruptedFileError(
+                        f"Missing chart resource part: {chart_reference}"
+                    )
+                _safe_path(chart_part)
+                if chart_part not in chart_workbooks:
+                    chart_workbooks[chart_part] = workbook_sources(
+                        parser._read_xml(archive, chart_part),
+                        chart_part,
+                        name_set,
+                        lambda part: parser._read_xml(archive, part),
+                        checkpoint=parser._checkpoint,
+                    )
+                for workbook in chart_workbooks[chart_part]:
+                    if workbook["status"] == "external":
+                        continue
+                    workbook_target = workbook.get("part")
+                    relationship_part = workbook["relationship_source"]
+                    if (
+                        workbook["status"] != "resolved"
+                        or workbook_target not in targets
+                    ):
+                        raise CorruptedFileError(
+                            "Unresolved embedded chart workbook resource"
+                        )
+                    assert isinstance(workbook_target, str) and isinstance(
+                        relationship_part, str
+                    )
+                    count += 1
+                    if count > limits.records:
+                        raise NotSupportedError("Resource reference count limit")
+                    result.setdefault(workbook_target, []).append(
+                        ResourceReference(
+                            source,
+                            location,
+                            "chart_workbook",
+                            chart_reference,
+                            position,
+                            (chart_part, relationship_part),
+                        )
+                    )
             reference = element.get("binaryItemIDRef")
             if reference is not None:
                 count += 1
@@ -231,6 +279,9 @@ def _hwpx(
                         "application/zip",
                         "application/x-ole-storage",
                         "application/x-oleobject",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        "application/vnd.ms-excel.sheet.macroenabled.12",
+                        "application/vnd.ms-excel",
                     }
                 ):
                     continue
@@ -405,8 +456,8 @@ def load_resources(
 
     Limits cover input, container entries, expanded parts and aggregate decoded
     bytes (including metadata). Optional references cover HWP picture records
-    and HWPX binary-item references. They identify source occurrences, not
-    rendered placement, and do not decode embedded objects.
+    and HWPX binary-item/chart-workbook references. They identify source occurrences,
+    not rendered placement, and do not decode embedded objects.
     """
     policy = limits or ResourceLimits()
     try:

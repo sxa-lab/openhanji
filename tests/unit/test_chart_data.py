@@ -101,3 +101,130 @@ def test_bubble_without_size_is_explicitly_unsupported():
         "Series 1: missing bubble cache"
     ]
     assert chart_table(root) is None
+
+
+@pytest.mark.parametrize(
+    "target,status",
+    [
+        ("../Data/book.xlsx", "resolved"),
+        ("/Data/book.xlsx", "resolved"),
+        ("../../../outside.xlsx", "invalid"),
+        ("https://example.invalid/book.xlsx", "invalid"),
+        ("http://[invalid/book.xlsx", "invalid"),
+        ("../Data/absent.xlsx", "missing"),
+    ],
+)
+def test_workbook_relationships_resolve_only_internal_existing_parts(target, status):
+    from openhanji.parsers.hwpx_charts import workbook_sources
+
+    root = ET.fromstring(
+        '<chartSpace xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        '<externalData r:id="r1"/></chartSpace>'
+    )
+    relation_part = "Chart/_rels/chart.xml.rels"
+    relation = ET.fromstring(
+        '<Relationships><Relationship Id="r1" '
+        'Type="http://schemas.openxmlformats.org/officeDocument/2006/'
+        'relationships/package" '
+        f'Target="{target}"/></Relationships>'
+    )
+
+    def read_xml(part):
+        assert part == relation_part
+        return relation
+
+    (source,) = workbook_sources(
+        root, "Chart/chart.xml", {relation_part, "Data/book.xlsx"}, read_xml
+    )
+    assert source["status"] == status
+    if status == "resolved":
+        assert source["part"] == "Data/book.xlsx"
+    else:
+        assert "part" not in source
+
+
+def test_external_workbook_relationship_is_never_opened():
+    from openhanji.parsers.hwpx_charts import workbook_sources
+
+    root = ET.fromstring('<chartSpace><externalData id="r1"/></chartSpace>')
+    relation_part = "Chart/_rels/chart.xml.rels"
+    calls = []
+
+    def read_xml(part):
+        calls.append(part)
+        assert part == relation_part
+        return ET.fromstring(
+            '<Relationships><Relationship Id="r1" '
+            'Type="http://schemas.openxmlformats.org/officeDocument/2006/'
+            'relationships/package" '
+            'TargetMode="External" Target="https://example.invalid/book.xlsx"/></Relationships>'
+        )
+
+    (source,) = workbook_sources(root, "Chart/chart.xml", {relation_part}, read_xml)
+    assert source["status"] == "external" and "part" not in source
+    assert calls == [relation_part]
+
+
+def test_duplicate_workbook_relationship_ids_are_not_arbitrarily_selected():
+    from openhanji.parsers.hwpx_charts import workbook_sources
+
+    root = ET.fromstring('<chartSpace><externalData id="r1"/></chartSpace>')
+    part = "Chart/_rels/chart.xml.rels"
+    (source,) = workbook_sources(
+        root,
+        "Chart/chart.xml",
+        {part},
+        lambda _: ET.fromstring(
+            '<Relationships><Relationship Id="r1" Target="a"/>'
+            '<Relationship Id="r1" Target="b"/></Relationships>'
+        ),
+    )
+    assert source["status"] == "ambiguous" and source["candidate_count"] == 2
+    assert "part" not in source
+
+
+def test_chart_extraction_checkpoint_preserves_application_exception_identity():
+    error = ValueError("application callback")
+    calls = 0
+
+    def checkpoint():
+        nonlocal calls
+        calls += 1
+        if calls == 20:
+            raise error
+
+    root = chart(cache("xVal", [(i, str(i)) for i in range(1000)]))
+    before = ET.tostring(root)
+    with pytest.raises(ValueError) as caught:
+        extract_chart(root, checkpoint=checkpoint)
+    assert caught.value is error
+    assert ET.tostring(root) == before
+
+
+@pytest.mark.parametrize(
+    "identifier,relationship,status",
+    [
+        ("", "", "invalid"),
+        ("absent", "", "missing"),
+        (
+            "r1",
+            '<Relationship Id="r1" Type="hyperlink" Target="book.xlsx"/>',
+            "invalid",
+        ),
+        ("r1", "<Relationship", "malformed"),
+    ],
+)
+def test_workbook_relationship_failures_preserve_unresolved_identity(
+    identifier, relationship, status
+):
+    part = "Chart/_rels/chart.xml.rels"
+    root = ET.fromstring(f'<chartSpace><externalData id="{identifier}"/></chartSpace>')
+    sources = hwpx_charts.workbook_sources(
+        root,
+        "Chart/chart.xml",
+        {part, "Chart/book.xlsx"},
+        lambda _: ET.fromstring(f"<Relationships>{relationship}</Relationships>"),
+    )
+    assert sources[0]["status"] == status
+    assert sources[0]["relationship_id"] == identifier
+    assert "part" not in sources[0]

@@ -58,6 +58,16 @@ diagnostics. Missing fields do not inherit guessed values from a parent group.
 
 ### Body ordering
 
+Charts with usable caches become tables. `Table.semantic` retains sparse point
+identities, category levels, formula text, the chart part and explicit workbook
+relationships. `source_object` retains the original marker's attributes,
+properties and local geometry; `source_ref` identifies that marker. Charts with
+incomplete caches retain available data in the section's `chart_data` annotation
+and report partial extraction. Formula text and embedded workbooks are not evaluated.
+Missing, ambiguous or invalid workbook relationships remain explicit; external
+targets are recorded without fetching them. Malformed relationship XML preserves
+usable caches by default and fails in strict mode.
+
 `doc.blocks` is a flat, **ordered** list of all `Paragraph`, `Table`,
 and `ImageRef` nodes across all sections, in document order. This is
 the public property converters use to iterate the document.

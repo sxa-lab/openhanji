@@ -136,3 +136,53 @@ def test_large_text_xml_read_polls_between_chunks(tmp_path, monkeypatch):
     with pytest.raises(ExtractionCancelledError):
         parser.parse(path)
     assert reads == [65536, 65536]
+
+
+@pytest.mark.parametrize("callback_error", [False, True])
+def test_chart_cancellation_closes_archive_and_parser_can_be_reused(
+    tmp_path, monkeypatch, callback_error
+):
+    from openhanji.parsers import hwpx_charts
+
+    path = tmp_path / "chart.hwpx"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(
+            "Contents/section0.xml",
+            '<sec><p><run><chart chartIDRef="Chart/chart.xml"/></run></p></sec>',
+        )
+        archive.writestr(
+            "Chart/chart.xml",
+            "<chartSpace><chart><plotArea><barChart><ser><val><numLit>"
+            + "".join(f'<pt idx="{i}"><v>{i}</v></pt>' for i in range(2000))
+            + "</numLit></val></ser></barChart></plotArea></chart></chartSpace>",
+        )
+    archives = capture_archives(monkeypatch)
+    visited = 0
+    original = hwpx_charts._elements
+    error = CorruptedFileError("application callback")
+
+    def track(*args):
+        nonlocal visited
+        for element in original(*args):
+            visited += 1
+            yield element
+
+    def cancelled():
+        if visited >= 128:
+            if callback_error:
+                raise error
+            return True
+        return False
+
+    monkeypatch.setattr(hwpx_charts, "_elements", track)
+    parser = HwpxParser(cancelled=cancelled)
+    expected = CorruptedFileError if callback_error else ExtractionCancelledError
+    with pytest.raises(expected) as caught:
+        parser.parse(path)
+    if callback_error:
+        assert caught.value is error
+    assert 128 <= visited <= 256
+    assert archives and all(archive.fp is None for archive in archives)
+    parser.cancelled = None
+    assert parser.parse(large_section(tmp_path, 2)).to_text() == "value\nvalue"
+    assert not parser._chart_data and parser._chart_expansion_bytes == 0

@@ -37,7 +37,12 @@ from openhanji.exceptions import (
     UnknownRecordError,
 )
 from openhanji.parsers.base import BaseParser, HeadingDetection
-from openhanji.parsers.hwpx_charts import chart_table
+from openhanji.parsers.hwpx_charts import (
+    ChartData,
+    chart_table,
+    extract_chart,
+    workbook_sources,
+)
 from openhanji.parsers.hwpx_resources import ResourceIndex
 from openhanji.parsers.hwpx_revision_metadata import RevisionMetadata, revision_key
 from openhanji.parsers.hwpx_support import (
@@ -59,6 +64,7 @@ from openhanji.parsers.hwpx_support import (
     _resolve_part,
     _strip_ns,
     geometry_properties,
+    local_properties,
 )
 from openhanji.revisions import RevisionLimitError, split_revision_scope
 
@@ -148,6 +154,11 @@ class HwpxParser(BaseParser):
             int, list[tuple[str, dict[str, object] | None]]
         ] = {}
         self._paragraph_end_runs: dict[int, Run] = {}
+        self._chart_data: dict[int, ChartData] = {}
+        self._chart_expansion_bytes = 0
+        self._indexed_part_names: list[str] | None = None
+        self._exact_part_names: set[str] = set()
+        self._part_aliases: dict[str, str | None] = {}
 
     def _check_cancelled(self) -> None:
         if self.cancelled is None:
@@ -235,19 +246,59 @@ class HwpxParser(BaseParser):
     def _expand_charts(
         self, root: ET.Element, zf: zipfile.ZipFile, names: list[str]
     ) -> None:
-        cache: dict[str, ET.Element | None] = {}
+        cache: dict[str, tuple[ET.Element | None, ChartData | None, int]] = {}
         elements = list(root.iter())
         expanded_count = len(elements)
+        name_set = set(names)
         for elem in elements:
             self._checkpoint()
             if _strip_ns(elem.tag) != "chart":
                 continue
-            path = self._match_name(elem.get("chartIDRef", ""), names)
+            try:
+                path = self._match_name(elem.get("chartIDRef", ""), names)
+            except CorruptedFileError:
+                if self.strict:
+                    raise
+                self.report.add(
+                    "ambiguous_chart_part", "Ambiguous chart part reference"
+                )
+                continue
             if path is None:
                 continue
             if path not in cache:
                 try:
-                    cache[path] = chart_table(self._read_xml(zf, path))
+                    chart_root = self._read_xml(zf, path)
+                    data = extract_chart(chart_root, checkpoint=self._checkpoint)
+                    data["source_part"] = path
+                    data["workbooks"] = workbook_sources(
+                        chart_root,
+                        path,
+                        name_set,
+                        lambda part: self._read_xml(zf, part),
+                        checkpoint=self._checkpoint,
+                    )
+                    for workbook in data["workbooks"]:
+                        if workbook["status"] == "malformed":
+                            if self.strict:
+                                raise CorruptedFileError(
+                                    "Malformed chart relationship part"
+                                )
+                            self.report.add(
+                                "malformed_chart_relationship",
+                                "Malformed chart relationship part",
+                                source=path,
+                            )
+                        elif workbook["status"] not in {"resolved", "external"}:
+                            self._unsupported(
+                                "Unresolved chart workbook relationship",
+                                feature="chart",
+                                source=path,
+                            )
+                    table = chart_table(
+                        chart_root, data=data, checkpoint=self._checkpoint
+                    )
+                    cost = len(json.dumps(data, ensure_ascii=False).encode("utf-8"))
+                    cache[path] = (table, data, cost)
                 except (ET.ParseError, CorruptedFileError) as exc:
                     if self.strict:
                         raise CorruptedFileError(
@@ -257,8 +308,50 @@ class HwpxParser(BaseParser):
                         "malformed_chart", f"Malformed chart part: {path}", source=path
                     )
                     logger.warning("Malformed chart part %s; data unavailable", path)
-                    cache[path] = None
-            table = cache[path]
+                    cache[path] = (None, None, 0)
+            table, chart_data, cost = cache[path]
+            original_attributes = dict(elem.attrib)
+            original_captions = [
+                child for child in elem if _strip_ns(child.tag) == "caption"
+            ]
+            if chart_data is not None:
+                geometry, issues = geometry_properties(elem, self._checkpoint)
+                for issue in issues:
+                    self._unsupported(
+                        f"Unsupported HWPX chart geometry: {issue}",
+                        feature="geometry",
+                        source=path,
+                    )
+                source_object: dict[str, object] = {
+                    "attributes": original_attributes,
+                    "properties": local_properties(
+                        elem,
+                        _DRAWING_TAGS
+                        | {
+                            "p",
+                            "subList",
+                            "caption",
+                            "tbl",
+                            "pic",
+                            "header",
+                            "footer",
+                            "chart",
+                        },
+                        self._checkpoint,
+                    ),
+                }
+                if geometry:
+                    source_object["geometry"] = geometry
+                self._chart_data[id(elem)] = {
+                    **chart_data,
+                    "source_object": source_object,
+                }
+                cost += len(
+                    json.dumps(source_object, ensure_ascii=False).encode("utf-8")
+                )
+            self._chart_expansion_bytes += cost
+            if self._chart_expansion_bytes > self.max_document_bytes:
+                raise NotSupportedError("Chart metadata expansion byte limit")
             if table is not None:
                 expanded_count += sum(1 for _ in table.iter())
                 if expanded_count > self.max_xml_elements:
@@ -269,7 +362,15 @@ class HwpxParser(BaseParser):
                 elem.tag = replacement.tag
                 elem.attrib.clear()
                 elem.attrib.update(replacement.attrib)
-                elem[:] = list(replacement)
+                if original_attributes.get("caption"):
+                    elem.set("caption", original_attributes["caption"])
+                original_caption_ids = {id(child) for child in original_captions}
+                for child in elem:
+                    if id(child) not in original_caption_ids:
+                        for removed in child.iter():
+                            self._checkpoint()
+                            self._source_locations.pop(id(removed), None)
+                elem[:] = list(replacement) + original_captions
 
     def _revision_text_elements(
         self, paragraph: ET.Element
@@ -368,6 +469,7 @@ class HwpxParser(BaseParser):
 
         def visit(elem: ET.Element, location: str) -> None:
             self._checkpoint()
+            location = self._source_locations.get(id(elem), location)
             tag = _strip_ns(elem.tag)
             memo_field = tag == "fieldBegin" and elem.get("type") == "MEMO"
             formatting_id = None
@@ -447,6 +549,8 @@ class HwpxParser(BaseParser):
                         "source_ref": location,
                     }
                 )
+                if tag == "chart" and id(elem) in self._chart_data:
+                    annotations[-1]["chart_data"] = deepcopy(self._chart_data[id(elem)])
                 if memo_field:
                     annotations[-1].update(comment_links[id(elem)])
                 metadata = header_index.revision_metadata
@@ -488,6 +592,11 @@ class HwpxParser(BaseParser):
         section_indices: frozenset[int] | None = None,
     ) -> Iterator[Section]:
         self.report = ExtractionReport()
+        self._chart_data.clear()
+        self._chart_expansion_bytes = 0
+        self._indexed_part_names = None
+        self._exact_part_names.clear()
+        self._part_aliases.clear()
         self._revision_chunks.clear()
         self._paragraph_end_runs.clear()
         self._work_since_checkpoint = 0
@@ -512,6 +621,11 @@ class HwpxParser(BaseParser):
         except Exception as exc:
             raise CorruptedFileError(f"Failed to parse {path}: {exc}") from exc
         finally:
+            self._chart_data.clear()
+            self._chart_expansion_bytes = 0
+            self._indexed_part_names = None
+            self._exact_part_names.clear()
+            self._part_aliases.clear()
             self._revision_chunks.clear()
             self._paragraph_end_runs.clear()
 
@@ -669,7 +783,7 @@ class HwpxParser(BaseParser):
             footers: list[Paragraph | Table | ImageRef | Drawing] = []
             try:
                 section_xml = self._read_xml(zf, section_path)
-                self._expand_charts(section_xml, zf, names)
+                self._chart_data.clear()
                 self._source_locations: dict[int, str] = {}
                 revision_paragraphs: set[int] = set()
                 paragraph_next: dict[int, str] = {}
@@ -700,6 +814,7 @@ class HwpxParser(BaseParser):
                             )
 
                 mark_source(section_xml, f"/{_strip_ns(section_xml.tag)}")
+                self._expand_charts(section_xml, zf, names)
                 self._revision_chunks.clear()
                 self._paragraph_end_runs.clear()
                 annotations = self._check_content(
@@ -724,6 +839,7 @@ class HwpxParser(BaseParser):
                 raise CorruptedFileError(f"Parse error in {section_path}") from exc
             self._revision_chunks.clear()
             self._paragraph_end_runs.clear()
+            self._chart_data.clear()
             yield Section(
                 blocks=blocks,
                 headers=headers,
@@ -1000,10 +1116,23 @@ class HwpxParser(BaseParser):
         )
 
     def _match_name(self, name: str, names: list[str]) -> str | None:
-        if name in names:
+        if self._indexed_part_names is not names:
+            self._indexed_part_names = names
+            self._exact_part_names = set(names)
+            self._part_aliases.clear()
+            for entry in names:
+                key = entry.lower()
+                if key in self._part_aliases:
+                    self._part_aliases[key] = None
+                else:
+                    self._part_aliases[key] = entry
+        if name in self._exact_part_names:
             return name
-        lower_names = {entry.lower(): entry for entry in names}
-        return lower_names.get(name.lower())
+        key = name.lower()
+        resolved = self._part_aliases.get(key)
+        if key in self._part_aliases and resolved is None:
+            raise CorruptedFileError(f"Ambiguous HWPX part reference: {name}")
+        return resolved
 
     def _section_order(self, name: str) -> int:
         m = re.search(r"section(\d+)", name, re.IGNORECASE)
@@ -1636,6 +1765,10 @@ class HwpxParser(BaseParser):
             return None
 
         captions = self._caption_blocks(tbl, bindata, header_index)
+        semantic = json.loads(tbl.get("chartData", "null"))
+        chart_data = self._chart_data.get(id(tbl))
+        if isinstance(semantic, dict) and chart_data is not None:
+            semantic["source_object"] = deepcopy(chart_data["source_object"])
         return Table(
             rows=rows,
             index=index,
@@ -1650,7 +1783,7 @@ class HwpxParser(BaseParser):
             or tbl.get("caption")
             or tbl.get("title"),
             caption_blocks=captions,
-            semantic=json.loads(tbl.get("chartData", "null")),
+            semantic=semantic,
         )
 
     def _parse_cell_blocks(
@@ -1728,25 +1861,7 @@ class HwpxParser(BaseParser):
             "header",
             "footer",
         }
-        properties: list[dict[str, object]] = []
-        pending = [(child, properties) for child in reversed(elem)]
-        while pending:
-            child, destination = pending.pop()
-            self._checkpoint()
-            if _strip_ns(child.tag) in content_tags:
-                continue
-            children: list[dict[str, object]] = []
-            # Preserve unknown local property names, namespaces and values too;
-            # these are opaque native data, not interpreted geometry.
-            prop: dict[str, object] = {
-                "tag": child.tag,
-                "attributes": dict(child.attrib),
-                "text": child.text,
-                "tail": child.tail,
-                "children": children,
-            }
-            destination.append(prop)
-            pending.extend((nested, children) for nested in reversed(child))
+        properties = local_properties(elem, content_tags, self._checkpoint)
         size = next((child for child in elem if _strip_ns(child.tag) == "sz"), None)
 
         def dimension(name: str) -> int | None:

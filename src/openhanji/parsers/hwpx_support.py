@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 import posixpath
 import xml.etree.ElementTree as ET
-from collections.abc import Callable
+from collections.abc import Callable, Container
 from dataclasses import dataclass, field
 
 from openhanji.document import ParagraphStyle
@@ -321,3 +321,28 @@ def geometry_properties(
     if result:
         result["unit"] = "hwpunit"
     return result, issues
+
+
+def local_properties(
+    element: ET.Element, content_tags: Container[str], checkpoint: Callable[[], None]
+) -> list[dict[str, object]]:
+    """Retain local native properties without duplicating owned content."""
+    properties: list[dict[str, object]] = []
+    pending = [(child, properties) for child in reversed(element)]
+    while pending:
+        child, destination = pending.pop()
+        checkpoint()
+        if _strip_ns(child.tag) in content_tags:
+            continue
+        children: list[dict[str, object]] = []
+        destination.append(
+            {
+                "tag": child.tag,
+                "attributes": dict(child.attrib),
+                "text": child.text,
+                "tail": child.tail,
+                "children": children,
+            }
+        )
+        pending.extend((nested, children) for nested in reversed(child))
+    return properties

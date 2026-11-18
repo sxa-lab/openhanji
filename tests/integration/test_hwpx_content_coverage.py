@@ -295,3 +295,210 @@ def test_source_text_nodes_appear_in_plain_text(name):
                     source = re.sub(r"\s+", "", "".join(elem.itertext()))
                     if source:
                         assert source in text
+
+
+def test_uncached_chart_keeps_available_values_and_formulas_without_evaluation(
+    tmp_path,
+):
+    path = tmp_path / "uncached.hwpx"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(
+            "Contents/section0.xml",
+            '<sec><p><run><t>before</t><chart chartIDRef="Chart/chart.xml"/>'
+            "<t>after</t></run></p></sec>",
+        )
+        archive.writestr(
+            "Chart/chart.xml",
+            "<chartSpace><chart><plotArea><scatterChart><ser>"
+            "<xVal><numRef><f>1+2</f></numRef></xVal>"
+            '<yVal><numLit><pt idx="4"><v>9</v></pt></numLit></yVal>'
+            "</ser></scatterChart></plotArea></chart></chartSpace>",
+        )
+    doc = openhanji.open(path)
+    annotation = next(
+        a for a in doc.sections[0].annotations if a["element_type"] == "chart"
+    )
+    data = annotation["chart_data"]
+    assert data["supported"] is False
+    assert data["series"][0]["formulas"]["x"] == ["1+2"]
+    assert data["series"][0]["x"] == {} and data["series"][0]["y"] == {4: "9"}
+    assert data["source_part"] == "Chart/chart.xml"
+    assert "1+2" not in annotation["xml"]
+    assert doc.to_text() == "before[chart]after"
+    assert doc.report.status == "partial"
+
+
+def test_repeated_uncached_chart_annotations_do_not_share_mutable_data(tmp_path):
+    path = tmp_path / "repeated.hwpx"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(
+            "Contents/section0.xml",
+            "<sec><p><run>"
+            + '<chart chartIDRef="Chart/chart.xml"/>' * 2
+            + "</run></p></sec>",
+        )
+        archive.writestr(
+            "Chart/chart.xml",
+            "<chartSpace><chart><plotArea><barChart>"
+            "<ser><val><numRef><f>Sheet!A1</f></numRef></val></ser>"
+            "</barChart></plotArea></chart></chartSpace>",
+        )
+    doc = openhanji.open(path)
+    annotations = [
+        a for a in doc.sections[0].annotations if a["element_type"] == "chart"
+    ]
+    assert len(annotations) == 2
+    annotations[0]["chart_data"]["series"][0]["formulas"]["values"].append("changed")
+    assert annotations[1]["chart_data"]["series"][0]["formulas"]["values"] == [
+        "Sheet!A1"
+    ]
+
+
+def test_chart_metadata_expansion_has_a_byte_budget(tmp_path):
+    from openhanji import ParseOptions, ResourceLimits
+    from openhanji.exceptions import NotSupportedError
+
+    path = tmp_path / "bounded.hwpx"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(
+            "Contents/section0.xml",
+            "<sec><p><run>"
+            + '<chart chartIDRef="Chart/chart.xml"/>' * 20
+            + "</run></p></sec>",
+        )
+        archive.writestr(
+            "Chart/chart.xml",
+            "<chartSpace><chart><plotArea><barChart><ser>"
+            "<val><numRef><f>" + "A" * 500 + "</f></numRef></val>"
+            "</ser></barChart></plotArea></chart></chartSpace>",
+        )
+    with zipfile.ZipFile(path) as archive:
+        budget = sum(part.file_size for part in archive.infolist()) + 1000
+    with pytest.raises(NotSupportedError, match="Chart metadata expansion"):
+        openhanji.open(
+            path, options=ParseOptions(limits=ResourceLimits(document_bytes=budget))
+        )
+
+
+def test_chart_part_aliases_never_select_between_case_colliding_parts(tmp_path):
+    path = tmp_path / "ambiguous.hwpx"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(
+            "Contents/section0.xml",
+            "<sec><p><run><t>body</t>"
+            '<chart chartIDRef="Chart/CHART.xml"/></run></p></sec>',
+        )
+        archive.writestr("Chart/chart.xml", "<chartSpace/>")
+        archive.writestr("Chart/Chart.xml", "<chartSpace/>")
+    doc = openhanji.open(path)
+    assert doc.to_text() == "body[chart]" and doc.report.status == "partial"
+    with pytest.raises(openhanji.CorruptedFileError, match="Ambiguous HWPX part"):
+        openhanji.open(path, strict=True)
+
+
+def test_cached_chart_links_embedded_workbook_without_reading_or_evaluating_it(
+    tmp_path,
+):
+    path = tmp_path / "workbook.hwpx"
+    workbook = b"PK\x03\x04unchanged workbook bytes"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(
+            "Contents/section0.xml",
+            '<sec><p><run><chart chartIDRef="Chart/chart.xml"/></run></p></sec>',
+        )
+        archive.writestr(
+            "Contents/content.hpf",
+            "<package><manifest>"
+            '<item id="workbook" href="../Data/book.xlsx" '
+            'media-type="application/vnd.openxmlformats-officedocument.'
+            'spreadsheetml.sheet"/>'
+            "</manifest></package>",
+        )
+        archive.writestr(
+            "Chart/chart.xml",
+            '<chartSpace xmlns:r="http://schemas.openxmlformats.org/'
+            'officeDocument/2006/relationships">'
+            "<chart><plotArea><barChart><ser><cat><strLit>"
+            '<pt idx="0"><v>A</v></pt></strLit></cat><val><numLit>'
+            '<pt idx="0"><v>4</v></pt></numLit></val></ser>'
+            "</barChart></plotArea></chart>"
+            '<externalData r:id="r1"/></chartSpace>',
+        )
+        archive.writestr(
+            "Chart/_rels/chart.xml.rels",
+            '<Relationships><Relationship Id="r1" '
+            'Type="http://schemas.openxmlformats.org/officeDocument/2006/'
+            'relationships/package" '
+            'Target="../Data/book.xlsx"/></Relationships>',
+        )
+        archive.writestr("Data/book.xlsx", workbook)
+    doc = openhanji.open(path, strict=True)
+    (source,) = doc.tables[0].semantic["workbooks"]
+    assert source["status"] == "resolved" and source["part"] == "Data/book.xlsx"
+    assert doc.tables[0].rows[1].cells[2].text == "4"
+    (resource,) = openhanji.load_resources(path, with_references=True)
+    assert resource.payload == workbook
+    (reference,) = resource.references
+    assert reference.object_type == "chart_workbook"
+    assert reference.source_path == "Contents/section0.xml"
+    assert reference.source_ref == "/sec/p[0]/run[0]/chart[0]"
+    assert doc.tables[0].source_ref == reference.source_ref
+    assert reference.reference_id == "Chart/chart.xml"
+    assert reference.via_parts == ("Chart/chart.xml", "Chart/_rels/chart.xml.rels")
+
+
+def test_cached_chart_retains_its_original_caption_geometry_and_source_locations(
+    tmp_path,
+):
+    path = tmp_path / "captioned-chart.hwpx"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(
+            "Contents/section0.xml",
+            "<sec><p><run>"
+            '<chart chartIDRef="Chart/chart.xml" id="original">'
+            "<caption><subList><p><run><t>Source caption</t></run></p>"
+            "</subList></caption>"
+            '<sz width="900" height="300"/></chart></run></p></sec>',
+        )
+        archive.writestr(
+            "Chart/chart.xml",
+            "<chartSpace><chart><plotArea><barChart><ser>"
+            '<cat><strLit><pt idx="0"><v>A</v></pt></strLit></cat>'
+            '<val><numLit><pt idx="0"><v>4</v></pt></numLit></val>'
+            "</ser></barChart></plotArea></chart></chartSpace>",
+        )
+    doc = openhanji.open(path, strict=True)
+    chart = doc.tables[0]
+    assert chart.source_ref == "/sec/p[0]/run[0]/chart[0]"
+    assert chart.caption == "Source caption" and len(chart.caption_blocks) == 1
+    assert chart.caption_blocks[0].source_ref.endswith(
+        "/chart[0]/caption[0]/subList[0]/p[0]"
+    )
+    assert chart.semantic["source_object"]["attributes"]["id"] == "original"
+    assert chart.semantic["source_object"]["geometry"]["size"] == {
+        "width": 900,
+        "height": 300,
+    }
+
+
+def test_malformed_chart_relationship_keeps_cached_values_and_strict_rejects(tmp_path):
+    path = tmp_path / "malformed-relationship.hwpx"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(
+            "Contents/section0.xml",
+            '<sec><p><run><chart chartIDRef="Chart/chart.xml"/></run></p></sec>',
+        )
+        archive.writestr(
+            "Chart/chart.xml",
+            "<chartSpace><chart><plotArea><barChart><ser>"
+            '<cat><strLit><pt idx="0"><v>A</v></pt></strLit></cat>'
+            '<val><numLit><pt idx="0"><v>4</v></pt></numLit></val>'
+            '</ser></barChart></plotArea></chart><externalData id="r1"/></chartSpace>',
+        )
+        archive.writestr("Chart/_rels/chart.xml.rels", "<Relationships")
+    doc = openhanji.open(path)
+    assert doc.tables[0].semantic["series"][0]["values"] == {"0": "4"}
+    assert doc.tables[0].semantic["workbooks"][0]["status"] == "malformed"
+    assert doc.report.status == "partial"
+    with pytest.raises(openhanji.CorruptedFileError, match="Malformed chart"):
+        openhanji.open(path, strict=True)

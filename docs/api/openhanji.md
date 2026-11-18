@@ -140,7 +140,9 @@ to gate version-specific behaviour in downstream code.
 `load_resources(source, with_references=True)` returns deduplicated payloads with
 `Resource.references`. Each `ResourceReference` identifies the source part,
 object location, native object type, original reference ID and source order.
-HWP picture records and HWPX binary-item references are supported; references
+HWP picture records, HWPX binary-item references and explicit chart-to-workbook
+relationships are supported. Chart workbook references use `chart_workbook` as
+the object type and retain intermediary package parts in `via_parts`. References
 do not establish rendered placement. External targets are never fetched.
 
 ```python
