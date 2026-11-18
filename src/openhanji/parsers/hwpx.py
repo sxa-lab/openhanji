@@ -43,7 +43,11 @@ from openhanji.parsers.hwpx_charts import (
     extract_chart,
     workbook_sources,
 )
-from openhanji.parsers.hwpx_numbering import NumberingIndex, NumberingState
+from openhanji.parsers.hwpx_numbering import (
+    UNVERIFIED_OWNERS,
+    NumberingIndex,
+    NumberingState,
+)
 from openhanji.parsers.hwpx_resources import ResourceIndex
 from openhanji.parsers.hwpx_revision_metadata import RevisionMetadata, revision_key
 from openhanji.parsers.hwpx_support import (
@@ -807,17 +811,27 @@ class HwpxParser(BaseParser):
                 section_xml = self._read_xml(zf, section_path)
                 self._chart_data.clear()
                 self._source_locations: dict[int, str] = {}
+                numbering_paragraphs: list[tuple[ET.Element, bool]] = []
+                numbering_outlines: list[str | None] = []
                 revision_paragraphs: set[int] = set()
                 paragraph_next: dict[int, str] = {}
 
                 def mark_source(
-                    element: ET.Element, location: str, paragraph: int | None = None
+                    element: ET.Element,
+                    location: str,
+                    paragraph: int | None = None,
+                    numbering_owned: bool = True,
                 ) -> None:
                     self._checkpoint()
                     self._source_locations[id(element)] = location
                     tag = _strip_ns(element.tag)
+                    if tag in UNVERIFIED_OWNERS:
+                        numbering_owned = False
                     if tag == "p":
                         paragraph = id(element)
+                        numbering_paragraphs.append((element, numbering_owned))
+                    elif tag == "secPr":
+                        numbering_outlines.append(element.get("outlineShapeIDRef"))
                     elif tag in _REVISION_TAGS and paragraph is not None:
                         revision_paragraphs.add(paragraph)
                     for child_index, child in enumerate(element):
@@ -825,6 +839,7 @@ class HwpxParser(BaseParser):
                             child,
                             f"{location}/{_strip_ns(child.tag)}[{child_index}]",
                             paragraph,
+                            numbering_owned,
                         )
                         if (
                             id(child) in revision_paragraphs
@@ -842,6 +857,9 @@ class HwpxParser(BaseParser):
                     self._source_locations,
                     self._checkpoint,
                     reserve=reserve_numbering,
+                    paragraphs=numbering_paragraphs,
+                    outline_ids=numbering_outlines,
+                    has_revisions=bool(revision_paragraphs),
                     context_complete=(
                         section_indices is None
                         or all(

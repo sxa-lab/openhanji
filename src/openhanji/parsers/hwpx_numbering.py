@@ -3,11 +3,24 @@
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 from openhanji.parsers.hwpx_revision_metadata import revision_key
 from openhanji.parsers.numbering import NumberingCounters, NumberingLevel
+
+UNVERIFIED_OWNERS = frozenset(
+    {
+        "header",
+        "footer",
+        "footNote",
+        "endNote",
+        "caption",
+        "drawText",
+        "textBox",
+        "memo",
+    }
+)
 
 
 def tag(element: ET.Element) -> str:
@@ -73,17 +86,33 @@ class NumberingState(NumberingCounters):
         *,
         context_complete: bool = True,
         reserve: Callable[[dict[str, object]], None] | None = None,
+        paragraphs: Sequence[tuple[ET.Element, bool]] | None = None,
+        outline_ids: list[str | None] | None = None,
+        has_revisions: bool = False,
     ) -> list[dict[str, object]]:
         if not self.index.shapes:
             return []
-        outline_ids = []
-        for element in root.iter():
-            checkpoint()
-            kind = tag(element)
-            if kind == "secPr":
-                outline_ids.append(element.get("outlineShapeIDRef"))
-            if kind in {"insertBegin", "deleteBegin", "insertEnd", "deleteEnd"}:
-                self.revision_context = True
+        if paragraphs is None:
+            collected = []
+            outlines = []
+            pending = [(root, True)]
+            while pending:
+                checkpoint()
+                element, owned = pending.pop()
+                kind = tag(element)
+                if kind in UNVERIFIED_OWNERS:
+                    owned = False
+                if kind == "p":
+                    collected.append((element, owned))
+                elif kind == "secPr":
+                    outlines.append(element.get("outlineShapeIDRef"))
+                elif kind in {"insertBegin", "deleteBegin", "insertEnd", "deleteEnd"}:
+                    self.revision_context = True
+                pending.extend((child, owned) for child in reversed(element))
+            paragraphs = collected
+            outline_ids = outlines
+        self.revision_context |= has_revisions
+        outline_ids = outline_ids or []
         outline_id = outline_ids[0] if len(outline_ids) == 1 else None
         if outline_id != self.outline_id:
             definition = self.index.definitions.get(outline_id or "")
@@ -93,78 +122,62 @@ class NumberingState(NumberingCounters):
                     self.outline = [None] * 10
             self.outline_id = outline_id
         result: list[dict[str, object]] = []
-        stack = [(root, True)]
-        while stack:
+        for element, owned in paragraphs:
             checkpoint()
-            element, owned = stack.pop()
-            kind = tag(element)
-            if kind in {
-                "header",
-                "footer",
-                "footNote",
-                "endNote",
-                "caption",
-                "drawText",
-                "textBox",
-                "memo",
-            }:
-                owned = False
-            if kind == "p":
-                shape_id = element.get("paraPrIDRef", "")
-                shape = self.index.shapes.get(shape_id)
-                if shape is None and shape_id:
-                    self.ambiguous_context = True
-                    unresolved: dict[str, object] = {
+            shape_id = element.get("paraPrIDRef", "")
+            shape = self.index.shapes.get(shape_id)
+            if shape is None and shape_id:
+                self.ambiguous_context = True
+                unresolved: dict[str, object] = {
+                    "type": "numbering",
+                    "source": source,
+                    "source_ref": locations.get(id(element), ""),
+                    "shape_id": shape_id,
+                    "status": "unresolved_shape",
+                    "label_basis": "source",
+                }
+                if reserve is not None:
+                    reserve(unresolved)
+                result.append(unresolved)
+            if shape is not None:
+                if shape.get("type") in {"OUTLINE", "NUMBER"}:
+                    heading = shape
+                    is_outline = heading.get("type") == "OUTLINE"
+                    ref = outline_id if is_outline else heading.get("idRef")
+                    key = "outline" if is_outline else "number:" + (ref or "")
+                    item: dict[str, object] = {
                         "type": "numbering",
                         "source": source,
                         "source_ref": locations.get(id(element), ""),
-                        "shape_id": shape_id,
-                        "status": "unresolved_shape",
                         "label_basis": "source",
+                        "kind": heading.get("type", ""),
+                        "definition_id": ref or "",
+                        "shape_id": shape_id,
+                        "level": heading.get("level", "0"),
                     }
+                    definition = self.index.definitions.get(ref or "")
+                    if not owned:
+                        status = "unsupported_owner"
+                        self.uncertain.add(key)
+                    elif (
+                        not context_complete
+                        or self.ambiguous_context
+                        or key in self.uncertain
+                    ):
+                        status = "missing_context"
+                    elif self.revision_context:
+                        status = "revision_context"
+                    elif definition is None:
+                        status = "unresolved_definition"
+                        self.uncertain.add(key)
+                    else:
+                        status = self._advance(
+                            item, definition, heading, key, is_outline
+                        )
+                    item["status"] = status
                     if reserve is not None:
-                        reserve(unresolved)
-                    result.append(unresolved)
-                if shape is not None:
-                    if shape.get("type") in {"OUTLINE", "NUMBER"}:
-                        heading = shape
-                        is_outline = heading.get("type") == "OUTLINE"
-                        ref = outline_id if is_outline else heading.get("idRef")
-                        key = "outline" if is_outline else "number:" + (ref or "")
-                        item: dict[str, object] = {
-                            "type": "numbering",
-                            "source": source,
-                            "source_ref": locations.get(id(element), ""),
-                            "label_basis": "source",
-                            "kind": heading.get("type", ""),
-                            "definition_id": ref or "",
-                            "shape_id": shape_id,
-                            "level": heading.get("level", "0"),
-                        }
-                        definition = self.index.definitions.get(ref or "")
-                        if not owned:
-                            status = "unsupported_owner"
-                            self.uncertain.add(key)
-                        elif (
-                            not context_complete
-                            or self.ambiguous_context
-                            or key in self.uncertain
-                        ):
-                            status = "missing_context"
-                        elif self.revision_context:
-                            status = "revision_context"
-                        elif definition is None:
-                            status = "unresolved_definition"
-                            self.uncertain.add(key)
-                        else:
-                            status = self._advance(
-                                item, definition, heading, key, is_outline
-                            )
-                        item["status"] = status
-                        if reserve is not None:
-                            reserve(item)
-                        result.append(item)
-            stack.extend((child, owned) for child in reversed(element))
+                        reserve(item)
+                    result.append(item)
         return result
 
     def _advance(

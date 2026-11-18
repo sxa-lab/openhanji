@@ -239,3 +239,32 @@ def test_parser_metadata_budget_failure_does_not_contaminate_reuse(tmp_path):
     assert parser._metadata_expansion_bytes == 0
     parser.max_document_bytes = 10000
     assert parser.parse(path).sections[0].annotations[0]["label"] == "1."
+
+
+@pytest.mark.parametrize("owner", ["header", "footNote", "drawText"])
+def test_parser_source_walk_keeps_owned_numbering_out_of_body_counters(tmp_path, owner):
+    import zipfile
+
+    from openhanji.parsers.hwpx import HwpxParser
+
+    path = tmp_path / "owners.hwpx"
+    header = (
+        '<head><numbering id="1"><paraHead level="1" start="1" '
+        'numFormat="DIGIT">^1.</paraHead></numbering><paraPr id="1">'
+        '<heading type="NUMBER" idRef="1" level="0"/></paraPr></head>'
+    )
+    section = (
+        f'<sec><p><run><ctrl><{owner}><subList><p paraPrIDRef="1">'
+        f"<run><t>owned</t></run></p></subList></{owner}></ctrl></run></p>"
+        '<p paraPrIDRef="1"><run><t>body</t></run></p></sec>'
+    )
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("Contents/header.xml", header)
+        archive.writestr("Contents/section0.xml", section)
+    items = [
+        a
+        for a in HwpxParser().parse(path).sections[0].annotations
+        if a["type"] == "numbering"
+    ]
+    assert [a["status"] for a in items] == ["unsupported_owner", "missing_context"]
+    assert all("label" not in a for a in items)
