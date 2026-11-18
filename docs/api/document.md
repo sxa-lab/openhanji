@@ -43,6 +43,19 @@ across all regions and `doc.to_json(schema_version=2)` to export the rich model,
 including revision/source annotations. Flattened properties and schema 1 JSON do not expose every owned node.
 See [`to_json()`](#to_json) for schema selection.
 
+### Source geometry
+
+`Drawing.geometry` and `ImageRef.geometry` expose available local sizes, offsets,
+crop bounds, rotation in degrees, flip flags, anchor references and affine matrix
+coefficients. Lengths use HWPUNIT (100 units per point). Group offsets are local;
+these fields do not establish page coordinates or reproduce rendered placement.
+Matrices retain source order and six row-major coefficients; they are not composed.
+
+Schema 2 includes geometry; schema 1 remains unchanged. HWPX unsigned coordinate
+spellings are retained and identified by `unsigned_coordinates`, without guessing
+negative placement. Invalid fields remain under `unparsed` with partial/strict
+diagnostics. Missing fields do not inherit guessed values from a parent group.
+
 ### Body ordering
 
 `doc.blocks` is a flat, **ordered** list of all `Paragraph`, `Table`,

@@ -477,6 +477,9 @@
             "string",
             "null"
           ]
+        },
+        "geometry": {
+          "$ref": "#/$defs/geometry"
         }
       },
       "required": [
@@ -784,6 +787,9 @@
           "items": {
             "$ref": "#/$defs/nodeId"
           }
+        },
+        "geometry": {
+          "$ref": "#/$defs/geometry"
         }
       },
       "required": [
@@ -798,6 +804,208 @@
         "kind",
         "source_properties",
         "children"
+      ],
+      "additionalProperties": false
+    },
+    "geometry": {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "const": "hwpunit"
+        },
+        "size": {
+          "type": "object",
+          "properties": {
+            "width": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "width_relative_to": {
+              "type": "string"
+            },
+            "height_relative_to": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "original_size": {
+          "type": "object",
+          "properties": {
+            "width": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "width_relative_to": {
+              "type": "string"
+            },
+            "height_relative_to": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "current_size": {
+          "type": "object",
+          "properties": {
+            "width": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "width_relative_to": {
+              "type": "string"
+            },
+            "height_relative_to": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "offset": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "integer"
+            },
+            "y": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": false
+        },
+        "rotation": {
+          "type": "object",
+          "properties": {
+            "angle_degrees": {
+              "type": "integer"
+            },
+            "center_x": {
+              "type": "integer"
+            },
+            "center_y": {
+              "type": "integer"
+            },
+            "rotate_image": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "flip": {
+          "type": "object",
+          "properties": {
+            "horizontal": {
+              "type": "boolean"
+            },
+            "vertical": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "crop": {
+          "type": "object",
+          "properties": {
+            "left": {
+              "type": "integer"
+            },
+            "top": {
+              "type": "integer"
+            },
+            "right": {
+              "type": "integer"
+            },
+            "bottom": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": false
+        },
+        "anchor": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "integer"
+            },
+            "y": {
+              "type": "integer"
+            },
+            "horizontal_reference": {
+              "type": "string"
+            },
+            "vertical_reference": {
+              "type": "string"
+            },
+            "horizontal_alignment": {
+              "type": "string"
+            },
+            "vertical_alignment": {
+              "type": "string"
+            },
+            "inline": {
+              "type": "boolean"
+            },
+            "flow_with_text": {
+              "type": "boolean"
+            },
+            "allow_overlap": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "transforms": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "translation",
+                  "scale",
+                  "rotation"
+                ]
+              },
+              "matrix": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 6,
+                "maxItems": 6
+              }
+            },
+            "required": [
+              "kind",
+              "matrix"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "unparsed": {
+          "type": "object"
+        },
+        "unsigned_coordinates": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "unit"
       ],
       "additionalProperties": false
     }

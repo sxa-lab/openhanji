@@ -5,6 +5,7 @@ Stateless helpers and shared definitions used by ``HwpxParser``.
 
 from __future__ import annotations
 
+import math
 import posixpath
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
@@ -171,3 +172,152 @@ class BoundedXmlBuilder(ET.TreeBuilder):
 
     def doctype(self, name: str, pubid: str | None, system: str | None) -> None:
         raise NotSupportedError("HWPX XML DTD declarations are unsupported")
+
+
+_GEOMETRY_FIELDS = {
+    "sz": (
+        "size",
+        {
+            "width": ("width", "uint"),
+            "height": ("height", "uint"),
+            "widthRelTo": ("width_relative_to", "text"),
+            "heightRelTo": ("height_relative_to", "text"),
+        },
+    ),
+    "orgSz": (
+        "original_size",
+        {"width": ("width", "uint"), "height": ("height", "uint")},
+    ),
+    "curSz": (
+        "current_size",
+        {"width": ("width", "uint"), "height": ("height", "uint")},
+    ),
+    "offset": ("offset", {"x": ("x", "coordinate"), "y": ("y", "coordinate")}),
+    "rotationInfo": (
+        "rotation",
+        {
+            "angle": ("angle_degrees", "int"),
+            "centerX": ("center_x", "coordinate"),
+            "centerY": ("center_y", "coordinate"),
+            "rotateimage": ("rotate_image", "bool"),
+        },
+    ),
+    "flip": (
+        "flip",
+        {"horizontal": ("horizontal", "bool"), "vertical": ("vertical", "bool")},
+    ),
+    "imgClip": (
+        "crop",
+        {name: (name, "int") for name in ("left", "top", "right", "bottom")},
+    ),
+    "pos": (
+        "anchor",
+        {
+            "horzOffset": ("x", "coordinate"),
+            "vertOffset": ("y", "coordinate"),
+            "horzRelTo": ("horizontal_reference", "text"),
+            "vertRelTo": ("vertical_reference", "text"),
+            "horzAlign": ("horizontal_alignment", "text"),
+            "vertAlign": ("vertical_alignment", "text"),
+            "treatAsChar": ("inline", "bool"),
+            "flowWithText": ("flow_with_text", "bool"),
+            "allowOverlap": ("allow_overlap", "bool"),
+        },
+    ),
+}
+
+
+def geometry_properties(
+    element: ET.Element, checkpoint: Callable[[], None]
+) -> tuple[dict[str, object], list[str]]:
+    """Decode local source geometry without composing page coordinates."""
+    result: dict[str, object] = {}
+    unparsed: dict[str, object] = {}
+    issues: list[str] = []
+    unsigned_coordinates: list[str] = []
+    children: dict[str, list[ET.Element]] = {}
+    for child in element:
+        checkpoint()
+        children.setdefault(_strip_ns(child.tag), []).append(child)
+    for tag, (key, attributes) in _GEOMETRY_FIELDS.items():
+        candidates = children.get(tag, [])
+        if not candidates:
+            continue
+        if len(candidates) != 1:
+            unparsed[tag] = [dict(child.attrib) for child in candidates]
+            issues.append(tag)
+            continue
+        child = candidates[0]
+        values: dict[str, object] = {}
+        invalid = False
+        encoded_coordinates: list[str] = []
+        for name, (target, kind) in attributes.items():
+            checkpoint()
+            value = child.get(name)
+            if value is None:
+                continue
+            try:
+                if kind == "text":
+                    values[target] = value
+                elif kind == "bool":
+                    if value not in {"0", "1", "true", "false"}:
+                        raise ValueError
+                    values[target] = value in {"1", "true"}
+                else:
+                    lexical = value.strip()
+                    digits = lexical.lstrip("+-")
+                    if (
+                        not digits.isascii()
+                        or not digits.isdecimal()
+                        or lexical[:2] in {"+-", "-+", "++", "--"}
+                    ):
+                        raise ValueError
+                    normalized = digits.lstrip("0") or "0"
+                    if len(normalized) > 10:
+                        raise ValueError
+                    number = int(normalized) * (-1 if lexical.startswith("-") else 1)
+                    minimum = 0 if kind == "uint" else -(2**31)
+                    maximum = 2**32 - 1 if kind in {"uint", "coordinate"} else 2**31 - 1
+                    if not minimum <= number <= maximum:
+                        raise ValueError
+                    values[target] = number
+                    if kind == "coordinate" and number > 2**31 - 1:
+                        encoded_coordinates.append(f"{key}.{target}")
+            except ValueError:
+                invalid = True
+        if invalid:
+            unparsed[tag] = dict(child.attrib)
+            issues.append(tag)
+        elif values:
+            result[key] = values
+            unsigned_coordinates.extend(encoded_coordinates)
+    transforms = []
+    kinds = {
+        "transMatrix": "translation",
+        "scaMatrix": "scale",
+        "rotMatrix": "rotation",
+    }
+    for rendering in children.get("renderingInfo", []):
+        for index, matrix in enumerate(rendering):
+            checkpoint()
+            tag = _strip_ns(matrix.tag)
+            try:
+                if tag not in kinds:
+                    raise ValueError
+                coefficients = [float(matrix.attrib[f"e{i}"]) for i in range(1, 7)]
+                if not all(math.isfinite(value) for value in coefficients):
+                    raise ValueError
+            except (KeyError, ValueError, OverflowError):
+                unparsed[f"renderingInfo/{tag}[{index}]"] = dict(matrix.attrib)
+                issues.append("renderingInfo")
+            else:
+                transforms.append({"kind": kinds[tag], "matrix": coefficients})
+    if transforms:
+        result["transforms"] = transforms
+    if unparsed:
+        result["unparsed"] = unparsed
+    if unsigned_coordinates:
+        result["unsigned_coordinates"] = unsigned_coordinates
+    if result:
+        result["unit"] = "hwpunit"
+    return result, issues

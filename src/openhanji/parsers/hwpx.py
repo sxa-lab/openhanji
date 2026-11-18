@@ -58,6 +58,7 @@ from openhanji.parsers.hwpx_support import (
     _extract_hyperlink_url,
     _resolve_part,
     _strip_ns,
+    geometry_properties,
 )
 from openhanji.revisions import RevisionLimitError, split_revision_scope
 
@@ -1767,7 +1768,11 @@ class HwpxParser(BaseParser):
             or any(_strip_ns(child.tag) == "drawText" for child in elem)
             else "shape"
         )
+        geometry, issues = geometry_properties(elem, self._checkpoint)
+        for issue in issues:
+            self._unsupported(f"Unsupported HWPX drawing geometry: {issue}")
         return Drawing(
+            geometry=geometry,
             kind=kind,
             index=index,
             children=self._parse_cell_blocks(
@@ -1808,46 +1813,57 @@ class HwpxParser(BaseParser):
         index: int,
         bindata: Mapping[str, tuple[bytes, str]] | None = None,
     ) -> ImageRef | None:
+        geometry, issues = geometry_properties(elem, self._checkpoint)
+        for issue in issues:
+            self._unsupported(f"Unsupported HWPX image geometry: {issue}")
         captions = self._caption_blocks(elem, bindata, None)
         caption = (
             Cell(blocks=captions).text.strip()
             or elem.get("caption")
             or elem.get("title")
         )
+        dimensions = geometry.get("size", geometry.get("current_size", {}))
         width = height = None
+        if isinstance(dimensions, dict):
+            if isinstance(dimensions.get("width"), int):
+                width = dimensions["width"]
+            if isinstance(dimensions.get("height"), int):
+                height = dimensions["height"]
+        image_references: list[str] = []
+        pending = list(reversed(elem))
+        while pending:
+            child = pending.pop()
+            self._checkpoint()
+            tag = _strip_ns(child.tag)
+            if tag in _DRAWING_TAGS | {"pic", "caption", "subList", "p", "tbl"}:
+                continue
+            if tag == "img":
+                image_references.append((child.get("binaryItemIDRef") or "").strip())
+            pending.extend(reversed(child))
+        unique_references = set(image_references)
+        source_resource = (
+            image_references[0] or None if len(unique_references) == 1 else None
+        )
         data: bytes | None = None
         fmt: str | None = None
-        source_resource: str | None = None
-
-        try:
-            for child in elem.iter():
-                tag = _strip_ns(child.tag)
-                if tag in ("sz", "curSz"):
-                    w = child.get("width") or child.get("w")
-                    h = child.get("height") or child.get("h")
-                    if w:
-                        width = int(float(w))
-                    if h:
-                        height = int(float(h))
-                elif tag == "img":
-                    ref_id = (child.get("binaryItemIDRef") or "").strip()
-                    source_resource = ref_id or None
-                    if not self.with_images:
-                        continue
-                    resource = bindata.get(ref_id) if bindata is not None else None
-                    if resource is None and ref_id.isdecimal() and bindata is not None:
-                        resource = bindata.get(str(int(ref_id)))
-                    if resource is not None:
-                        data, fmt = resource
-                    else:
-                        message = f"Unresolved image reference: {ref_id or '(empty)'}"
-                        self.report.add("missing_image_resource", message)
-                        if self.strict:
-                            raise CorruptedFileError(message)
-        except (ValueError, TypeError):
-            pass
+        if len(unique_references) > 1:
+            self._unsupported("HWPX picture has ambiguous image references")
+        elif image_references and self.with_images:
+            ref_id = image_references[0]
+            resource = bindata.get(ref_id) if bindata is not None else None
+            numeric = revision_key(ref_id)
+            if resource is None and numeric is not None and bindata is not None:
+                resource = bindata.get(str(numeric))
+            if resource is not None:
+                data, fmt = resource
+            else:
+                message = f"Unresolved image reference: {ref_id or '(empty)'}"
+                self.report.add("missing_image_resource", message)
+                if self.strict:
+                    raise CorruptedFileError(message)
 
         return ImageRef(
+            geometry=geometry,
             index=index,
             caption=caption,
             source_ref=getattr(self, "_source_locations", {}).get(id(elem)),
