@@ -291,7 +291,10 @@ useful information.
 
 HWPX `MEMO` field starts retain comment blocks in `Run.children`. Recursive
 traversal and schema 2 JSON expose them; text and Markdown omit comment bodies.
-Comment-thread and anchor interpretation remain unsupported and diagnosed.
+Comment annotations link unique numeric endpoints within the same source region
+through `anchor_status`, `anchor_end_source` and `anchor_end_ref`. Missing,
+duplicate or reversed endpoints are unresolved. These are source references;
+comment-thread interpretation and visual anchor ranges remain unsupported.
 
 Some paragraph content is not authored text but is inlined by the
 parser as synthetic runs:

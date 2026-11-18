@@ -290,6 +290,66 @@ class HwpxParser(BaseParser):
             else:
                 yield from self._revision_text_elements(child)
 
+    def _comment_anchor_links(
+        self, root: ET.Element, source: str
+    ) -> dict[int, dict[str, object]]:
+        starts: dict[tuple[int, int], list[tuple[int, ET.Element]]] = {}
+        ends: dict[tuple[int, int], list[tuple[int, ET.Element]]] = {}
+        memos: list[tuple[int, int, ET.Element]] = []
+        regions = _DRAWING_TAGS | {
+            "subList",
+            "tc",
+            "header",
+            "footer",
+            "footNote",
+            "endNote",
+            "caption",
+        }
+        pending = [(root, id(root))]
+        position = 0
+        while pending:
+            element, owner = pending.pop()
+            self._checkpoint()
+            tag = _strip_ns(element.tag)
+            if tag in regions:
+                owner = id(element)
+            key = revision_key(
+                element.get("id") if tag == "fieldBegin" else element.get("beginIDRef")
+            )
+            if tag == "fieldBegin":
+                if key is not None:
+                    starts.setdefault((owner, key), []).append((position, element))
+                if element.get("type") == "MEMO":
+                    memos.append((owner, position, element))
+            elif tag == "fieldEnd" and key is not None:
+                ends.setdefault((owner, key), []).append((position, element))
+            pending.extend((child, owner) for child in reversed(element))
+            position += 1
+        links: dict[int, dict[str, object]] = {}
+        for owner, position, element in memos:
+            self._checkpoint()
+            key = revision_key(element.get("id"))
+            begins = starts.get((owner, key), []) if key is not None else []
+            targets = ends.get((owner, key), []) if key is not None else []
+            link: dict[str, object] = {}
+            if key is None:
+                status = "invalid"
+            elif len(begins) > 1 or len(targets) > 1:
+                status = "ambiguous"
+                link["anchor_begin_candidate_count"] = len(begins)
+                link["anchor_end_candidate_count"] = len(targets)
+            elif not targets:
+                status = "missing"
+            elif targets[0][0] < position:
+                status = "conflicting"
+            else:
+                status = "resolved"
+                link["anchor_end_ref"] = self._source_locations[id(targets[0][1])]
+                link["anchor_end_source"] = source
+            link["anchor_status"] = status
+            links[id(element)] = link
+        return links
+
     def _check_content(
         self,
         root: ET.Element,
@@ -300,6 +360,7 @@ class HwpxParser(BaseParser):
     ) -> list[dict[str, object]]:
         """Retain source annotations and diagnose unsupported content semantics."""
         annotations: list[dict[str, object]] = []
+        comment_links = self._comment_anchor_links(root, source)
         comment_tags = {"memo", "comment"}
         object_tags = {"ole", "chart", "video"}
         supported_markers: set[int] = set()
@@ -385,6 +446,8 @@ class HwpxParser(BaseParser):
                         "source_ref": location,
                     }
                 )
+                if memo_field:
+                    annotations[-1].update(comment_links[id(elem)])
                 metadata = header_index.revision_metadata
                 reference = formatting_id if formatting else elem.get("TcId")
                 metadata_valid = True

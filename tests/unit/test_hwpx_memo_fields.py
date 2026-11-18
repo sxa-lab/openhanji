@@ -147,8 +147,8 @@ def test_memo_body_is_owned_by_field_without_changing_body_projection(anchor):
         archive.writestr(
             "Contents/section0.xml",
             '<sec><p><run><ctrl><fieldBegin id="7" type="MEMO">'
-            '<subList><p><run><t>comment text</t></run></p></subList>'
-            f'</fieldBegin></ctrl><t>{anchor}</t>'
+            "<subList><p><run><t>comment text</t></run></p></subList>"
+            f"</fieldBegin></ctrl><t>{anchor}</t>"
             '<ctrl><fieldEnd beginIDRef="7"/></ctrl></run></p></sec>',
         )
     doc = openhanji.open(data.getvalue())
@@ -173,10 +173,10 @@ def test_comment_inside_table_cell_is_owned_without_rendering_as_cell_text():
             '<cellAddr colAddr="0" rowAddr="0"/>'
             '<cellSpan colSpan="1" rowSpan="1"/><subList>'
             '<p><run><ctrl><fieldBegin id="7" type="MEMO"><subList>'
-            '<p><run><t>private comment</t></run></p></subList>'
-            '</fieldBegin></ctrl><t>cell text</t></run></p>'
-            '<p><run><t>second paragraph</t></run></p>'
-            '</subList></tc></tr></tbl></run></p></sec>',
+            "<p><run><t>private comment</t></run></p></subList>"
+            "</fieldBegin></ctrl><t>cell text</t></run></p>"
+            "<p><run><t>second paragraph</t></run></p>"
+            "</subList></tc></tr></tbl></run></p></sec>",
         )
     doc = openhanji.open(data.getvalue())
     cell = doc.tables[0].rows[0].cells[0]
@@ -187,3 +187,81 @@ def test_comment_inside_table_cell_is_owned_without_rendering_as_cell_text():
     assert "private comment" not in rendered
     assert "private comment" not in cell.text
     jsonschema.validate(json.loads(doc.to_json(schema_version=2)), SCHEMA)
+
+
+@pytest.mark.parametrize(
+    "start,end,status",
+    [
+        (
+            '<fieldBegin id="7" type="MEMO"/>',
+            '<fieldEnd beginIDRef="007"/>',
+            "resolved",
+        ),
+        ('<fieldBegin id="7" type="MEMO"/>', "", "missing"),
+        (
+            '<fieldBegin id="7" type="MEMO"/>',
+            '<fieldEnd beginIDRef="7"/>' * 2,
+            "ambiguous",
+        ),
+        (
+            '<fieldBegin id="7" type="MEMO"/><fieldBegin id="07" type="DATE"/>',
+            '<fieldEnd beginIDRef="7"/>',
+            "ambiguous",
+        ),
+        ('<fieldBegin id="-1" type="MEMO"/>', '<fieldEnd beginIDRef="-1"/>', "invalid"),
+    ],
+)
+def test_comment_anchor_links_require_unique_numeric_endpoints(start, end, status):
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr(
+            "Contents/section0.xml",
+            f"<sec><p><run><ctrl>{start}</ctrl><t>anchor</t>"
+            f"<ctrl>{end}</ctrl></run></p></sec>",
+        )
+    doc = openhanji.open(data.getvalue())
+    annotation = next(a for a in doc.sections[0].annotations if a["type"] == "comment")
+    assert annotation["anchor_status"] == status
+    if status == "resolved":
+        assert annotation["anchor_end_source"] == "Contents/section0.xml"
+        assert annotation["anchor_end_ref"] == "/sec/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+    else:
+        assert "anchor_end_ref" not in annotation
+    assert doc.to_text() == "anchor"
+
+
+@pytest.mark.parametrize("cross_paragraph", [False, True])
+def test_comment_anchor_does_not_link_into_nested_content(cross_paragraph):
+    data = io.BytesIO()
+    tail = (
+        '</run></p><p><run><ctrl><fieldEnd beginIDRef="7"/></ctrl>'
+        if cross_paragraph
+        else (
+            '<subList><p><run><ctrl><fieldEnd beginIDRef="7"/>'
+            "</ctrl></run></p></subList>"
+        )
+    )
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr(
+            "Contents/section0.xml",
+            '<sec><p><run><ctrl><fieldBegin id="7" type="MEMO"/></ctrl><t>anchor</t>'
+            + tail
+            + "</run></p></sec>",
+        )
+    doc = openhanji.open(data.getvalue())
+    annotation = next(a for a in doc.sections[0].annotations if a["type"] == "comment")
+    assert annotation["anchor_status"] == ("resolved" if cross_paragraph else "missing")
+
+
+def test_comment_endpoint_before_start_is_not_a_valid_anchor():
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr(
+            "Contents/section0.xml",
+            '<sec><p><run><ctrl><fieldEnd beginIDRef="7"/>'
+            '<fieldBegin id="7" type="MEMO"/></ctrl><t>body</t></run></p></sec>',
+        )
+    doc = openhanji.open(data.getvalue())
+    annotation = next(a for a in doc.sections[0].annotations if a["type"] == "comment")
+    assert annotation["anchor_status"] == "conflicting"
+    assert "anchor_end_ref" not in annotation
