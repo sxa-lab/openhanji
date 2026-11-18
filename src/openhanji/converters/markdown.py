@@ -69,7 +69,12 @@ def _paragraph_to_md(para: Paragraph) -> str:
     prefix = _HEADING_PREFIX.get(para.style)
 
     if para.runs and any(
-        r.bold or r.italic or r.underline or r.href or r.children for r in para.runs
+        r.bold
+        or r.italic
+        or r.underline
+        or r.href
+        or (r.children and not _is_memo_field(r))
+        for r in para.runs
     ):
         text = "".join(_run_to_md(r) for r in para.runs).strip()
     else:
@@ -84,7 +89,16 @@ def _paragraph_to_md(para: Paragraph) -> str:
     return text
 
 
+def _is_memo_field(run: Run) -> bool:
+    semantic = run.semantic or {}
+    return (
+        semantic.get("type") == "field_start" and semantic.get("field_type") == "MEMO"
+    )
+
+
 def _run_to_md(run: Run) -> str:
+    if _is_memo_field(run):
+        return run.text
     if run.children:
         return _owned_content_html(run)
     text = run.text
@@ -208,6 +222,8 @@ def _owned_content_html(run: Run) -> str:
 
 
 def _run_to_html(run: Run) -> str:
+    if _is_memo_field(run):
+        return html.escape(run.text)
     if run.children:
         return _owned_content_html(run)
     text = html.escape(run.text).replace("\n", "<br />")

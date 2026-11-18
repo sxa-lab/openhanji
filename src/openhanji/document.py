@@ -204,6 +204,8 @@ class ImageRef:
         default_factory=list
     )
 
+    geometry: dict[str, object] = field(default_factory=dict)
+
     def to_dict(self) -> dict[str, object]:
         return {
             "type": "image",
@@ -230,6 +232,8 @@ class Drawing:
     source_ref: str | None = None
     source_properties: dict[str, object] = field(default_factory=dict)
     index: int = 0
+
+    geometry: dict[str, object] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -624,6 +628,8 @@ class Document:
                         }
                         for ri, run in enumerate(visit.node.runs)
                     ]
+            if isinstance(visit.node, (ImageRef, Drawing)) and visit.node.geometry:
+                value["geometry"] = visit.node.geometry
             if isinstance(visit.node, (Table, ImageRef, Drawing)):
                 value["caption_children"] = [
                     f"{visit.node_id}/caption/{ci}"

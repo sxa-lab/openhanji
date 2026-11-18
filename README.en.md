@@ -64,7 +64,7 @@ openhanji extract document.hwpx --format text
 ```
 
 ```bash
-#json - full fidelity; run-level bold/italic/font_size/color included when non-default
+#json - schema 1; non-default run formatting included
 openhanji extract document.hwpx --format json
 ```
 

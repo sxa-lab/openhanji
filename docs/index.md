@@ -1,30 +1,29 @@
 # openhanji
 
-**Open-source Python parser for Hancom Office HWPX documents.**
+**Native Python extraction for Hancom Office HWP and HWPX documents.**
 
-`openhanji` reads `.hwpx` files into a typed `Document` object and emits
-JSON, Markdown, or plain text. Built for AI / NLP / RAG pipelines that
-need to consume HWPX files without depending on Hancom's proprietary
-stack.
+Development source reads native `.hwp` and `.hwpx` files into a typed
+`Document` object and emits JSON, Markdown, or plain text for AI / NLP / RAG
+pipelines. Consult the coverage matrix for supported content and limits.
 
 ## Highlights
 
-- **HWPX-native.** Parses the OWPML XML inside the HWPX zip directly; no
-  conversion to PDF or DOCX in the pipeline.
+- **Native extraction.** Reads HWP binary records and HWPX OWPML XML without
+  converting documents to PDF or DOCX.
 - **Typed document model.** `Document`, `Paragraph`, `Run`, `Table`, `Cell`,
   `ImageRef`, `Metadata` — plain dataclasses, fully type-checked under
   `mypy --strict`.
-- **Three output formats.** `to_json()` (full fidelity), `to_markdown()`
+- **Three output formats.** `to_json(schema_version=2)` (owned structure and source metadata), `to_markdown()`
   (GFM + HTML fallback for complex tables), `to_text()` (recursive
   plain-text extraction).
-- **Never crashes on unknown content.** Unknown XML is skipped and
-  logged at `WARNING`. Pass `strict=True` to escalate to exceptions.
+- **Explicit coverage.** Recognized unsupported content produces diagnostics
+  and partial status; strict mode rejects it. Malformed inputs and resource
+  limits raise errors.
 - **Format-native.** Hangul font faces are resolved from `header.xml` and
   preserved in the run-level output. Heading detection handles both
   structural (`outlineLevel`) and display-font heuristics.
 - **Fast by default.** Image binaries are skipped unless
-  `with_images=True`, so the common extraction path only reads XML and
-  metadata parts.
+  `with_images=True`, avoiding image-payload decompression on the HWPX path.
 
 ## Install
 

@@ -27,7 +27,7 @@ from openhanji.exceptions import (
 from openhanji.inputs import Input
 from openhanji.inspection import inspect_document
 from openhanji.options import ParseOptions, ResourceLimits, SectionProgress
-from openhanji.resources import Resource, load_resources
+from openhanji.resources import Resource, ResourceReference, load_resources
 from openhanji.streaming import SectionEvent, SectionStream, iter_sections
 
 __version__ = "0.1.0"
@@ -35,6 +35,7 @@ __all__ = [
     "open",
     "ExtractionCancelledError",
     "Resource",
+    "ResourceReference",
     "load_resources",
     "iter_sections",
     "inspect_document",

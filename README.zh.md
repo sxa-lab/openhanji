@@ -62,7 +62,7 @@ openhanji extract document.hwpx --format text
 ```
 
 ```bash
-#json - 完整数据；仅在非默认时包含 bold/italic/font_size/color
+#json - 兼容旧版的结构；包含非默认的字符格式
 openhanji extract document.hwpx --format json
 ```
 

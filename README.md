@@ -63,7 +63,7 @@ openhanji extract 문서.hwpx --format text
 ```
 
 ```bash
-#json - 완전한 데이터; 기본값이 아닌 경우에만 bold/italic/font_size/color 포함
+#json - 기존 호환 구조; 기본값이 아닌 문자 서식 포함
 openhanji extract 문서.hwpx --format json
 ```
 

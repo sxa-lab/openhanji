@@ -9,7 +9,7 @@ version. Surrounding prose is hand-written.
 | ---- | ------ |
 | [openhanji](openhanji.md) | The top-level `openhanji.open()` entry point and version constant. |
 | [Document model](document.md) | `Document`, `Paragraph`, `Run`, `Table`/`Row`/`Cell`, `ImageRef`, `Metadata`, `ParagraphStyle`. |
-| [Parsers](parsers.md) | `BaseParser` ABC and the `HwpxParser` implementation. |
+| [Parsers](parsers.md) | `BaseParser` ABC and native HWP/HWPX implementations. |
 | [Converters](converters.md) | `to_markdown()` and `to_text()` functions. |
 | [Exceptions](exceptions.md) | `OpenHanjiError` and its subclasses. |
 | [CLI internals](cli.md) | The `click` command group, for embedders. |

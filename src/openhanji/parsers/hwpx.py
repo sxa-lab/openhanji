@@ -39,6 +39,7 @@ from openhanji.exceptions import (
 from openhanji.parsers.base import BaseParser, HeadingDetection
 from openhanji.parsers.hwpx_charts import chart_table
 from openhanji.parsers.hwpx_resources import ResourceIndex
+from openhanji.parsers.hwpx_revision_metadata import RevisionMetadata, revision_key
 from openhanji.parsers.hwpx_support import (
     _BODY_FONT_FACES,
     _BULLET_NUM_FORMATS,
@@ -57,6 +58,7 @@ from openhanji.parsers.hwpx_support import (
     _extract_hyperlink_url,
     _resolve_part,
     _strip_ns,
+    geometry_properties,
 )
 from openhanji.revisions import RevisionLimitError, split_revision_scope
 
@@ -289,15 +291,77 @@ class HwpxParser(BaseParser):
             else:
                 yield from self._revision_text_elements(child)
 
+    def _comment_anchor_links(
+        self, root: ET.Element, source: str
+    ) -> dict[int, dict[str, object]]:
+        starts: dict[tuple[int, int], list[tuple[int, ET.Element]]] = {}
+        ends: dict[tuple[int, int], list[tuple[int, ET.Element]]] = {}
+        memos: list[tuple[int, int, ET.Element]] = []
+        regions = _DRAWING_TAGS | {
+            "subList",
+            "tc",
+            "header",
+            "footer",
+            "footNote",
+            "endNote",
+            "caption",
+        }
+        pending = [(root, id(root))]
+        position = 0
+        while pending:
+            element, owner = pending.pop()
+            self._checkpoint()
+            tag = _strip_ns(element.tag)
+            if tag in regions:
+                owner = id(element)
+            key = revision_key(
+                element.get("id") if tag == "fieldBegin" else element.get("beginIDRef")
+            )
+            if tag == "fieldBegin":
+                if key is not None:
+                    starts.setdefault((owner, key), []).append((position, element))
+                if element.get("type") == "MEMO":
+                    memos.append((owner, position, element))
+            elif tag == "fieldEnd" and key is not None:
+                ends.setdefault((owner, key), []).append((position, element))
+            pending.extend((child, owner) for child in reversed(element))
+            position += 1
+        links: dict[int, dict[str, object]] = {}
+        for owner, position, element in memos:
+            self._checkpoint()
+            key = revision_key(element.get("id"))
+            begins = starts.get((owner, key), []) if key is not None else []
+            targets = ends.get((owner, key), []) if key is not None else []
+            link: dict[str, object] = {}
+            if key is None:
+                status = "invalid"
+            elif len(begins) > 1 or len(targets) > 1:
+                status = "ambiguous"
+                link["anchor_begin_candidate_count"] = len(begins)
+                link["anchor_end_candidate_count"] = len(targets)
+            elif not targets:
+                status = "missing"
+            elif targets[0][0] < position:
+                status = "conflicting"
+            else:
+                status = "resolved"
+                link["anchor_end_ref"] = self._source_locations[id(targets[0][1])]
+                link["anchor_end_source"] = source
+            link["anchor_status"] = status
+            links[id(element)] = link
+        return links
+
     def _check_content(
         self,
         root: ET.Element,
         source: str,
         revision_paragraphs: set[int],
         paragraph_next: dict[int, str],
+        header_index: HeaderIndex,
     ) -> list[dict[str, object]]:
         """Retain source annotations and diagnose unsupported content semantics."""
         annotations: list[dict[str, object]] = []
+        comment_links = self._comment_anchor_links(root, source)
         comment_tags = {"memo", "comment"}
         object_tags = {"ole", "chart", "video"}
         supported_markers: set[int] = set()
@@ -305,6 +369,13 @@ class HwpxParser(BaseParser):
         def visit(elem: ET.Element, location: str) -> None:
             self._checkpoint()
             tag = _strip_ns(elem.tag)
+            memo_field = tag == "fieldBegin" and elem.get("type") == "MEMO"
+            formatting_id = None
+            if tag == "p":
+                formatting_id = elem.get("paraTcId")
+            elif tag == "run":
+                formatting_id = elem.get("charTcId", elem.get("paraTcId"))
+            formatting = formatting_id is not None and revision_key(formatting_id) != 0
             if id(elem) in revision_paragraphs:
                 elements = list(self._revision_text_elements(elem))
                 if any(
@@ -315,6 +386,9 @@ class HwpxParser(BaseParser):
                 ):
                     end_ranges: list[dict[str, str]] = []
                     try:
+                        header_index.revision_metadata.validate_text_references(
+                            elements, self._checkpoint
+                        )
                         chunks = split_revision_scope(
                             elements,
                             max_depth=self.max_xml_depth,
@@ -345,15 +419,21 @@ class HwpxParser(BaseParser):
                             for child in text
                             if _strip_ns(child.tag) in _TEXT_REVISION_TAGS
                         )
-            if tag in _REVISION_TAGS | comment_tags | object_tags:
+            if (
+                formatting
+                or memo_field
+                or tag in _REVISION_TAGS | comment_tags | object_tags
+            ):
                 kind = (
                     "revision"
-                    if tag in _REVISION_TAGS
+                    if formatting or tag in _REVISION_TAGS
                     else "comment"
-                    if tag in comment_tags
+                    if memo_field or tag in comment_tags
                     else "unsupported_object"
                 )
-                source_element = deepcopy(elem)
+                source_element = (
+                    ET.Element(elem.tag, elem.attrib) if formatting else deepcopy(elem)
+                )
                 source_element.tail = None
                 annotations.append(
                     {
@@ -367,7 +447,23 @@ class HwpxParser(BaseParser):
                         "source_ref": location,
                     }
                 )
-                if id(elem) not in supported_markers:
+                if memo_field:
+                    annotations[-1].update(comment_links[id(elem)])
+                metadata = header_index.revision_metadata
+                reference = formatting_id if formatting else elem.get("TcId")
+                metadata_valid = True
+                if formatting or (tag in _TEXT_REVISION_TAGS and metadata.has_changes):
+                    expected = None
+                    if tag in _TEXT_REVISION_TAGS:
+                        expected = "Insert" if tag.startswith("insert") else "Delete"
+                    metadata_valid = metadata.link_change(
+                        annotations[-1], reference, expected
+                    )
+                if (
+                    formatting
+                    or not metadata_valid
+                    or id(elem) not in supported_markers
+                ):
                     self._unsupported(
                         f"{source}: {tag} semantics are unsupported; source XML and "
                         "available text or preview content are retained",
@@ -454,8 +550,7 @@ class HwpxParser(BaseParser):
     def _parse_metadata(self, zf: zipfile.ZipFile, names: list[str]) -> Metadata:
         meta = Metadata()
 
-        # header.xml (hh:head / Dublin Core) is the fallback source for
-        # title and author when content.hpf does not provide them.
+        # Header metadata takes precedence; OPF fields below fill missing values.
         header = next((n for n in names if n.endswith("header.xml")), None)
         if header:
             try:
@@ -549,9 +644,26 @@ class HwpxParser(BaseParser):
             raise CorruptedFileError("Missing required HWPX section parts")
 
         body_index = 0
+        context_annotations: list[dict[str, object]] | None = None
         for sec_idx, section_path in enumerate(section_files):
             if section_indices is not None and sec_idx not in section_indices:
                 continue
+            if context_annotations is None:
+                context_annotations = self._extended_memo_annotations(zf, names)
+                for annotation in header_index.revision_metadata.annotations:
+                    self._checkpoint()
+                    context_annotations.append(deepcopy(annotation))
+                    if annotation.get("author_status") in {
+                        "missing",
+                        "invalid",
+                        "ambiguous",
+                    }:
+                        self._unsupported(
+                            "HWPX revision author reference is unresolved",
+                            feature="revision_metadata",
+                            source=str(annotation["source"]),
+                            xml_path=str(annotation["source_ref"]),
+                        )
             blocks: list[Paragraph | Table | ImageRef | Drawing] = []
             headers: list[Paragraph | Table | ImageRef | Drawing] = []
             footers: list[Paragraph | Table | ImageRef | Drawing] = []
@@ -591,8 +703,14 @@ class HwpxParser(BaseParser):
                 self._revision_chunks.clear()
                 self._paragraph_end_runs.clear()
                 annotations = self._check_content(
-                    section_xml, section_path, revision_paragraphs, paragraph_next
+                    section_xml,
+                    section_path,
+                    revision_paragraphs,
+                    paragraph_next,
+                    header_index,
                 )
+                annotations = context_annotations + annotations
+                context_annotations = []
                 body_index = self._walk(
                     section_xml,
                     blocks,
@@ -614,6 +732,45 @@ class HwpxParser(BaseParser):
                 source_path=section_path,
                 annotations=annotations,
             )
+
+    def _extended_memo_annotations(
+        self, zf: zipfile.ZipFile, names: list[str]
+    ) -> list[dict[str, object]]:
+        annotations: list[dict[str, object]] = []
+        for name in names:
+            if name.rsplit("/", 1)[-1] != "memoExtended.xml":
+                continue
+            self._check_cancelled()
+            try:
+                root = self._read_xml(zf, name)
+            except ET.ParseError as exc:
+                self.report.add(
+                    "malformed_comment", "Could not parse extended memos", source=name
+                )
+                if self.strict:
+                    raise CorruptedFileError(f"Could not parse {name}") from exc
+                continue
+            if not len(root) and not (root.text or "").strip():
+                continue
+            location = f"/{_strip_ns(root.tag)}"
+            annotations.append(
+                {
+                    "type": "comment",
+                    "element_type": _strip_ns(root.tag),
+                    "attributes": dict(root.attrib),
+                    "xml": ET.canonicalize(ET.tostring(root, encoding="unicode")),
+                    "source": name,
+                    "source_ref": location,
+                }
+            )
+            self._unsupported(
+                f"{name}: extended memo associations are unsupported; "
+                "source XML retained",
+                feature="comment",
+                source=name,
+                xml_path=location,
+            )
+        return annotations
 
     def _parse_package(
         self,
@@ -696,6 +853,9 @@ class HwpxParser(BaseParser):
             return index
         try:
             header_xml = self._read_xml(zf, header)
+            index.revision_metadata = RevisionMetadata.from_header(
+                header_xml, header, self._checkpoint
+            )
             for elem in header_xml.iter():
                 self._checkpoint()
                 tag = _strip_ns(elem.tag)
@@ -1094,7 +1254,14 @@ class HwpxParser(BaseParser):
                 "parameters": parameters,
                 "attributes": dict(child.attrib),
             }
-            runs.append(Run(text="", semantic=semantic))
+            children: list[Paragraph | Table | ImageRef | Drawing] = []
+            if start and child.get("type") == "MEMO":
+                for container in child:
+                    if _strip_ns(container.tag) == "subList":
+                        children.extend(
+                            self._parse_cell_blocks(container, bindata, header_index)
+                        )
+            runs.append(Run(text="", semantic=semantic, children=children))
             if start and child.get("type") == "HYPERLINK":
                 url = _extract_hyperlink_url(child)
                 if url:
@@ -1601,7 +1768,11 @@ class HwpxParser(BaseParser):
             or any(_strip_ns(child.tag) == "drawText" for child in elem)
             else "shape"
         )
+        geometry, issues = geometry_properties(elem, self._checkpoint)
+        for issue in issues:
+            self._unsupported(f"Unsupported HWPX drawing geometry: {issue}")
         return Drawing(
+            geometry=geometry,
             kind=kind,
             index=index,
             children=self._parse_cell_blocks(
@@ -1642,46 +1813,57 @@ class HwpxParser(BaseParser):
         index: int,
         bindata: Mapping[str, tuple[bytes, str]] | None = None,
     ) -> ImageRef | None:
+        geometry, issues = geometry_properties(elem, self._checkpoint)
+        for issue in issues:
+            self._unsupported(f"Unsupported HWPX image geometry: {issue}")
         captions = self._caption_blocks(elem, bindata, None)
         caption = (
             Cell(blocks=captions).text.strip()
             or elem.get("caption")
             or elem.get("title")
         )
+        dimensions = geometry.get("size", geometry.get("current_size", {}))
         width = height = None
+        if isinstance(dimensions, dict):
+            if isinstance(dimensions.get("width"), int):
+                width = dimensions["width"]
+            if isinstance(dimensions.get("height"), int):
+                height = dimensions["height"]
+        image_references: list[str] = []
+        pending = list(reversed(elem))
+        while pending:
+            child = pending.pop()
+            self._checkpoint()
+            tag = _strip_ns(child.tag)
+            if tag in _DRAWING_TAGS | {"pic", "caption", "subList", "p", "tbl"}:
+                continue
+            if tag == "img":
+                image_references.append((child.get("binaryItemIDRef") or "").strip())
+            pending.extend(reversed(child))
+        unique_references = set(image_references)
+        source_resource = (
+            image_references[0] or None if len(unique_references) == 1 else None
+        )
         data: bytes | None = None
         fmt: str | None = None
-        source_resource: str | None = None
-
-        try:
-            for child in elem.iter():
-                tag = _strip_ns(child.tag)
-                if tag in ("sz", "curSz"):
-                    w = child.get("width") or child.get("w")
-                    h = child.get("height") or child.get("h")
-                    if w:
-                        width = int(float(w))
-                    if h:
-                        height = int(float(h))
-                elif tag == "img":
-                    ref_id = (child.get("binaryItemIDRef") or "").strip()
-                    source_resource = ref_id or None
-                    if not self.with_images:
-                        continue
-                    resource = bindata.get(ref_id) if bindata is not None else None
-                    if resource is None and ref_id.isdecimal() and bindata is not None:
-                        resource = bindata.get(str(int(ref_id)))
-                    if resource is not None:
-                        data, fmt = resource
-                    else:
-                        message = f"Unresolved image reference: {ref_id or '(empty)'}"
-                        self.report.add("missing_image_resource", message)
-                        if self.strict:
-                            raise CorruptedFileError(message)
-        except (ValueError, TypeError):
-            pass
+        if len(unique_references) > 1:
+            self._unsupported("HWPX picture has ambiguous image references")
+        elif image_references and self.with_images:
+            ref_id = image_references[0]
+            resource = bindata.get(ref_id) if bindata is not None else None
+            numeric = revision_key(ref_id)
+            if resource is None and numeric is not None and bindata is not None:
+                resource = bindata.get(str(numeric))
+            if resource is not None:
+                data, fmt = resource
+            else:
+                message = f"Unresolved image reference: {ref_id or '(empty)'}"
+                self.report.add("missing_image_resource", message)
+                if self.strict:
+                    raise CorruptedFileError(message)
 
         return ImageRef(
+            geometry=geometry,
             index=index,
             caption=caption,
             source_ref=getattr(self, "_source_locations", {}).get(id(elem)),

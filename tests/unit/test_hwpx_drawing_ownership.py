@@ -196,3 +196,117 @@ def test_unknown_local_drawing_properties_are_retained_without_subtree_xml():
     assert prop["text"] == "opaque"
     assert prop["children"][0]["attributes"] == {"b": "2"}
     assert prop["children"][0]["tail"] == "tail"
+
+
+def test_local_geometry_decodes_values_without_inheriting_group_properties():
+    doc = load(
+        '<container><offset x="120" y="-50"/><rotationInfo angle="30"/>'
+        '<orgSz width="7200" height="3600"/><curSz width="3600" height="1800"/>'
+        '<flip horizontal="1" vertical="false"/><renderingInfo>'
+        '<transMatrix e1="1" e2="0" e3="120" e4="0" e5="1" e6="-50"/>'
+        '</renderingInfo><rect><offset x="5" y="10"/></rect></container>'
+    )
+    group = doc.sections[0].blocks[0]
+    assert group.geometry == {
+        "unit": "hwpunit",
+        "offset": {"x": 120, "y": -50},
+        "rotation": {"angle_degrees": 30},
+        "original_size": {"width": 7200, "height": 3600},
+        "current_size": {"width": 3600, "height": 1800},
+        "flip": {"horizontal": True, "vertical": False},
+        "transforms": [{"kind": "translation", "matrix": [1, 0, 120, 0, 1, -50]}],
+    }
+    assert group.children[0].geometry == {
+        "unit": "hwpunit",
+        "offset": {"x": 5, "y": 10},
+    }
+    rich = json.loads(doc.to_json(schema_version=2))
+    assert rich["nodes"][0]["geometry"] == group.geometry
+    with pytest.warns(DeprecationWarning):
+        legacy = json.loads(doc.to_json())
+    assert not any("geometry" in node for node in legacy["body"])
+
+
+def test_nonfinite_geometry_retains_source_without_json_nan():
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr(
+            "Contents/section0.xml",
+            "<sec><rect><renderingInfo>"
+            '<transMatrix e1="NaN" e2="0" e3="0" e4="0" e5="1" e6="0"/>'
+            "</renderingInfo></rect></sec>",
+        )
+    doc = openhanji.open(data.getvalue())
+    geometry = doc.sections[0].blocks[0].geometry
+    assert "transforms" not in geometry
+    assert geometry["unparsed"]["renderingInfo/transMatrix[0]"]["e1"] == "NaN"
+    assert doc.report.status == "partial"
+    source = doc.to_json(schema_version=2)
+    assert '"NaN"' in source and ": NaN" not in source
+    from openhanji.exceptions import UnknownRecordError
+
+    with pytest.raises(UnknownRecordError):
+        openhanji.open(data.getvalue(), strict=True)
+
+
+def test_caption_image_does_not_replace_owning_picture_dimensions_or_payload():
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr(
+            "Contents/section0.xml",
+            "<sec><p><run><pic>"
+            '<sz width="7200" height="3600"/><img binaryItemIDRef="outer"/>'
+            '<imgClip left="10" top="20" right="7000" bottom="3500"/>'
+            '<caption><subList><p><run><pic><sz width="100" height="50"/>'
+            '<img binaryItemIDRef="inner"/></pic></run></p></subList></caption>'
+            "</pic></run></p></sec>",
+        )
+        archive.writestr("BinData/outer.png", b"outer payload")
+        archive.writestr("BinData/inner.png", b"inner payload")
+    doc = openhanji.open(data.getvalue(), with_images=True)
+    outer, inner = list(doc.iter_images())
+    assert (outer.width, outer.height, outer.data) == (7200, 3600, b"outer payload")
+    assert (inner.width, inner.height, inner.data) == (100, 50, b"inner payload")
+    assert outer.source_resource == "outer" and inner.source_resource == "inner"
+    assert outer.geometry["crop"] == {
+        "left": 10,
+        "top": 20,
+        "right": 7000,
+        "bottom": 3500,
+    }
+
+
+@pytest.mark.parametrize(
+    "property_xml,tag",
+    [
+        ('<offset x="--1" y="2"/>', "offset"),
+        ('<sz width="-1" height="2"/>', "sz"),
+        ('<flip horizontal="yes"/>', "flip"),
+        ('<offset x="1"/><offset x="2"/>', "offset"),
+    ],
+)
+def test_invalid_or_duplicate_geometry_is_not_arbitrarily_selected(property_xml, tag):
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr(
+            "Contents/section0.xml", f"<sec><rect>{property_xml}</rect></sec>"
+        )
+    doc = openhanji.open(data.getvalue())
+    assert doc.report.status == "partial"
+    geometry = doc.sections[0].blocks[0].geometry
+    assert tag in geometry["unparsed"]
+    assert "offset" not in geometry
+    source = doc.to_json(schema_version=2)
+    assert json.loads(source)["nodes"][0]["geometry"] == geometry
+
+
+def test_unsigned_coordinate_encoding_is_retained_without_guessed_signed_placement():
+    doc = load(
+        '<rect><offset x="4294967295" y="-2"/>'
+        '<pos horzOffset="4294967294" vertOffset="3"/></rect>'
+    )
+    geometry = doc.sections[0].blocks[0].geometry
+    assert geometry["offset"] == {"x": 4294967295, "y": -2}
+    assert geometry["anchor"] == {"x": 4294967294, "y": 3}
+    assert geometry["unsigned_coordinates"] == ["offset.x", "anchor.x"]
+    assert "unparsed" not in geometry
