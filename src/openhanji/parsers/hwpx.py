@@ -156,7 +156,7 @@ class HwpxParser(BaseParser):
         ] = {}
         self._paragraph_end_runs: dict[int, Run] = {}
         self._chart_data: dict[int, ChartData] = {}
-        self._chart_expansion_bytes = 0
+        self._metadata_expansion_bytes = 0
         self._indexed_part_names: list[str] | None = None
         self._exact_part_names: set[str] = set()
         self._part_aliases: dict[str, str | None] = {}
@@ -353,8 +353,8 @@ class HwpxParser(BaseParser):
                 cost += len(
                     json.dumps(source_object, ensure_ascii=False).encode("utf-8")
                 )
-            self._chart_expansion_bytes += cost
-            if self._chart_expansion_bytes > self.max_document_bytes:
+            self._metadata_expansion_bytes += cost
+            if self._metadata_expansion_bytes > self.max_document_bytes:
                 raise NotSupportedError("Chart metadata expansion byte limit")
             if table is not None:
                 expanded_count += sum(1 for _ in table.iter())
@@ -603,7 +603,7 @@ class HwpxParser(BaseParser):
     ) -> Iterator[Section]:
         self.report = ExtractionReport()
         self._chart_data.clear()
-        self._chart_expansion_bytes = 0
+        self._metadata_expansion_bytes = 0
         self._indexed_part_names = None
         self._exact_part_names.clear()
         self._part_aliases.clear()
@@ -632,7 +632,7 @@ class HwpxParser(BaseParser):
             raise CorruptedFileError(f"Failed to parse {path}: {exc}") from exc
         finally:
             self._chart_data.clear()
-            self._chart_expansion_bytes = 0
+            self._metadata_expansion_bytes = 0
             self._indexed_part_names = None
             self._exact_part_names.clear()
             self._part_aliases.clear()
@@ -770,13 +770,13 @@ class HwpxParser(BaseParser):
         numbering_state = NumberingState(
             header_index.numbering_source, self._checkpoint, self.max_text_units
         )
-        numbering_bytes = 0
 
         def reserve_numbering(annotation: dict[str, object]) -> None:
-            nonlocal numbering_bytes
             self._checkpoint()
-            numbering_bytes += len(json.dumps(annotation).encode("utf-8"))
-            if numbering_bytes > self.max_document_bytes:
+            self._metadata_expansion_bytes += len(
+                json.dumps(annotation).encode("utf-8")
+            )
+            if self._metadata_expansion_bytes > self.max_document_bytes:
                 raise NotSupportedError("HWPX numbering metadata byte limit")
 
         body_index = 0

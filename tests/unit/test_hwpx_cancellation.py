@@ -185,4 +185,4 @@ def test_chart_cancellation_closes_archive_and_parser_can_be_reused(
     assert archives and all(archive.fp is None for archive in archives)
     parser.cancelled = None
     assert parser.parse(large_section(tmp_path, 2)).to_text() == "value\nvalue"
-    assert not parser._chart_data and parser._chart_expansion_bytes == 0
+    assert not parser._chart_data and parser._metadata_expansion_bytes == 0

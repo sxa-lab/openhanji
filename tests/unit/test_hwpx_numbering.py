@@ -214,3 +214,28 @@ def test_label_unit_limit_and_cancellation_inside_placeholder_expansion():
         annotations(NumberingState(idx, checkpoint), ["c"])
     assert exc.value is error
     assert calls == 3
+
+
+def test_parser_metadata_budget_failure_does_not_contaminate_reuse(tmp_path):
+    import zipfile
+
+    from openhanji.exceptions import NotSupportedError
+    from openhanji.parsers.hwpx import HwpxParser
+
+    header = (
+        '<head><numbering id="1"><paraHead level="1" start="1" '
+        'numFormat="DIGIT">^1.</paraHead></numbering><paraPr id="1">'
+        '<heading type="NUMBER" idRef="1" level="0"/></paraPr></head>'
+    )
+    section = "<sec>" + '<p paraPrIDRef="1"><run><t>x</t></run></p>' * 10 + "</sec>"
+    path = tmp_path / "budget.hwpx"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("Contents/header.xml", header)
+        archive.writestr("Contents/section0.xml", section)
+    parser = HwpxParser()
+    parser.max_document_bytes = len(header) + len(section) + 1
+    with pytest.raises(NotSupportedError, match="numbering metadata byte limit"):
+        parser.parse(path)
+    assert parser._metadata_expansion_bytes == 0
+    parser.max_document_bytes = 10000
+    assert parser.parse(path).sections[0].annotations[0]["label"] == "1."
