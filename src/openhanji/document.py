@@ -788,7 +788,10 @@ class Document:
                             continue
                         children = blocks(run.children)
                         text = run.text
-                        if run.children:
+                        if run.children and not (
+                            (run.semantic or {}).get("type") == "field_start"
+                            and (run.semantic or {}).get("field_type") == "MEMO"
+                        ):
                             label = str((run.semantic or {}).get("type", "content"))
                             content = Document(body=children).to_text(
                                 revision_view="all"

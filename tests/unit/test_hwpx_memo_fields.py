@@ -189,6 +189,28 @@ def test_comment_inside_table_cell_is_owned_without_rendering_as_cell_text():
     jsonschema.validate(json.loads(doc.to_json(schema_version=2)), SCHEMA)
 
 
+def test_revision_views_keep_owned_comment_text_out_of_body_exports():
+    from tests.unit.test_hwpx_revision_scopes import BEGIN, END, load
+
+    doc = load(
+        '<p><run><ctrl><fieldBegin id="7" type="MEMO"><subList>'
+        "<p><run><t>private comment</t></run></p></subList>"
+        "</fieldBegin></ctrl><t>visible</t>"
+        f"<t>{BEGIN}removed{END}</t>"
+        '<ctrl><fieldEnd beginIDRef="7"/></ctrl></run></p>'
+    )
+    before = doc.to_json(schema_version=2)
+    for view, expected in [
+        ("final", "visible"),
+        ("original", "visibleremoved"),
+        ("all", "visibleremoved"),
+    ]:
+        assert doc.to_text(revision_view=view) == expected
+        assert doc.to_markdown(revision_view=view) == expected
+    assert doc.to_json(schema_version=2) == before
+    assert "private comment" in before
+
+
 @pytest.mark.parametrize(
     "start,end,status",
     [
