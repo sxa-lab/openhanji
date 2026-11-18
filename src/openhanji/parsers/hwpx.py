@@ -44,7 +44,7 @@ from openhanji.parsers.hwpx_charts import (
     workbook_sources,
 )
 from openhanji.parsers.hwpx_numbering import (
-    UNVERIFIED_OWNERS,
+    NUMBERING_CONTAINERS,
     NumberingIndex,
     NumberingState,
 )
@@ -825,7 +825,7 @@ class HwpxParser(BaseParser):
                     self._checkpoint()
                     self._source_locations[id(element)] = location
                     tag = _strip_ns(element.tag)
-                    if tag in UNVERIFIED_OWNERS:
+                    if tag not in NUMBERING_CONTAINERS:
                         numbering_owned = False
                     if tag == "p":
                         paragraph = id(element)
@@ -839,7 +839,8 @@ class HwpxParser(BaseParser):
                             child,
                             f"{location}/{_strip_ns(child.tag)}[{child_index}]",
                             paragraph,
-                            numbering_owned,
+                            numbering_owned
+                            and (_strip_ns(child.tag) != "subList" or tag == "tc"),
                         )
                         if (
                             id(child) in revision_paragraphs

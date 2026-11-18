@@ -9,17 +9,8 @@ from dataclasses import dataclass, field
 from openhanji.parsers.hwpx_revision_metadata import revision_key
 from openhanji.parsers.numbering import NumberingCounters, NumberingLevel
 
-UNVERIFIED_OWNERS = frozenset(
-    {
-        "header",
-        "footer",
-        "footNote",
-        "endNote",
-        "caption",
-        "drawText",
-        "textBox",
-        "memo",
-    }
+NUMBERING_CONTAINERS = frozenset(
+    {"sec", "p", "run", "ctrl", "tbl", "tr", "tc", "subList"}
 )
 
 
@@ -100,7 +91,7 @@ class NumberingState(NumberingCounters):
                 checkpoint()
                 element, owned = pending.pop()
                 kind = tag(element)
-                if kind in UNVERIFIED_OWNERS:
+                if kind not in NUMBERING_CONTAINERS:
                     owned = False
                 if kind == "p":
                     collected.append((element, owned))
@@ -108,7 +99,10 @@ class NumberingState(NumberingCounters):
                     outlines.append(element.get("outlineShapeIDRef"))
                 elif kind in {"insertBegin", "deleteBegin", "insertEnd", "deleteEnd"}:
                     self.revision_context = True
-                pending.extend((child, owned) for child in reversed(element))
+                pending.extend(
+                    (child, owned and (tag(child) != "subList" or kind == "tc"))
+                    for child in reversed(element)
+                )
             paragraphs = collected
             outline_ids = outlines
         self.revision_context |= has_revisions

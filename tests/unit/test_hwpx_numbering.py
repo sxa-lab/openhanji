@@ -241,7 +241,7 @@ def test_parser_metadata_budget_failure_does_not_contaminate_reuse(tmp_path):
     assert parser.parse(path).sections[0].annotations[0]["label"] == "1."
 
 
-@pytest.mark.parametrize("owner", ["header", "footNote", "drawText"])
+@pytest.mark.parametrize("owner", ["header", "footNote", "drawText", "unknown"])
 def test_parser_source_walk_keeps_owned_numbering_out_of_body_counters(tmp_path, owner):
     import zipfile
 
