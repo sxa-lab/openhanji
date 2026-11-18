@@ -68,6 +68,14 @@ Missing, ambiguous or invalid workbook relationships remain explicit; external
 targets are recorded without fetching them. Malformed relationship XML preserves
 usable caches by default and fails in strict mode.
 
+HWP charts read the embedded `OOXMLChartContents` stream without executing OLE.
+Their `source_ref` identifies the native OLE record and matches its resource
+reference. The nested source part, raw component records and local geometry remain
+in chart metadata. Older `Contents`-only charts remain unsupported; incomplete
+caches retain available data on a drawing node. Embedded workbook relationships
+remain unresolved. Nested CFB, XML and generated metadata share finite limits;
+DTD declarations are rejected.
+
 `doc.blocks` is a flat, **ordered** list of all `Paragraph`, `Table`,
 and `ImageRef` nodes across all sections, in document order. This is
 the public property converters use to iterate the document.

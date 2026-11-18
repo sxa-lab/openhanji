@@ -228,3 +228,20 @@ def test_workbook_relationship_failures_preserve_unresolved_identity(
     assert sources[0]["status"] == status
     assert sources[0]["relationship_id"] == identifier
     assert "part" not in sources[0]
+
+
+def test_chart_table_checks_element_budget_before_constructing_rows(monkeypatch):
+    root = chart(cache("xVal", [(0, "1")]) + cache("yVal", [(0, "2")]))
+    before = ET.tostring(root)
+    created = 0
+    original = ET.SubElement
+
+    def track(*args, **kwargs):
+        nonlocal created
+        created += 1
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(ET, "SubElement", track)
+    with pytest.raises(NotSupportedError, match="expansion element limit"):
+        chart_table(root, max_elements=1)
+    assert created == 0 and ET.tostring(root) == before

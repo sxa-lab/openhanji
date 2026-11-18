@@ -147,6 +147,7 @@ def _make_parser(path: pathlib.Path, options: ParseOptions) -> _SectionParser:
         )
         hwp.cancelled = options.cancelled
         hwp.max_parts = options.limits.parts
+        hwp.max_xml_elements = options.limits.xml_elements
         return finish(hwp)
     hwpx = HwpxParser(
         strict=options.strict,

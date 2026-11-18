@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import codecs
+import json
 import logging
 import math
 import pathlib
 import re
 import struct
+import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
@@ -37,6 +39,7 @@ from openhanji.exceptions import (
     UnknownRecordError,
 )
 from openhanji.parsers.base import BaseParser
+from openhanji.parsers.hwp_charts import read_chart
 from openhanji.parsers.hwp_distribution import decode_distribution
 from openhanji.parsers.hwp_records import (
     Limits,
@@ -50,6 +53,7 @@ from openhanji.parsers.hwp_records import (
     text_tokens,
 )
 from openhanji.parsers.hwp_support import Asset, DocInfo
+from openhanji.parsers.hwpx_charts import chart_table
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +104,7 @@ class HwpParser(BaseParser):
 
     limits = Limits()
     max_parts = 10_000
+    max_xml_elements = 1_000_000
     cancelled: Callable[[], bool] | None = None
 
     def _poll_cancellation(self) -> bool:
@@ -235,6 +240,7 @@ class Context:
         self.version = 0
         self.total_bytes = 0
         self.total_records = 0
+        self.total_xml_elements = 0
         self.docinfo = b""
         self.block_index = 0
         self.assets: list[Asset] = []
@@ -1110,7 +1116,7 @@ class Context:
             "$ole",
         }
         if name not in geometry_types or (
-            name not in content_types and self.parser.strict
+            name not in content_types | {"$ole"} and self.parser.strict
         ):
             return self.unknown_drawing_component(node, name)
         if root and node.record.payload[:4] == node.record.payload[4:8]:
@@ -1166,6 +1172,19 @@ class Context:
         geometry["transforms"] = transforms
         if unparsed:
             geometry["unparsed"] = unparsed
+        if name == "$ole":
+            objects = [child for child in node.children if child.record.tag == 84]
+            if len(objects) > 1:
+                raise CorruptedFileError(f"{node.record.context}: duplicate OLE record")
+            if objects:
+                if any(child.record.tag != 84 for child in node.children):
+                    self.unsupported(
+                        node.record.context,
+                        "unsupported OLE child; raw records retained",
+                    )
+                chart = self.embedded_chart(objects[0], geometry, node)
+                if chart is not None:
+                    return [chart]
         if name not in content_types:
             return self.unknown_drawing_component(node, name, geometry)
         size = fallback_size if root else (width, height)
@@ -1229,6 +1248,137 @@ class Context:
                 )
             ]
         return blocks
+
+    def embedded_chart(
+        self, node: Node, geometry: dict[str, object], component: Node
+    ) -> Block | None:
+        reader = Reader(node.record.payload, node.record.context)
+        flags = reader.number("I")
+        reader.take(8)
+        reference = reader.number("H")
+        if (flags >> 16) & 63 == 2:
+            return None
+        if not 1 <= reference <= len(self.assets):
+            self.unsupported(node.record.context, "missing OLE BinData reference")
+            return None
+        entry = self.assets[reference - 1]
+        if entry.kind == 0:
+            return None
+        if entry.kind not in (1, 2) or entry.compression == 3:
+            self.unsupported(node.record.context, "unsupported OLE storage/compression")
+            return None
+        stem = f"bin{entry.storage_id:04x}"
+        paths = [
+            "/".join(path)
+            for path in self.ole.listdir()
+            if len(path) == 2
+            and path[0].casefold() == "bindata"
+            and path[1].casefold().split(".")[0] == stem
+            and (
+                entry.extension is None
+                or path[1].casefold() == stem + "." + entry.extension
+            )
+        ]
+        if len(paths) != 1:
+            self.unsupported(node.record.context, "missing or ambiguous OLE stream")
+            return None
+        path = paths[0]
+        if path not in self.asset_cache:
+            compressed = entry.compression == 1 or (
+                entry.compression == 0 and self.compressed
+            )
+            self.asset_cache[path] = self.read(path, compressed)
+
+        def checkpoint() -> None:
+            check_cancelled(self.parser._poll_cancellation)
+
+        try:
+            decoded = read_chart(
+                self.asset_cache[path],
+                max_part_bytes=self.parser.limits.stream_bytes,
+                max_document_bytes=self.parser.limits.document_bytes - self.total_bytes,
+                max_parts=self.parser.max_parts,
+                max_depth=self.parser.limits.depth,
+                max_elements=self.parser.max_xml_elements - self.total_xml_elements,
+                checkpoint=checkpoint,
+            )
+        except CorruptedFileError:
+            if self.parser.strict:
+                raise
+            self.unsupported(
+                node.record.context, "malformed embedded chart; raw records retained"
+            )
+            return None
+        if decoded is None:
+            return None
+        data, xml_bytes, elements = decoded
+        self.total_bytes += xml_bytes
+        self.total_xml_elements += elements
+        data["source_part"] = path + "/OOXMLChartContents"
+        data["source_object"] = {
+            "geometry": geometry,
+            "source_ref": node.record.context,
+            "raw_records": self.raw_records(component),
+        }
+        metadata = json.dumps(data, ensure_ascii=False)
+        self.total_bytes += len(metadata.encode("utf-8"))
+        if self.total_bytes > self.parser.limits.document_bytes:
+            raise NotSupportedError("Embedded chart metadata byte limit")
+        if data["workbooks"]:
+            self.unsupported(node.record.context, "unresolved embedded chart workbook")
+        template = chart_table(
+            ET.Element("chartSpace"),
+            data=data,
+            checkpoint=checkpoint,
+            max_elements=self.parser.max_xml_elements - self.total_xml_elements,
+        )
+        if template is None:
+            self.unsupported(
+                node.record.context,
+                "incomplete embedded chart cache; raw records retained",
+            )
+            return Drawing(
+                kind="unknown",
+                geometry=geometry,
+                source_ref=node.record.context,
+                source_properties={
+                    "chart_data": json.loads(metadata),
+                    "raw_records": self.raw_records(node),
+                },
+                index=self.next_index(),
+            )
+        self.total_xml_elements += sum(1 for _ in template.iter())
+        if self.total_xml_elements > self.parser.max_xml_elements:
+            raise NotSupportedError("Embedded chart expansion element limit")
+        rows = []
+        for row in template:
+            cells = []
+            for cell in row:
+                checkpoint()
+                text = "".join(t.text or "" for t in cell.iter("t"))
+                cells.append(
+                    Cell(
+                        blocks=[
+                            Paragraph(
+                                text=text,
+                                runs=[Run(text=text)],
+                                index=self.next_index(),
+                            )
+                        ]
+                    )
+                )
+            rows.append(Row(cells=cells))
+        for header_cell in rows[0].cells:
+            header_cell.is_header = True
+        result = Table(
+            rows=rows,
+            index=self.next_index(),
+            source_ref=node.record.context,
+            semantic=json.loads(metadata),
+            header_rows=(0,),
+            caption=template.get("caption"),
+        )
+        return result
 
     def embedded_picture(self, node: Node, size: tuple[int, int]) -> ImageRef:
         pr = Reader(node.record.payload, node.record.context)

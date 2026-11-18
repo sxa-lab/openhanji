@@ -295,7 +295,10 @@ class HwpxParser(BaseParser):
                                 source=path,
                             )
                     table = chart_table(
-                        chart_root, data=data, checkpoint=self._checkpoint
+                        chart_root,
+                        data=data,
+                        checkpoint=self._checkpoint,
+                        max_elements=self.max_xml_elements - expanded_count,
                     )
                     cost = len(json.dumps(data, ensure_ascii=False).encode("utf-8"))
                     cache[path] = (table, data, cost)

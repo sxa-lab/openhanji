@@ -216,6 +216,7 @@ def chart_table(
     *,
     data: ChartData | None = None,
     checkpoint: Callable[[], None] | None = None,
+    max_elements: int | None = None,
 ) -> ET.Element | None:
     """Render cached category/scatter/bubble data without inventing missing values."""
     chart = extract_chart(root, checkpoint=checkpoint) if data is None else data
@@ -232,6 +233,9 @@ def chart_table(
         roles.append("bubble")
         labels.append("Bubble size")
     rows = [["Series", *labels]]
+    row_elements = 1 + 4 * len(rows[0])
+    if max_elements is not None and 1 + row_elements > max_elements:
+        raise NotSupportedError("Chart expansion element limit")
     for number, item in enumerate(chart["series"], 1):
         if checkpoint is not None:
             checkpoint()
@@ -239,6 +243,11 @@ def chart_table(
         for index in sorted(indexes):
             if checkpoint is not None:
                 checkpoint()
+            if (
+                max_elements is not None
+                and 1 + (len(rows) + 1) * row_elements > max_elements
+            ):
+                raise NotSupportedError("Chart expansion element limit")
             if len(rows) >= MAX_CHART_POINTS:
                 raise NotSupportedError("Chart data row limit (50000)")
             rows.append(

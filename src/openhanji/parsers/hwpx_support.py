@@ -147,6 +147,8 @@ class BoundedXmlBuilder(ET.TreeBuilder):
         max_depth: int = 128,
         max_elements: int = 1_000_000,
         checkpoint: Callable[[], None] | None = None,
+        *,
+        context: str = "HWPX",
     ) -> None:
         super().__init__()
         self.max_depth = max_depth
@@ -154,6 +156,7 @@ class BoundedXmlBuilder(ET.TreeBuilder):
         self.depth = 0
         self.elements = 0
         self.checkpoint = checkpoint
+        self.context = context
 
     def start(self, tag: str, attrs: dict[str, str]) -> ET.Element:
         self.depth += 1
@@ -161,9 +164,13 @@ class BoundedXmlBuilder(ET.TreeBuilder):
         if self.checkpoint is not None and self.elements % 128 == 0:
             self.checkpoint()
         if self.depth > self.max_depth:
-            raise NotSupportedError(f"HWPX XML depth limit ({self.max_depth})")
+            raise NotSupportedError(
+                f"{self.context} XML depth limit ({self.max_depth})"
+            )
         if self.elements > self.max_elements:
-            raise NotSupportedError(f"HWPX XML element limit ({self.max_elements})")
+            raise NotSupportedError(
+                f"{self.context} XML element limit ({self.max_elements})"
+            )
         return super().start(tag, attrs)
 
     def end(self, tag: str) -> ET.Element:
@@ -172,7 +179,7 @@ class BoundedXmlBuilder(ET.TreeBuilder):
         return elem
 
     def doctype(self, name: str, pubid: str | None, system: str | None) -> None:
-        raise NotSupportedError("HWPX XML DTD declarations are unsupported")
+        raise NotSupportedError(f"{self.context} XML DTD declarations are unsupported")
 
 
 _GEOMETRY_FIELDS = {
