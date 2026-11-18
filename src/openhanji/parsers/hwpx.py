@@ -395,6 +395,12 @@ class HwpxParser(BaseParser):
     def _comment_anchor_links(
         self, root: ET.Element, source: str
     ) -> dict[int, dict[str, object]]:
+        for element in root.iter():
+            self._checkpoint()
+            if _strip_ns(element.tag) == "fieldBegin" and element.get("type") == "MEMO":
+                break
+        else:
+            return {}
         starts: dict[tuple[int, int], list[tuple[int, ET.Element]]] = {}
         ends: dict[tuple[int, int], list[tuple[int, ET.Element]]] = {}
         memos: list[tuple[int, int, ET.Element]] = []
@@ -415,16 +421,16 @@ class HwpxParser(BaseParser):
             tag = _strip_ns(element.tag)
             if tag in regions:
                 owner = id(element)
-            key = revision_key(
-                element.get("id") if tag == "fieldBegin" else element.get("beginIDRef")
-            )
             if tag == "fieldBegin":
+                key = revision_key(element.get("id"))
                 if key is not None:
                     starts.setdefault((owner, key), []).append((position, element))
                 if element.get("type") == "MEMO":
                     memos.append((owner, position, element))
-            elif tag == "fieldEnd" and key is not None:
-                ends.setdefault((owner, key), []).append((position, element))
+            elif tag == "fieldEnd":
+                key = revision_key(element.get("beginIDRef"))
+                if key is not None:
+                    ends.setdefault((owner, key), []).append((position, element))
             pending.extend((child, owner) for child in reversed(element))
             position += 1
         links: dict[int, dict[str, object]] = {}
