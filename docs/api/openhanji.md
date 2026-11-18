@@ -17,7 +17,7 @@ style: openhanji.ParagraphStyle
 Re-exported names: `open`, `Document`, `Section`, `Paragraph`, `Run`, `Table`, `Row`,
 `Cell`, `ImageRef`, `Drawing`, `Metadata`, `ParagraphStyle`, `ParseOptions`,
 `ResourceLimits`, `SectionProgress`, `SectionEvent`, `SectionStream`,
-`iter_sections`, `inspect_document`, `Resource`, `load_resources`,
+`iter_sections`, `inspect_document`, `Resource`, `ResourceReference`, `load_resources`,
 `OpenHanjiError`, `NotSupportedError`, `CorruptedFileError`, `UnknownRecordError`,
 `ProtectedDocumentError`, `ExtractionCancelledError`.
 
@@ -134,3 +134,21 @@ to gate version-specific behaviour in downstream code.
 >>> openhanji.__version__
 '0.1.0'
 ```
+
+## Embedded resources
+
+`load_resources(source, with_references=True)` returns deduplicated payloads with
+`Resource.references`. Each `ResourceReference` identifies the source part,
+object location, native object type, original reference ID and source order.
+HWP picture records and HWPX binary-item references are supported; references
+do not establish rendered placement. External targets are never fetched.
+
+```python
+for resource in openhanji.load_resources("document.hwpx", with_references=True):
+    for reference in resource.references:
+        print(resource.resource_id, reference.source_path, reference.source_ref)
+```
+
+The default `with_references=False` reads payloads without scanning body content.
+Reference scanning rejects missing or ambiguous embedded targets and applies the
+same resource limits. Use `source_ref` to match parsed nodes where available.

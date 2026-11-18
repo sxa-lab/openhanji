@@ -152,3 +152,133 @@ def test_hwpx_protection_manifest_rejected(tmp_path):
 def test_missing_input_keeps_file_not_found_error(tmp_path):
     with pytest.raises(FileNotFoundError):
         load_resources(tmp_path / "absent.hwpx")
+
+
+def test_hwpx_resource_references_preserve_occurrences_after_payload_dedup(tmp_path):
+    path = hwpx(
+        tmp_path,
+        {"BinData/image.png": PNG, "BinData/object.bin": PNG},
+        '<item id="image" href="../BinData/image.png" media-type="image/png"/>'
+        '<item id="object" href="../BinData/object.bin" '
+        'media-type="application/octet-stream"/>',
+    )
+    with zipfile.ZipFile(path) as archive:
+        entries = {name: archive.read(name) for name in archive.namelist()}
+    entries["Contents/section0.xml"] = (
+        b'<sec><p><run><pic><img binaryItemIDRef="image"/></pic>'
+        b'<pic><img binaryItemIDRef="image"/></pic>'
+        b'<ole binaryItemIDRef="object"/></run></p></sec>'
+    )
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in entries.items():
+            archive.writestr(name, data)
+    (resource,) = load_resources(path, with_references=True)
+    assert resource.payload == PNG
+    assert resource.source_paths == ("BinData/image.png", "BinData/object.bin")
+    assert [r.object_type for r in resource.references] == ["pic", "pic", "ole"]
+    assert [r.source_ref for r in resource.references] == [
+        "/sec/p[0]/run[0]/pic[0]",
+        "/sec/p[0]/run[0]/pic[1]",
+        "/sec/p[0]/run[0]/ole[2]",
+    ]
+    assert all(r.source_path == "Contents/section0.xml" for r in resource.references)
+    assert load_resources(path)[0].references == ()
+
+
+def test_hwp_picture_resource_reference_matches_source_record(tmp_path):
+    from tests.helpers.hwp_fixtures import anchor, picture
+
+    path = make_hwp(
+        tmp_path / "picture.hwp",
+        body={0: paragraph(anchor("gso ") + b"\r\0") + picture()},
+        docinfo=bindata(),
+        assets={"BinData/BIN0001.png": raw_deflate(PNG)},
+    )
+    (resource,) = load_resources(path, with_references=True)
+    assert len(resource.references) == 1
+    reference = resource.references[0]
+    assert reference.source_path == "BodyText/Section0"
+    assert reference.object_type == "picture"
+    assert reference.reference_id == "1"
+    assert "tag 85" in reference.source_ref
+    import openhanji
+
+    assert reference.source_ref == next(openhanji.open(path).iter_images()).source_ref
+
+
+@pytest.mark.parametrize("duplicate", [False, True])
+def test_resource_references_reject_missing_or_ambiguous_manifest_ids(
+    tmp_path, duplicate
+):
+    manifest = '<item id="x" href="../BinData/a" media-type="image/png"/>'
+    if duplicate:
+        manifest += '<item id="x" href="../BinData/b" media-type="image/png"/>'
+    path = hwpx(tmp_path, {"BinData/a": PNG, "BinData/b": PNG}, manifest)
+    with zipfile.ZipFile(path) as archive:
+        entries = {name: archive.read(name) for name in archive.namelist()}
+    reference = "x" if duplicate else "absent"
+    entries["Contents/section0.xml"] = (
+        f'<sec><pic><img binaryItemIDRef="{reference}"/></pic></sec>'
+    ).encode()
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in entries.items():
+            archive.writestr(name, data)
+    assert load_resources(path)[0].payload == PNG
+    with pytest.raises(CorruptedFileError, match="missing or ambiguous"):
+        load_resources(path, with_references=True)
+
+
+def test_resource_reference_count_has_a_document_limit(tmp_path):
+    path = hwpx(tmp_path, {"BinData/image.png": PNG})
+    with zipfile.ZipFile(path) as archive:
+        entries = {name: archive.read(name) for name in archive.namelist()}
+    entries["Contents/section0.xml"] = (
+        "<sec>" + '<pic><img binaryItemIDRef="image"/></pic>' * 3 + "</sec>"
+    ).encode()
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in entries.items():
+            archive.writestr(name, data)
+    with pytest.raises(NotSupportedError, match="reference count"):
+        load_resources(path, with_references=True, limits=ResourceLimits(records=2))
+
+
+def test_reference_order_follows_package_spine_across_deduplicated_paths(tmp_path):
+    path = tmp_path / "spine.hwpx"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(
+            "Contents/content.hpf",
+            "<package><manifest>"
+            '<item id="zero" href="section0.xml"/>'
+            '<item id="one" href="section1.xml"/>'
+            '<item id="a" href="../BinData/a" media-type="image/png"/>'
+            '<item id="b" href="../BinData/b" media-type="image/png"/>'
+            '</manifest><spine><itemref idref="one"/><itemref idref="zero"/>'
+            "</spine></package>",
+        )
+        archive.writestr(
+            "Contents/section0.xml", '<sec><pic><img binaryItemIDRef="a"/></pic></sec>'
+        )
+        archive.writestr(
+            "Contents/section1.xml", '<sec><pic><img binaryItemIDRef="b"/></pic></sec>'
+        )
+        archive.writestr("BinData/a", PNG)
+        archive.writestr("BinData/b", PNG)
+    (resource,) = load_resources(path, with_references=True)
+    assert [r.reference_id for r in resource.references] == ["b", "a"]
+    assert [r.source_path for r in resource.references] == [
+        "Contents/section1.xml",
+        "Contents/section0.xml",
+    ]
+
+
+def test_reference_scan_is_optional_and_rejects_malformed_sections(tmp_path):
+    path = hwpx(tmp_path, {"BinData/a": PNG})
+    with zipfile.ZipFile(path) as archive:
+        entries = {name: archive.read(name) for name in archive.namelist()}
+    entries["Contents/section0.xml"] = b"<sec>"
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in entries.items():
+            archive.writestr(name, data)
+    assert load_resources(path)[0].payload == PNG
+    with pytest.raises(CorruptedFileError):
+        load_resources(path, with_references=True)

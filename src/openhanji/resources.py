@@ -34,6 +34,17 @@ from openhanji.parsers.hwpx_support import _strip_ns
 
 
 @dataclass(frozen=True)
+class ResourceReference:
+    """An embedded payload occurrence, ordered within its document source."""
+
+    source_path: str
+    source_ref: str
+    object_type: str
+    reference_id: str
+    source_order: int = 0
+
+
+@dataclass(frozen=True)
 class Resource:
     payload: bytes
     resource_id: str
@@ -41,6 +52,7 @@ class Resource:
     format: str
     kind: Literal["image", "embedded"]
     source_paths: tuple[str, ...] = ()
+    references: tuple[ResourceReference, ...] = ()
 
 
 def _identify(data: bytes) -> tuple[str, Literal["image", "embedded"]]:
@@ -78,7 +90,113 @@ def _safe_path(path: str) -> None:
         raise CorruptedFileError(f"Unsafe resource path: {path}")
 
 
-def _hwpx(path: pathlib.Path, limits: ResourceLimits) -> list[tuple[str, bytes]]:
+def _hwpx_references(
+    parser: HwpxParser,
+    archive: zipfile.ZipFile,
+    names: list[str],
+    targets: set[str],
+    content: str | None,
+    manifest: ET.Element | None,
+    limits: ResourceLimits,
+) -> dict[str, list[ResourceReference]]:
+    name_set = set(names)
+    aliases: dict[str, set[str]] = {}
+    explicit: dict[str, set[str]] = {}
+    for target in targets:
+        stem = target.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        aliases.setdefault(stem, set()).add(target)
+        match = re.search(r"(\d+)", stem)
+        if match:
+            digits = match.group(1).lstrip("0") or "0"
+            aliases.setdefault(digits, set()).add(target)
+    if manifest is not None and content is not None:
+        for item in manifest.iter():
+            if _strip_ns(item.tag) != "item" or item.get("id") is None:
+                continue
+            candidates = explicit.setdefault(item.get("id", ""), set())
+            href = item.get("href", "")
+            parsed = urlsplit(href)
+            if parsed.scheme or parsed.netloc:
+                continue
+            target = (
+                href
+                if href in name_set
+                else posixpath.normpath(
+                    posixpath.join(posixpath.dirname(content), href)
+                )
+            )
+            _safe_path(target)
+            candidates.add(target)
+    result: dict[str, list[ResourceReference]] = {}
+    owners = {
+        "pic",
+        "ole",
+        "video",
+        "chart",
+        "rect",
+        "ellipse",
+        "polygon",
+        "curve",
+        "arc",
+        "line",
+        "container",
+        "gso",
+    }
+    spine: list[str] = []
+    if manifest is not None:
+        for item in manifest.iter():
+            if _strip_ns(item.tag) != "itemref" or not item.get("idref"):
+                continue
+            candidates = explicit.get(item.get("idref", ""), set())
+            if len(candidates) != 1 or not candidates <= name_set:
+                raise CorruptedFileError(
+                    "Missing or ambiguous resource section reference"
+                )
+            spine.append(next(iter(candidates)))
+    count = 0
+    position = 0
+    for source in parser._section_files(names, {"spine": spine}):
+        root = parser._read_xml(archive, source)
+        pending: list[tuple[ET.Element, str, tuple[str, str] | None]] = [
+            (root, "/" + _strip_ns(root.tag), None)
+        ]
+        while pending:
+            element, location, owner = pending.pop()
+            tag = _strip_ns(element.tag)
+            if tag in owners:
+                owner = (tag, location)
+            reference = element.get("binaryItemIDRef")
+            if reference is not None:
+                count += 1
+                if count > limits.records:
+                    raise NotSupportedError("Resource reference count limit")
+                candidates = explicit.get(reference, aliases.get(reference, set()))
+                if reference in explicit and not candidates:
+                    pass
+                elif len(candidates) != 1 or not candidates <= targets:
+                    raise CorruptedFileError(
+                        f"{source}: missing or ambiguous resource reference: "
+                        f"{reference}"
+                    )
+                else:
+                    target = next(iter(candidates))
+                    object_type, source_ref = owner or (tag, location)
+                    result.setdefault(target, []).append(
+                        ResourceReference(
+                            source, source_ref, object_type, reference, position
+                        )
+                    )
+            pending.extend(
+                (child, f"{location}/{_strip_ns(child.tag)}[{index}]", owner)
+                for index, child in reversed(list(enumerate(element)))
+            )
+            position += 1
+    return result
+
+
+def _hwpx(
+    path: pathlib.Path, limits: ResourceLimits, with_references: bool
+) -> list[tuple[str, bytes, tuple[ResourceReference, ...]]]:
     parser = HwpxParser()
     parser.max_parts = limits.parts
     parser.max_part_bytes = limits.part_bytes
@@ -95,6 +213,7 @@ def _hwpx(path: pathlib.Path, limits: ResourceLimits) -> list[tuple[str, bytes]]
             if name.lower().startswith("bindata/") and not name.endswith("/")
         }
         content = next((name for name in names if name.endswith("content.hpf")), None)
+        root = None
         if content:
             root = parser._read_xml(archive, content)
             for item in root.iter():
@@ -129,6 +248,11 @@ def _hwpx(path: pathlib.Path, limits: ResourceLimits) -> list[tuple[str, bytes]]
                 )
                 _safe_path(target)
                 targets.add(target)
+        references = (
+            _hwpx_references(parser, archive, names, targets, content, root, limits)
+            if with_references
+            else {}
+        )
         result = []
         total = 0
         for target in sorted(targets):
@@ -145,11 +269,13 @@ def _hwpx(path: pathlib.Path, limits: ResourceLimits) -> list[tuple[str, bytes]]
             total += len(data)
             if len(data) > limits.part_bytes or total > limits.document_bytes:
                 raise NotSupportedError("Resource byte limit")
-            result.append((target, data))
+            result.append((target, data, tuple(references.get(target, []))))
         return result
 
 
-def _hwp(path: pathlib.Path, limits: ResourceLimits) -> list[tuple[str, bytes]]:
+def _hwp(
+    path: pathlib.Path, limits: ResourceLimits, with_references: bool
+) -> list[tuple[str, bytes, tuple[ResourceReference, ...]]]:
     parser = HwpParser()
     parser.limits = Limits(
         stream_bytes=limits.part_bytes,
@@ -184,7 +310,8 @@ def _hwp(path: pathlib.Path, limits: ResourceLimits) -> list[tuple[str, bytes]]:
             if record.tag == 18
         ]
         policies: dict[str, bool] = {}
-        for entry in entries:
+        entry_paths: dict[int, str] = {}
+        for entry_index, entry in enumerate(entries, 1):
             if entry.kind == 0:
                 continue  # A link is not embedded and is never fetched.
             if entry.kind not in (1, 2) or entry.compression == 3:
@@ -217,6 +344,7 @@ def _hwp(path: pathlib.Path, limits: ResourceLimits) -> list[tuple[str, bytes]]:
                     "Conflicting HWP resource compression policies"
                 )
             policies[matches[0]] = compressed
+            entry_paths[entry_index] = matches[0]
         for name in names:
             if name and name[0].casefold() == "bindata":
                 target = "/".join(name)
@@ -225,40 +353,93 @@ def _hwp(path: pathlib.Path, limits: ResourceLimits) -> list[tuple[str, bytes]]:
                     raise CorruptedFileError(
                         f"Unindexed HWP resource has no compression policy: {target}"
                     )
+        references: dict[str, list[ResourceReference]] = {}
+        if with_references:
+            storage = "ViewText" if flags & 4 else "BodyText"
+            sections = sorted(
+                "/".join(name)
+                for name in names
+                if re.fullmatch(storage + r"/Section\d+", "/".join(name), re.IGNORECASE)
+            )
+            source_order = 0
+            for section in sections:
+                data = ctx.read(section, ctx.compressed, distribution=bool(flags & 4))
+                for record in ctx.record_list(data, section):
+                    source_order += 1
+                    if record.tag != 85:
+                        continue
+                    if len(record.payload) < 73:
+                        raise CorruptedFileError(
+                            f"{record.context}: truncated picture reference"
+                        )
+                    reference = struct.unpack_from("<H", record.payload, 71)[0]
+                    if not 1 <= reference <= len(entries):
+                        raise CorruptedFileError(
+                            f"{record.context}: missing BinData reference"
+                        )
+                    if entries[reference - 1].kind == 0:
+                        continue
+                    target = entry_paths[reference]
+                    references.setdefault(target, []).append(
+                        ResourceReference(
+                            section,
+                            record.context,
+                            "picture",
+                            str(reference),
+                            source_order,
+                        )
+                    )
         return [
-            (target, ctx.read(target, compressed))
+            (target, ctx.read(target, compressed), tuple(references.get(target, [])))
             for target, compressed in sorted(policies.items())
         ]
 
 
 def load_resources(
-    source: Input, *, limits: ResourceLimits | None = None
+    source: Input,
+    *,
+    limits: ResourceLimits | None = None,
+    with_references: bool = False,
 ) -> list[Resource]:
     """Load unique embedded bytes with all source paths; never fetch linked data.
 
     Limits cover input, container entries, expanded parts and aggregate decoded
-    bytes (including metadata). This is source extraction, not object association.
+    bytes (including metadata). Optional references cover HWP picture records
+    and HWPX binary-item references. They identify source occurrences, not
+    rendered placement, and do not decode embedded objects.
     """
     policy = limits or ResourceLimits()
     try:
         with input_path(source, policy.input_bytes) as path:
             payloads = (
-                _hwp(path, policy)
+                _hwp(path, policy, with_references)
                 if detect_format(path) == "hwp"
-                else _hwpx(path, policy)
+                else _hwpx(path, policy, with_references)
             )
     except FileNotFoundError:
         raise
     except (zipfile.BadZipFile, ET.ParseError, OSError, ValueError) as exc:
         raise CorruptedFileError(f"Cannot extract resources: {exc}") from exc
-    grouped: dict[str, tuple[bytes, list[str]]] = {}
-    for path_name, data in payloads:
+    grouped: dict[str, tuple[bytes, list[str], list[ResourceReference]]] = {}
+    for path_name, data, references in payloads:
         digest = hashlib.sha256(data).hexdigest()
         if digest not in grouped:
-            grouped[digest] = (data, [])
+            grouped[digest] = (data, [], [])
         grouped[digest][1].append(path_name)
+        grouped[digest][2].extend(references)
     result = []
-    for digest, (data, paths) in grouped.items():
+    for digest, (data, paths, source_references) in grouped.items():
         fmt, kind = _identify(data)
-        result.append(Resource(data, digest, paths[0], fmt, kind, tuple(paths)))
+        source_references.sort(key=lambda ref: ref.source_order)
+        result.append(
+            Resource(
+                data,
+                digest,
+                paths[0],
+                fmt,
+                kind,
+                tuple(paths),
+                tuple(source_references),
+            )
+        )
     return result
