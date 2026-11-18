@@ -282,3 +282,40 @@ def test_reference_scan_is_optional_and_rejects_malformed_sections(tmp_path):
     assert load_resources(path)[0].payload == PNG
     with pytest.raises(CorruptedFileError):
         load_resources(path, with_references=True)
+
+
+@pytest.mark.parametrize("reference", [1, 0, 2])
+def test_hwp_ole_resource_reference_uses_its_own_record_layout(tmp_path, reference):
+    import struct
+
+    from tests.helpers.hwp_fixtures import record
+
+    payload = struct.pack("<IiiH", 1, 7200, 0x000A0000, reference) + bytes(16)
+    path = make_hwp(
+        tmp_path / "embedded.hwp",
+        body={0: paragraph("body") + record(84, payload)},
+        docinfo=bindata(extension="ole"),
+        assets={"BinData/BIN0001.ole": raw_deflate(OLE)},
+    )
+    if reference != 1:
+        with pytest.raises(CorruptedFileError, match="missing BinData reference"):
+            load_resources(path, with_references=True)
+        assert load_resources(path)[0].payload == OLE
+        return
+    (resource,) = load_resources(path, with_references=True)
+    assert resource.payload == OLE
+    (occurrence,) = resource.references
+    assert occurrence.object_type == "ole" and occurrence.reference_id == "1"
+    assert occurrence.source_path == "BodyText/Section0"
+    assert "tag 84" in occurrence.source_ref
+
+
+def test_hwp_truncated_ole_reference_is_explicit(tmp_path):
+    from tests.helpers.hwp_fixtures import record
+
+    path = make_hwp(
+        tmp_path / "truncated.hwp",
+        body={0: paragraph("body") + record(84, bytes(13))},
+    )
+    with pytest.raises(CorruptedFileError, match="truncated ole reference"):
+        load_resources(path, with_references=True)

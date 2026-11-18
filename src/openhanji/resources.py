@@ -417,13 +417,15 @@ def _hwp(
                 data = ctx.read(section, ctx.compressed, distribution=bool(flags & 4))
                 for record in ctx.record_list(data, section):
                     source_order += 1
-                    if record.tag != 85:
+                    if record.tag not in {84, 85}:
                         continue
-                    if len(record.payload) < 73:
+                    offset = 12 if record.tag == 84 else 71
+                    object_type = "ole" if record.tag == 84 else "picture"
+                    if len(record.payload) < offset + 2:
                         raise CorruptedFileError(
-                            f"{record.context}: truncated picture reference"
+                            f"{record.context}: truncated {object_type} reference"
                         )
-                    reference = struct.unpack_from("<H", record.payload, 71)[0]
+                    reference = struct.unpack_from("<H", record.payload, offset)[0]
                     if not 1 <= reference <= len(entries):
                         raise CorruptedFileError(
                             f"{record.context}: missing BinData reference"
@@ -435,7 +437,7 @@ def _hwp(
                         ResourceReference(
                             section,
                             record.context,
-                            "picture",
+                            object_type,
                             str(reference),
                             source_order,
                         )
@@ -455,7 +457,7 @@ def load_resources(
     """Load unique embedded bytes with all source paths; never fetch linked data.
 
     Limits cover input, container entries, expanded parts and aggregate decoded
-    bytes (including metadata). Optional references cover HWP picture records
+    bytes (including metadata). Optional references cover HWP picture/OLE records
     and HWPX binary-item/chart-workbook references. They identify source occurrences,
     not rendered placement, and do not decode embedded objects.
     """
