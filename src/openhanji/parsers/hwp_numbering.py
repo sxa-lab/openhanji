@@ -1,0 +1,134 @@
+"""Native record adapters for source-order numbering annotations."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
+from openhanji.parsers.hwp_records import Reader, control_id
+from openhanji.parsers.hwp_support import DocInfo
+from openhanji.parsers.numbering import NumberingCounters, NumberingLevel
+
+if TYPE_CHECKING:
+    from openhanji.parsers.hwp import Node
+
+
+class HwpNumberingState(NumberingCounters):
+    def __init__(
+        self,
+        info: DocInfo,
+        checkpoint: Callable[[], None],
+        max_text_units: int,
+    ) -> None:
+        super().__init__(checkpoint, max_text_units)
+        self.info = info
+        self.outline_id: int | None = None
+        self.revision_context = False
+        self.ambiguous_context = False
+
+    def section(
+        self,
+        roots: list[Node],
+        source: str,
+        *,
+        context_complete: bool,
+        revision_context: bool,
+        reserve: Callable[[dict[str, object]], None],
+    ) -> list[dict[str, object]]:
+        if not self.info.numberings:
+            return []
+        outline_ids = []
+        pending = list(reversed(roots))
+        self.revision_context |= revision_context
+        while pending:
+            self.checkpoint()
+            node = pending.pop()
+            record = node.record
+            if record.tag == 71 and control_id(record.payload) == "secd":
+                reader = Reader(record.payload, record.context)
+                reader.take(18)
+                outline_ids.append(reader.number("H"))
+            if record.tag == 70:
+                self.revision_context = True
+            pending.extend(reversed(node.children))
+        outline_id = outline_ids[0] if len(outline_ids) == 1 else None
+        if outline_id != self.outline_id:
+            if outline_id is not None and 1 <= outline_id <= len(self.info.numberings):
+                if self.info.numberings[outline_id - 1].start > 0:
+                    self.outline = [None] * 10
+            self.outline_id = outline_id
+        result = []
+        stack = [(root, True) for root in reversed(roots)]
+        while stack:
+            self.checkpoint()
+            node, owned = stack.pop()
+            record = node.record
+            if record.tag == 66:
+                reader = Reader(record.payload, record.context)
+                reader.take(8)
+                shape_id = reader.number("H")
+                if not 0 <= shape_id < len(self.info.paras):
+                    self.ambiguous_context = True
+                else:
+                    shape = self.info.paras[shape_id]
+                    if shape.kind in (1, 2):
+                        is_outline = shape.kind == 1
+                        ref = outline_id if is_outline else shape.numbering
+                        key = "outline" if is_outline else f"number:{ref}"
+                        item: dict[str, object] = {
+                            "type": "numbering",
+                            "source": source,
+                            "source_ref": record.context,
+                            "label_basis": "source",
+                            "kind": "OUTLINE" if is_outline else "NUMBER",
+                            "shape_id": str(shape_id),
+                            "definition_id": str(ref or ""),
+                            "level": str(shape.level),
+                        }
+                        if not owned:
+                            status = "unsupported_owner"
+                            self.uncertain.add(key)
+                        elif (
+                            not context_complete
+                            or self.ambiguous_context
+                            or key in self.uncertain
+                        ):
+                            status = "missing_context"
+                        elif self.revision_context:
+                            status = "revision_context"
+                        elif ref is None or not 1 <= ref <= len(self.info.numberings):
+                            status = "unresolved_definition"
+                            self.uncertain.add(key)
+                        else:
+                            definition = self.info.numberings[ref - 1]
+                            levels: dict[int, NumberingLevel | None] = {
+                                i: NumberingLevel(
+                                    head.format,
+                                    {0: "DIGIT", 8: "HANGUL_SYLLABLE"}.get(
+                                        (head.flags >> 5) & 255, "UNSUPPORTED"
+                                    ),
+                                    head.start,
+                                )
+                                for i, head in enumerate(definition.levels)
+                            }
+                            status = self.advance(
+                                item, levels, shape.level, key, is_outline
+                            )
+                        item["status"] = status
+                        reserve(item)
+                        result.append(item)
+            if record.tag == 71:
+                name = control_id(record.payload)
+                if name == "tbl ":
+                    before_definition = True
+                    children = []
+                    for child in node.children:
+                        if child.record.tag == 77:
+                            before_definition = False
+                        children.append((child, owned and not before_definition))
+                    stack.extend(reversed(children))
+                else:
+                    stack.extend((child, False) for child in reversed(node.children))
+            else:
+                stack.extend((child, owned) for child in reversed(node.children))
+        return result

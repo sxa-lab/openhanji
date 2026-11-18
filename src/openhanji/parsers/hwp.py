@@ -41,6 +41,7 @@ from openhanji.exceptions import (
 from openhanji.parsers.base import BaseParser
 from openhanji.parsers.hwp_charts import read_chart
 from openhanji.parsers.hwp_distribution import decode_distribution
+from openhanji.parsers.hwp_numbering import HwpNumberingState
 from openhanji.parsers.hwp_records import (
     Limits,
     Reader,
@@ -168,6 +169,11 @@ class HwpParser(BaseParser):
                     ctx.unsupported,
                     ctx.version,
                 )
+                numbering_state = HwpNumberingState(
+                    ctx.info,
+                    lambda: check_cancelled(self._poll_cancellation),
+                    self.limits.text_units,
+                )
                 ctx.assets = ctx.info.assets
                 section_storage = "ViewText" if flags & 4 else "BodyText"
                 self.metadata = ctx.metadata()
@@ -200,6 +206,27 @@ class HwpParser(BaseParser):
                         cancelled=self._poll_cancellation,
                     )
                     section = Section(index=index, source_path=name)
+
+                    def reserve_numbering(item: dict[str, object]) -> None:
+                        ctx.total_bytes += len(json.dumps(item).encode("utf-8"))
+                        if ctx.total_bytes > self.limits.document_bytes:
+                            raise NotSupportedError("HWP numbering metadata byte limit")
+
+                    section.annotations.extend(
+                        numbering_state.section(
+                            roots,
+                            name,
+                            context_complete=(
+                                section_indices is None
+                                or all(
+                                    previous in section_indices
+                                    for previous in range(index)
+                                )
+                            ),
+                            revision_context=bool(flags & (1 << 14)),
+                            reserve=reserve_numbering,
+                        )
+                    )
                     section_fields: list[FieldState] = []
                     for node in roots:
                         if node.record.tag != 66:

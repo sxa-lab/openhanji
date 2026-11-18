@@ -67,6 +67,7 @@ class NumberLevel:
 @dataclass(frozen=True)
 class Numbering:
     levels: tuple[NumberLevel, ...]
+    start: int = 1
 
 
 @dataclass(frozen=True)
@@ -93,7 +94,7 @@ def numbering(record: Record, version: int) -> Numbering:
     if version >= 0x05010000:
         extended = [number_level(r) for _ in range(3)]
         levels.extend(replace(level, start=r.number("I")) for level in extended)
-    return Numbering(tuple(levels))
+    return Numbering(tuple(levels), start)
 
 
 class DocInfo:

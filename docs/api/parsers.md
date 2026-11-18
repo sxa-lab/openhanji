@@ -109,8 +109,8 @@ as table cells, with independent hyperlink scope.
 
 ### Source numbering annotations
 
-HWPX section annotations with `type="numbering"` retain the owning source
-paragraph, definition ID, zero-based source level and `label_basis="source"`.
+HWP and HWPX section annotations with `type="numbering"` retain the owning source
+paragraph (XML location or native record context), definition ID, zero-based source level and `label_basis="source"`.
 For verified digit and Hangul-syllable patterns, `status="resolved"` includes
 `counter`, `format`, `num_format` and `label`. Counters are per definition;
 outline counters continue across sections unless the source requests a restart.
