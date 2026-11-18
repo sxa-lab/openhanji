@@ -31,11 +31,11 @@ class DescribeStructure:
         from openhanji.document import Document
         assert isinstance(doc, Document)
 
-    def it_has_41_paragraphs(self, doc):
-        assert len(doc.paragraphs) == 41
+    def it_has_38_paragraphs(self, doc):
+        assert len(doc.paragraphs) == 38
 
-    def it_has_64_tables_including_chart_data(self, doc):
-        assert len(doc.tables) == 64
+    def it_has_67_tables_including_xml_and_ole_chart_data(self, doc):
+        assert len(doc.tables) == 67
 
     def it_has_106_blocks(self, doc):
         assert len(doc.blocks) == 106
@@ -129,14 +129,15 @@ class DescribeOutputFormats:
 
 class DescribeStrictMode:
 
-    def it_reports_unsupported_embedded_objects_in_strict_mode(self):
-        with pytest.raises(openhanji.UnknownRecordError, match="ole"):
-            openhanji.open(FIXTURE, strict=True)
+    def it_reads_recognized_embedded_charts_in_strict_mode(self):
+        assert openhanji.open(FIXTURE, strict=True).report.status == "complete"
 
-    def it_preserves_three_cached_charts_in_default_mode(self):
+    def it_preserves_each_xml_and_ole_chart_occurrence_in_default_mode(self):
         doc = openhanji.open(FIXTURE)
         charts = [t for t in doc.tables if (t.caption or "").startswith("Chart data")]
-        assert len(charts) == 3
+        assert len(charts) == 6
+        assert len({t.source_ref for t in charts}) == 6
+        assert sum("/OOXMLChartContents" in t.semantic["source_part"] for t in charts) == 3
         assert charts[0].rows[1].cells[0].text == "매출"
         assert charts[0].rows[1].cells[2].text == "55000"
 

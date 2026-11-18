@@ -37,6 +37,7 @@ from openhanji.exceptions import (
     UnknownRecordError,
 )
 from openhanji.parsers.base import BaseParser, HeadingDetection
+from openhanji.parsers.hwp_charts import read_chart
 from openhanji.parsers.hwpx_charts import (
     ChartData,
     chart_table,
@@ -249,7 +250,11 @@ class HwpxParser(BaseParser):
         logger.warning("%s", context)
 
     def _expand_charts(
-        self, root: ET.Element, zf: zipfile.ZipFile, names: list[str]
+        self,
+        root: ET.Element,
+        zf: zipfile.ZipFile,
+        names: list[str],
+        manifest: Mapping[str, str],
     ) -> None:
         cache: dict[str, tuple[ET.Element | None, ChartData | None, int]] = {}
         elements = list(root.iter())
@@ -257,10 +262,16 @@ class HwpxParser(BaseParser):
         name_set = set(names)
         for elem in elements:
             self._checkpoint()
-            if _strip_ns(elem.tag) != "chart":
+            tag = _strip_ns(elem.tag)
+            if tag not in {"chart", "ole"}:
                 continue
             try:
-                path = self._match_name(elem.get("chartIDRef", ""), names)
+                if tag == "ole":
+                    path = manifest.get(elem.get("binaryItemIDRef", ""))
+                    if path not in name_set:
+                        continue
+                else:
+                    path = self._match_name(elem.get("chartIDRef", ""), names)
             except CorruptedFileError:
                 if self.strict:
                     raise
@@ -272,16 +283,49 @@ class HwpxParser(BaseParser):
                 continue
             if path not in cache:
                 try:
-                    chart_root = self._read_xml(zf, path)
-                    data = extract_chart(chart_root, checkpoint=self._checkpoint)
-                    data["source_part"] = path
-                    data["workbooks"] = workbook_sources(
-                        chart_root,
-                        path,
-                        name_set,
-                        lambda part: self._read_xml(zf, part),
-                        checkpoint=self._checkpoint,
-                    )
+                    if tag == "ole":
+                        chunks = []
+                        size = 0
+                        with zf.open(path) as stream:
+                            while True:
+                                self._checkpoint()
+                                chunk = stream.read(
+                                    min(65536, self.max_part_bytes - size + 1)
+                                )
+                                if not chunk:
+                                    break
+                                size += len(chunk)
+                                if size > self.max_part_bytes:
+                                    raise NotSupportedError("HWPX OLE part byte limit")
+                                chunks.append(chunk)
+                        decoded = read_chart(
+                            b"".join(chunks),
+                            max_part_bytes=self.max_part_bytes,
+                            max_document_bytes=self.max_document_bytes
+                            - self._metadata_expansion_bytes,
+                            max_parts=self.max_parts,
+                            max_depth=self.max_xml_depth,
+                            max_elements=self.max_xml_elements - expanded_count,
+                            checkpoint=self._checkpoint,
+                        )
+                        if decoded is None:
+                            cache[path] = (None, None, 0)
+                            continue
+                        data, decoded_bytes, _ = decoded
+                        self._metadata_expansion_bytes += decoded_bytes
+                        data["source_part"] = path + "/" + data["source_part"]
+                        chart_root = ET.Element("chartSpace")
+                    else:
+                        chart_root = self._read_xml(zf, path)
+                        data = extract_chart(chart_root, checkpoint=self._checkpoint)
+                        data["source_part"] = path
+                        data["workbooks"] = workbook_sources(
+                            chart_root,
+                            path,
+                            name_set,
+                            lambda part: self._read_xml(zf, part),
+                            checkpoint=self._checkpoint,
+                        )
                     for workbook in data["workbooks"]:
                         if workbook["status"] == "malformed":
                             if self.strict:
@@ -868,7 +912,12 @@ class HwpxParser(BaseParser):
                         )
                     ),
                 )
-                self._expand_charts(section_xml, zf, names)
+                self._expand_charts(
+                    section_xml,
+                    zf,
+                    names,
+                    cast(Mapping[str, str], package["manifest"]),
+                )
                 self._revision_chunks.clear()
                 self._paragraph_end_runs.clear()
                 annotations = self._check_content(
