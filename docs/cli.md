@@ -89,7 +89,7 @@ openhanji info document.hwpx
 ```
 
 Output includes (when present): title, author, subject, keywords,
-created/modified dates, page count, plus paragraph / table / image
+created/modified dates, page count, plus paragraph / table / chart / image
 counts. Empty fields are omitted from the printout.
 
 Example output:

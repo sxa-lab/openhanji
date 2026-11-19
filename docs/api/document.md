@@ -58,26 +58,17 @@ diagnostics. Missing fields do not inherit guessed values from a parent group.
 
 ### Body ordering
 
-Charts with usable caches become tables. `Table.semantic` retains sparse point
-identities, category levels, formula text, the chart part and explicit workbook
-relationships. `source_object` retains the original marker's attributes,
-properties and local geometry; `source_ref` identifies that marker. Charts with
-incomplete caches retain available data in the section's `chart_data` annotation
-and report partial extraction. Formula text and embedded workbooks are not evaluated.
-Missing, ambiguous or invalid workbook relationships remain explicit; external
-targets are recorded without fetching them. Malformed relationship XML preserves
-usable caches by default and fails in strict mode.
+Charts retain source identity in `Chart.data`, including sparse cache points,
+category levels, formulas, source properties and explicit workbook relationships.
+Incomplete caches remain on chart nodes with partial diagnostics. External
+workbook targets are recorded without fetching or evaluating them. Malformed
+relationship XML preserves available caches by default and fails in strict mode.
+Native charts support recognized embedded `OOXMLChartContents` and legacy
+`Contents`/VtDataGrid archives; other layouts remain opaque. Original OLE bytes
+and source references remain available through resource extraction.
 
-HWP charts read the embedded `OOXMLChartContents` stream without executing OLE.
-Their `source_ref` identifies the native OLE record and matches its resource
-reference. The nested source part, raw component records and local geometry remain
-in chart metadata. Older `Contents`-only charts remain unsupported; incomplete
-caches retain available data on a drawing node. Embedded workbook relationships
-remain unresolved. Nested CFB, XML and generated metadata share finite limits;
-DTD declarations are rejected.
-
-`doc.blocks` is a flat, **ordered** list of all `Paragraph`, `Table`,
-and `ImageRef` nodes across all sections, in document order. This is
+`doc.blocks` is a flat, **ordered** list of `Paragraph`, `Table`,
+`Chart` and `ImageRef` nodes across all sections, in document order. This is
 the public property converters use to iterate the document.
 
 `blocks` only holds **top-level** items. Tables and images nested
@@ -87,7 +78,7 @@ in `doc.blocks`, `doc.tables`, or `doc.images`. Use `cell.blocks` (or
 
 ### Headers and footers
 
-`doc.headers` and `doc.footers` are `list[Paragraph | Table | ImageRef]`
+`doc.headers` and `doc.footers` are `list[Paragraph | Table | ImageRef | Drawing | Chart]`
 flattened across all sections. Most page headers/footers contain only
 paragraphs, but Hancom documents can include tables and images in
 header/footer regions — those are preserved here too.
@@ -208,7 +199,7 @@ for section in doc.sections:
 The filtered views on `Section` (`section.paragraphs`, `section.tables`,
 `section.images`) work the same as on `Document` but are scoped to that
 single section. `section.headers` / `section.footers` are
-`list[Paragraph | Table | ImageRef]` holding all blocks extracted from
+`list[Paragraph | Table | ImageRef | Drawing | Chart]` holding all blocks extracted from
 the header/footer regions of **this** section's pages.
 
 `source_path` is a string like `"Contents/section0.xml"`. It is `None`
@@ -356,7 +347,7 @@ formula.
 
 ### `Cell.blocks` is the canonical storage
 
-`Cell.blocks` is a `list[Paragraph | Table | ImageRef]` preserving
+`Cell.blocks` is a `list[Paragraph | Table | ImageRef | Drawing | Chart]` preserving
 **every** child block in document order, including nested tables and
 images. The convenience properties — `cell.paragraphs`, `cell.tables`,
 `cell.images` — are filtered views over `blocks`.

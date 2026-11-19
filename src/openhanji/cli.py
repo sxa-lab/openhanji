@@ -243,6 +243,7 @@ def info(path: pathlib.Path) -> None:
         [
             ("Paragraphs", str(len(doc.paragraphs))),
             ("Tables", str(len(doc.tables))),
+            ("Charts", str(len(doc.charts))),
             ("Images", str(len(doc.images))),
         ]
     )

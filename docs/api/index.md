@@ -8,7 +8,7 @@ version. Surrounding prose is hand-written.
 | Page | Covers |
 | ---- | ------ |
 | [openhanji](openhanji.md) | The top-level `openhanji.open()` entry point and version constant. |
-| [Document model](document.md) | `Document`, `Paragraph`, `Run`, `Table`/`Row`/`Cell`, `ImageRef`, `Metadata`, `ParagraphStyle`. |
+| [Document model](document.md) | `Document`, `Paragraph`, `Run`, `Table`/`Row`/`Cell`, `Chart`, `Drawing`, `ImageRef`, `Metadata`, `ParagraphStyle`. |
 | [Parsers](parsers.md) | `BaseParser` ABC and native HWP/HWPX implementations. |
 | [Converters](converters.md) | `to_markdown()` and `to_text()` functions. |
 | [Exceptions](exceptions.md) | `OpenHanjiError` and its subclasses. |
@@ -17,13 +17,13 @@ version. Surrounding prose is hand-written.
 ## Stability
 
 `openhanji.open()`, `Document`, `Paragraph`, `Run`, `Table`, `Row`,
-`Cell`, `ImageRef`, `Metadata`, `ParagraphStyle`, and the exception
-hierarchy are **stable public API**. Breaking changes ship behind a
-major version bump.
+`Cell`, `Chart`, `Drawing`, `ImageRef`, `Metadata`, `ParagraphStyle`, and the exception
+hierarchy are public API. Source-model changes must be documented and tested
+for source retention and export compatibility.
 
 `Document.blocks` is stable public API. It is the ordered flattened
 view converters iterate, and its element type
-(`Paragraph | Table | ImageRef`) is part of the contract.
+(`Paragraph | Table | Chart | ImageRef`) is part of the contract.
 
 `HwpxParser` and the parser internals (`HeaderIndex`, `CharShape`, the
 `_walk` / `_process_p` walker) are **internal**. They're documented

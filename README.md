@@ -96,9 +96,9 @@ openhanji extract 문서.hwpx --with-images
 ```
 
 ```bash
-#heading-detection - 제목 감지 전략 (기본값: auto)
+#heading-detection - 제목 감지 전략 (기본값: structural)
 openhanji extract 문서.hwpx --heading-detection structural  #구조적 신호만 사용
-openhanji extract 문서.hwpx --heading-detection none        #모든 단락을 BODY로 처리
+openhanji extract 문서.hwpx --heading-detection none        #제목 판별 안 함 (목록 정보 유지)
 ```
 
 ```bash
