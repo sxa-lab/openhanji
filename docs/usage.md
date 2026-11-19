@@ -117,7 +117,7 @@ is used only when expression text is unavailable.
 
 **Text boxes** retain paragraphs, nested tables and images at their source
 anchor. Complex notes likewise retain structured blocks. Cached category
-charts are extracted as labelled data tables. See [format coverage](formats.md)
+charts retain their identity in `doc.charts` and rich JSON. Readable exports project supported caches as labelled data tables. See [format coverage](formats.md)
 for limitations and strict-mode reporting.
 
 ## Images

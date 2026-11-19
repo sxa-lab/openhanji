@@ -30,7 +30,7 @@ objects, one per source section part (HWPX XML or native HWP section stream).
 HWPX follows package-spine order when available, with numeric filename order
 as a fallback. Sections represent source structure, not rendered pages.
 
-The flattened properties (`doc.paragraphs`, `doc.tables`, `doc.images`,
+The flattened properties (`doc.paragraphs`, `doc.tables`, `doc.charts`, `doc.images`,
 `doc.headers`, `doc.footers`) iterate across **all** sections. They are
 the right tool for document-wide queries.
 
@@ -38,7 +38,7 @@ the right tool for document-wide queries.
 
 `Section.blocks`, table cells, drawing children, captions and run-owned content
 retain their source ownership. These lists may include `Drawing` nodes in
-addition to paragraphs, tables and images. Use `doc.walk()` for recursive visits
+addition to paragraphs, tables, charts and images. Use `doc.walk()` for recursive visits
 across all regions and `doc.to_json(schema_version=2)` to export the rich model,
 including revision/source annotations. Flattened properties and schema 1 JSON do not expose every owned node.
 See [`to_json()`](#to_json) for schema selection.
@@ -398,6 +398,25 @@ above the table for simple tables, and as `<caption>` inside the
 HTML fallback for complex tables.
 
 ---
+
+## `Chart`
+
+::: openhanji.document.Chart
+
+`Chart.data` retains stored series, sparse category/value caches, formulas,
+source-part references and explicit workbook relationships. Unknown names,
+titles and chart types are not replaced with generated labels. Legacy
+`VtDataGrid` is a `storage_format`, not an inferred visual chart type.
+`source_ref`, `geometry` and `caption_blocks` retain the owning source occurrence.
+
+Charts appear in `doc.charts`, `doc.iter_charts()` and rich JSON as `type="chart"`.
+`doc.tables` / `iter_tables()` contain document tables only. This changes previous
+API counts and JSON v2 node kinds, which exposed chart caches as tables.
+Text/Markdown exports and legacy JSON deliberately project supported chart caches
+through `converters/charts.py`; their labels and generated rows are export
+content, never source-model nodes. Exporting does not mutate the source model.
+Incomplete caches remain available on `Chart.data` with partial diagnostics;
+no missing values or formula results are invented.
 
 ## `ImageRef`
 

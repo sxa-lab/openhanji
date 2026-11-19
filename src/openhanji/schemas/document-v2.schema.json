@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "OpenHanji document schema version 2",
-  "description": "Owned paragraph, table, image and drawing nodes. IDs and references must also be checked for uniqueness, ownership and resolution by consumers; JSON Schema validates structure only.",
+  "description": "Owned paragraph, table, chart, image and drawing source nodes. Generated chart-table exports are not source nodes.",
   "type": "object",
   "properties": {
     "schema_version": {
@@ -28,6 +28,9 @@
           },
           {
             "$ref": "#/$defs/drawing"
+          },
+          {
+            "$ref": "#/$defs/chart"
           }
         ]
       }
@@ -1006,6 +1009,77 @@
       },
       "required": [
         "unit"
+      ],
+      "additionalProperties": false
+    },
+    "chart": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/nodeId"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/nodeId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "part": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "location": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "part"
+          ],
+          "additionalProperties": false
+        },
+        "index": {
+          "type": "integer"
+        },
+        "caption_children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/nodeId"
+          }
+        },
+        "type": {
+          "const": "chart"
+        },
+        "geometry": {
+          "$ref": "#/$defs/geometry"
+        },
+        "data": {
+          "type": "object"
+        },
+        "caption": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "parent_id",
+        "source",
+        "index",
+        "caption_children",
+        "type",
+        "data",
+        "caption"
       ],
       "additionalProperties": false
     }

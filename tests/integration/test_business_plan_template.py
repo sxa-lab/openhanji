@@ -33,8 +33,8 @@ class DescribeStructure:
     def it_has_38_paragraphs(self, doc):
         assert len(doc.paragraphs) == 38
 
-    def it_has_67_tables_including_xml_and_ole_chart_data(self, doc):
-        assert len(doc.tables) == 67
+    def it_has_61_source_tables_separate_from_charts(self, doc):
+        assert len(doc.tables) == 61
 
     def it_has_106_blocks(self, doc):
         assert len(doc.blocks) == 106
@@ -133,12 +133,12 @@ class DescribeStrictMode:
 
     def it_preserves_each_xml_and_ole_chart_occurrence_in_default_mode(self):
         doc = openhanji.open(FIXTURE)
-        charts = [t for t in doc.tables if (t.caption or "").startswith("Chart data")]
+        charts = doc.charts
         assert len(charts) == 6
         assert len({t.source_ref for t in charts}) == 6
         caches = {"xml": [], "ole": []}
         for table in charts:
-            data = table.semantic
+            data = table.data
             kind = "ole" if "/OOXMLChartContents" in data["source_part"] else "xml"
             caches[kind].append(json.dumps(
                 {key: data[key] for key in ("chart_type", "title", "series")},
@@ -146,8 +146,8 @@ class DescribeStrictMode:
             ))
         assert len(caches["ole"]) == len(caches["xml"]) == 3
         assert sorted(caches["ole"]) == sorted(caches["xml"])
-        assert charts[0].rows[1].cells[0].text == "매출"
-        assert charts[0].rows[1].cells[2].text == "55000"
+        assert charts[0].data["series"][0]["name"] == "매출"
+        assert charts[0].data["series"][0]["values"]["0"] == "55000"
 
 
 class DescribeHeadingDetection:

@@ -52,7 +52,8 @@ def grid(values=None, rows=2, cols=2):
 
 def test_legacy_data_grid_keeps_series_categories_and_finite_values():
     result = read_legacy_grid(grid(), max_points=100, checkpoint=lambda: None)
-    assert result["chart_type"] == "legacyDataGrid"
+    assert result["storage_format"] == "legacyDataGrid"
+    assert result["chart_type"] == "" and result["chart_types"] == []
     assert result["series"][0]["name"] == "series"
     assert result["series"][0]["categories"] == {0: "category"}
     assert result["series"][0]["values"] == {0: "3.5"}

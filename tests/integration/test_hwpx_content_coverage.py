@@ -191,7 +191,11 @@ def test_cached_chart_values_preserve_sparse_point_indexes(tmp_path):
         )
         archive.writestr("Chart/chart1.xml", chart)
     doc = openhanji.open(path, strict=True)
-    rows = [[cell.text for cell in row.cells] for row in doc.tables[0].rows]
+    from openhanji.converters.charts import chart_to_table
+
+    assert not doc.tables
+    table = chart_to_table(doc.charts[0])
+    rows = [[cell.text for cell in row.cells] for row in table.rows]
     assert rows == [
         ["Series", "Category", "Value"],
         ["Revenue", "A", "10"],
@@ -315,16 +319,12 @@ def test_uncached_chart_keeps_available_values_and_formulas_without_evaluation(
             "</ser></scatterChart></plotArea></chart></chartSpace>",
         )
     doc = openhanji.open(path)
-    annotation = next(
-        a for a in doc.sections[0].annotations if a["element_type"] == "chart"
-    )
-    data = annotation["chart_data"]
+    data = doc.charts[0].data
     assert data["supported"] is False
     assert data["series"][0]["formulas"]["x"] == ["1+2"]
-    assert data["series"][0]["x"] == {} and data["series"][0]["y"] == {4: "9"}
+    assert data["series"][0]["x"] == {} and data["series"][0]["y"] == {"4": "9"}
     assert data["source_part"] == "Chart/chart.xml"
-    assert "1+2" not in annotation["xml"]
-    assert doc.to_text() == "before[chart]after"
+    assert doc.to_text() == "before\nafter"
     assert doc.report.status == "partial"
 
 
@@ -344,9 +344,7 @@ def test_repeated_uncached_chart_annotations_do_not_share_mutable_data(tmp_path)
             "</barChart></plotArea></chart></chartSpace>",
         )
     doc = openhanji.open(path)
-    annotations = [
-        a for a in doc.sections[0].annotations if a["element_type"] == "chart"
-    ]
+    annotations = [{"chart_data": chart.data} for chart in doc.charts]
     assert len(annotations) == 2
     annotations[0]["chart_data"]["series"][0]["formulas"]["values"].append("changed")
     assert annotations[1]["chart_data"]["series"][0]["formulas"]["values"] == [
@@ -433,16 +431,16 @@ def test_cached_chart_links_embedded_workbook_without_reading_or_evaluating_it(
         )
         archive.writestr("Data/book.xlsx", workbook)
     doc = openhanji.open(path, strict=True)
-    (source,) = doc.tables[0].semantic["workbooks"]
+    (source,) = doc.charts[0].data["workbooks"]
     assert source["status"] == "resolved" and source["part"] == "Data/book.xlsx"
-    assert doc.tables[0].rows[1].cells[2].text == "4"
+    assert doc.charts[0].data["series"][0]["values"]["0"] == "4"
     (resource,) = openhanji.load_resources(path, with_references=True)
     assert resource.payload == workbook
     (reference,) = resource.references
     assert reference.object_type == "chart_workbook"
     assert reference.source_path == "Contents/section0.xml"
     assert reference.source_ref == "/sec/p[0]/run[0]/chart[0]"
-    assert doc.tables[0].source_ref == reference.source_ref
+    assert doc.charts[0].source_ref == reference.source_ref
     assert reference.reference_id == "Chart/chart.xml"
     assert reference.via_parts == ("Chart/chart.xml", "Chart/_rels/chart.xml.rels")
 
@@ -468,14 +466,14 @@ def test_cached_chart_retains_its_original_caption_geometry_and_source_locations
             "</ser></barChart></plotArea></chart></chartSpace>",
         )
     doc = openhanji.open(path, strict=True)
-    chart = doc.tables[0]
+    chart = doc.charts[0]
     assert chart.source_ref == "/sec/p[0]/run[0]/chart[0]"
     assert chart.caption == "Source caption" and len(chart.caption_blocks) == 1
     assert chart.caption_blocks[0].source_ref.endswith(
         "/chart[0]/caption[0]/subList[0]/p[0]"
     )
-    assert chart.semantic["source_object"]["attributes"]["id"] == "original"
-    assert chart.semantic["source_object"]["geometry"]["size"] == {
+    assert chart.data["source_object"]["attributes"]["id"] == "original"
+    assert chart.data["source_object"]["geometry"]["size"] == {
         "width": 900,
         "height": 300,
     }
@@ -497,8 +495,8 @@ def test_malformed_chart_relationship_keeps_cached_values_and_strict_rejects(tmp
         )
         archive.writestr("Chart/_rels/chart.xml.rels", "<Relationships")
     doc = openhanji.open(path)
-    assert doc.tables[0].semantic["series"][0]["values"] == {"0": "4"}
-    assert doc.tables[0].semantic["workbooks"][0]["status"] == "malformed"
+    assert doc.charts[0].data["series"][0]["values"] == {"0": "4"}
+    assert doc.charts[0].data["workbooks"][0]["status"] == "malformed"
     assert doc.report.status == "partial"
     with pytest.raises(openhanji.CorruptedFileError, match="Malformed chart"):
         openhanji.open(path, strict=True)

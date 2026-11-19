@@ -35,12 +35,12 @@ def document(tmp_path, content=None, *, repeated=False, manifest=True):
 def test_ole_chart_retains_values_payload_and_each_source_occurrence(tmp_path):
     path, payload = document(tmp_path, repeated=True)
     doc = openhanji.open(path, strict=True)
-    assert len(doc.tables) == 2
-    first, second = doc.tables
+    assert len(doc.charts) == 2
+    first, second = doc.charts
     assert first.source_ref != second.source_ref
-    assert first.semantic["series"][0]["values"] == {"0": "3.5"}
-    assert first.semantic["source_part"] == "BinData/object.ole/Contents"
-    assert first.semantic["source_object"]["attributes"]["binaryItemIDRef"] == "object"
+    assert first.data["series"][0]["values"] == {"0": "3.5"}
+    assert first.data["source_part"] == "BinData/object.ole/Contents"
+    assert first.data["source_object"]["attributes"]["binaryItemIDRef"] == "object"
     assert doc.to_text().startswith("before\nChart data")
     assert doc.to_text().endswith("after")
     (resource,) = openhanji.load_resources(path, with_references=True)
@@ -66,7 +66,7 @@ def test_corrupt_ole_chart_reports_partial_and_strict_failure(tmp_path):
 def test_unresolved_or_unknown_ole_is_not_guessed_as_chart(tmp_path, manifest, content):
     path, _ = document(tmp_path, content, manifest=manifest)
     doc = openhanji.open(path)
-    assert not doc.tables
+    assert not doc.charts
     assert "[embedded object]" in doc.to_text()
     assert doc.report.status == "partial"
 
@@ -104,4 +104,4 @@ def test_ole_chart_cancellation_closes_archives_and_parser_is_reusable(
         assert caught.value is error
     assert archives and all(archive.fp is None for archive in archives)
     parser.cancelled = None
-    assert parser.parse(path).tables
+    assert parser.parse(path).charts

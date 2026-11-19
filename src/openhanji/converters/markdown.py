@@ -7,6 +7,7 @@ import html
 from collections.abc import Sequence
 
 from openhanji.document import (
+    Chart,
     Document,
     Drawing,
     ImageRef,
@@ -27,9 +28,12 @@ _HEADING_PREFIX = {
 
 
 def to_markdown(doc: Document) -> str:
+    doc = doc._chart_export_projection()
     parts: list[str] = []
 
-    def render(items: Sequence[Paragraph | Table | ImageRef | Drawing]) -> list[str]:
+    def render(
+        items: Sequence[Paragraph | Table | ImageRef | Drawing | Chart],
+    ) -> list[str]:
         result: list[str] = []
         for item in items:
             if isinstance(item, Drawing):
@@ -44,7 +48,7 @@ def to_markdown(doc: Document) -> str:
         return result
 
     def region(
-        name: str, items: Sequence[Paragraph | Table | ImageRef | Drawing]
+        name: str, items: Sequence[Paragraph | Table | ImageRef | Drawing | Chart]
     ) -> None:
         if not items:
             return
@@ -188,7 +192,9 @@ def _complex_table_to_html(table: Table) -> str:
     return "\n".join(lines)
 
 
-def _blocks_to_html(blocks: Sequence[Paragraph | Table | ImageRef | Drawing]) -> str:
+def _blocks_to_html(
+    blocks: Sequence[Paragraph | Table | ImageRef | Drawing | Chart],
+) -> str:
     parts: list[str] = []
     for block in blocks:
         if isinstance(block, Drawing):

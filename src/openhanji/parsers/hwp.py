@@ -17,9 +17,11 @@ from typing import Any
 
 import olefile
 
+from openhanji.converters.charts import chart_table
 from openhanji.diagnostics import ExtractionReport
 from openhanji.document import (
     Cell,
+    Chart,
     Document,
     Drawing,
     ImageRef,
@@ -54,11 +56,10 @@ from openhanji.parsers.hwp_records import (
     text_tokens,
 )
 from openhanji.parsers.hwp_support import Asset, DocInfo
-from openhanji.parsers.hwpx_charts import chart_table
 
 logger = logging.getLogger(__name__)
 
-Block = Paragraph | Table | ImageRef | Drawing
+Block = Paragraph | Table | ImageRef | Drawing | Chart
 
 
 @dataclass

@@ -108,7 +108,7 @@ def split_revision_scope(
                 raise NotSupportedError("Revision range spans a structural object")
             continue
         tag = element.tag.rsplit("}", 1)[-1]
-        if tag == "tbl" and object_ranges is not None:
+        if tag in {"tbl", "chart", "ole"} and object_ranges is not None:
             if boundary:
                 raise NotSupportedError("Object follows a paragraph-end revision")
             if stack:

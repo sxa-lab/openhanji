@@ -158,8 +158,9 @@ def read_legacy_grid(
             series.append(item)
         return {
             "type": "chart",
-            "chart_type": "legacyDataGrid",
-            "chart_types": ["legacyDataGrid"],
+            "chart_type": "",
+            "chart_types": [],
+            "storage_format": "legacyDataGrid",
             "title": "",
             "series": series,
             "supported": True,

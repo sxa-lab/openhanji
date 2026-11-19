@@ -127,7 +127,7 @@ def test_legacy_grid_chart_preserves_source_payload_and_ownership(tmp_path):
     path = document(tmp_path, payload)
     doc = openhanji.open(path, strict=True)
     (table,) = doc.tables
-    assert table.semantic["chart_type"] == "legacyDataGrid"
+    assert table.semantic["storage_format"] == "legacyDataGrid"
     assert table.semantic["source_part"] == "BinData/BIN0001.ole/Contents"
     assert table.semantic["series"][0]["values"] == {"0": "3.5"}
     assert "category\t3.5" in doc.to_text()

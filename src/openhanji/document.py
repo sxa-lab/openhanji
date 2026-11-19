@@ -40,7 +40,9 @@ class Run:
     font_face: str | None = None  # resolved Hangul font face
     href: str | None = None  # set when run is inside a HYPERLINK field
     semantic: dict[str, object] | None = None
-    children: list[Paragraph | Table | ImageRef | Drawing] = field(default_factory=list)
+    children: list[Paragraph | Table | ImageRef | Drawing | Chart] = field(
+        default_factory=list
+    )
 
     revision: dict[str, object] | None = None
 
@@ -100,7 +102,9 @@ class Paragraph:
 class Cell:
     col_span: int = 1
     row_span: int = 1
-    blocks: list[Paragraph | Table | ImageRef | Drawing] = field(default_factory=list)
+    blocks: list[Paragraph | Table | ImageRef | Drawing | Chart] = field(
+        default_factory=list
+    )
     row: int | None = None
     column: int | None = None
     is_header: bool | None = None
@@ -116,6 +120,10 @@ class Cell:
     @property
     def tables(self) -> list[Table]:
         return [b for b in flatten_drawings(self.blocks) if isinstance(b, Table)]
+
+    @property
+    def charts(self) -> list[Chart]:
+        return [b for b in flatten_drawings(self.blocks) if isinstance(b, Chart)]
 
     @property
     def images(self) -> list[ImageRef]:
@@ -151,7 +159,7 @@ class Table:
     source_ref: str | None = None
     header_rows: tuple[int, ...] | None = None
     repeat_header: bool = False
-    caption_blocks: list[Paragraph | Table | ImageRef | Drawing] = field(
+    caption_blocks: list[Paragraph | Table | ImageRef | Drawing | Chart] = field(
         default_factory=list
     )
     semantic: dict[str, object] | None = None
@@ -200,7 +208,7 @@ class ImageRef:
     format: str | None = None  # e.g. "png", "jpg", "bmp"
     source_ref: str | None = None
     source_resource: str | None = None
-    caption_blocks: list[Paragraph | Table | ImageRef | Drawing] = field(
+    caption_blocks: list[Paragraph | Table | ImageRef | Drawing | Chart] = field(
         default_factory=list
     )
 
@@ -223,8 +231,10 @@ class Drawing:
     """Owned drawing content; source properties do not imply rendered geometry."""
 
     kind: str = "shape"
-    children: list[Paragraph | Table | ImageRef | Drawing] = field(default_factory=list)
-    caption_blocks: list[Paragraph | Table | ImageRef | Drawing] = field(
+    children: list[Paragraph | Table | ImageRef | Drawing | Chart] = field(
+        default_factory=list
+    )
+    caption_blocks: list[Paragraph | Table | ImageRef | Drawing | Chart] = field(
         default_factory=list
     )
     width: int | None = None
@@ -248,15 +258,37 @@ class Drawing:
         }
 
 
+@dataclass
+class Chart:
+    """A source chart and its stored cache, without generated table content."""
+
+    data: dict[str, object] = field(default_factory=dict)
+    index: int = 0
+    source_ref: str | None = None
+    caption: str | None = None
+    caption_blocks: list[Paragraph | Table | ImageRef | Drawing | Chart] = field(
+        default_factory=list
+    )
+    geometry: dict[str, object] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "type": "chart",
+            "index": self.index,
+            "caption": self.caption,
+            "data": self.data,
+        }
+
+
 def flatten_drawings(
-    blocks: Sequence[Paragraph | Table | ImageRef | Drawing],
-) -> Iterator[Paragraph | Table | ImageRef]:
+    blocks: Sequence[Paragraph | Table | ImageRef | Drawing | Chart],
+) -> Iterator[Paragraph | Table | ImageRef | Chart]:
     """Project drawing wrappers transparently, without flattening table cells."""
     active: set[int] = set()
 
     def visit(
-        items: Sequence[Paragraph | Table | ImageRef | Drawing],
-    ) -> Iterator[Paragraph | Table | ImageRef]:
+        items: Sequence[Paragraph | Table | ImageRef | Drawing | Chart],
+    ) -> Iterator[Paragraph | Table | ImageRef | Chart]:
         for item in items:
             if isinstance(item, Drawing):
                 if id(item) in active:
@@ -273,9 +305,15 @@ def flatten_drawings(
 
 @dataclass
 class Section:
-    blocks: list[Paragraph | Table | ImageRef | Drawing] = field(default_factory=list)
-    headers: list[Paragraph | Table | ImageRef | Drawing] = field(default_factory=list)
-    footers: list[Paragraph | Table | ImageRef | Drawing] = field(default_factory=list)
+    blocks: list[Paragraph | Table | ImageRef | Drawing | Chart] = field(
+        default_factory=list
+    )
+    headers: list[Paragraph | Table | ImageRef | Drawing | Chart] = field(
+        default_factory=list
+    )
+    footers: list[Paragraph | Table | ImageRef | Drawing | Chart] = field(
+        default_factory=list
+    )
     index: int = 0
     source_path: str | None = None  # e.g. "Contents/section0.xml"
     annotations: list[dict[str, object]] = field(default_factory=list)
@@ -291,6 +329,10 @@ class Section:
     @property
     def tables(self) -> list[Table]:
         return [b for b in flatten_drawings(self.blocks) if isinstance(b, Table)]
+
+    @property
+    def charts(self) -> list[Chart]:
+        return [b for b in flatten_drawings(self.blocks) if isinstance(b, Chart)]
 
     @property
     def images(self) -> list[ImageRef]:
@@ -321,12 +363,20 @@ class Section:
         return d
 
 
-def _blocks_to_plain_text(blocks: list[Paragraph | Table | ImageRef | Drawing]) -> str:
+def _blocks_to_plain_text(
+    blocks: list[Paragraph | Table | ImageRef | Drawing | Chart],
+) -> str:
     parts: list[str] = []
     for block in flatten_drawings(blocks):
         if isinstance(block, Paragraph):
             if block.text:
                 parts.append(block.text)
+        elif isinstance(block, Chart):
+            from openhanji.converters.charts import chart_to_table
+
+            table = chart_to_table(block)
+            if table is not None:
+                parts.append(_blocks_to_plain_text([table]))
         elif isinstance(block, Table):
             if block.caption:
                 parts.append(block.caption)
@@ -368,7 +418,7 @@ class Document:
         self,
         metadata: Metadata | None = None,
         sections: list[Section] | None = None,
-        body: list[Paragraph | Table | ImageRef | Drawing] | None = None,
+        body: list[Paragraph | Table | ImageRef | Drawing | Chart] | None = None,
         report: ExtractionReport | None = None,
     ) -> None:
         self.report = report if report is not None else ExtractionReport()
@@ -409,15 +459,15 @@ class Document:
         ]
 
     @property
-    def headers(self) -> list[Paragraph | Table | ImageRef]:
+    def headers(self) -> list[Paragraph | Table | ImageRef | Chart]:
         return [b for s in self.sections for b in flatten_drawings(s.headers)]
 
     @property
-    def footers(self) -> list[Paragraph | Table | ImageRef]:
+    def footers(self) -> list[Paragraph | Table | ImageRef | Chart]:
         return [b for s in self.sections for b in flatten_drawings(s.footers)]
 
     @property
-    def blocks(self) -> list[Paragraph | Table | ImageRef]:
+    def blocks(self) -> list[Paragraph | Table | ImageRef | Chart]:
         """Flattened ordered list of all top-level blocks across all sections."""
         return [
             b
@@ -435,7 +485,7 @@ class Document:
         seen: set[int] = set()
 
         def visit(
-            blocks: list[Paragraph | Table | ImageRef | Drawing],
+            blocks: list[Paragraph | Table | ImageRef | Drawing | Chart],
             path: str,
             source: str | None,
             parent: str | None,
@@ -451,7 +501,7 @@ class Document:
                     yield from visit(
                         node.children, f"{node_id}/children", source, node_id
                     )
-                if isinstance(node, (Table, ImageRef, Drawing)):
+                if isinstance(node, (Table, ImageRef, Drawing, Chart)):
                     yield from visit(
                         node.caption_blocks, f"{node_id}/caption", source, node_id
                     )
@@ -628,9 +678,12 @@ class Document:
                         }
                         for ri, run in enumerate(visit.node.runs)
                     ]
-            if isinstance(visit.node, (ImageRef, Drawing)) and visit.node.geometry:
+            if (
+                isinstance(visit.node, (ImageRef, Drawing, Chart))
+                and visit.node.geometry
+            ):
                 value["geometry"] = visit.node.geometry
-            if isinstance(visit.node, (Table, ImageRef, Drawing)):
+            if isinstance(visit.node, (Table, ImageRef, Drawing, Chart)):
                 value["caption_children"] = [
                     f"{visit.node_id}/caption/{ci}"
                     for ci in range(len(visit.node.caption_blocks))
@@ -697,6 +750,11 @@ class Document:
             raise ValueError(f"Unsupported JSON schema version: {schema_version}")
         if mode not in self._JSON_MODES:
             raise ValueError(f"mode must be 'flat' or 'structured'; got {mode!r}")
+        projected = self._chart_export_projection()
+        if projected is not self:
+            return projected.to_json(
+                indent, mode=mode, schema_version=1, asset_policy=asset_policy
+            )
         from openhanji.compatibility import warn_legacy_json
 
         warn_legacy_json(mode, stacklevel=3)
@@ -728,6 +786,99 @@ class Document:
                 ]
         return json.dumps(data, ensure_ascii=False, indent=indent)
 
+    @property
+    def charts(self) -> list[Chart]:
+        return [
+            b
+            for section in self.sections
+            for b in flatten_drawings(section.blocks)
+            if isinstance(b, Chart)
+        ]
+
+    def iter_charts(self) -> Iterator[Chart]:
+        for visit in self.walk():
+            if isinstance(visit.node, Chart):
+                yield visit.node
+
+    def _chart_export_projection(self) -> Document:
+        from openhanji.converters.charts import chart_to_table
+
+        if not any(isinstance(v.node, Chart) for v in self.walk()):
+            return self
+
+        def blocks(
+            items: list[Paragraph | Table | ImageRef | Drawing | Chart],
+        ) -> list[Paragraph | Table | ImageRef | Drawing | Chart]:
+            result: list[Paragraph | Table | ImageRef | Drawing | Chart] = []
+            for item in items:
+                if isinstance(item, Chart):
+                    table = chart_to_table(item)
+                    if table is not None:
+                        result.extend(blocks([table]))
+                elif isinstance(item, Paragraph):
+                    runs = []
+                    for run in item.runs:
+                        children = blocks(run.children)
+                        text = run.text
+                        kind = (run.semantic or {}).get("type")
+                        if run.children and kind in {"footnote", "endnote"}:
+                            content = Document(body=children).to_text(
+                                revision_view="all"
+                            )
+                            text = f"[{kind}: {content}]"
+                        runs.append(replace(run, text=text, children=children))
+                    result.append(
+                        replace(
+                            item,
+                            text="".join(r.text for r in runs) if runs else item.text,
+                            runs=runs,
+                        )
+                    )
+                elif isinstance(item, Table):
+                    result.append(
+                        replace(
+                            item,
+                            caption_blocks=blocks(item.caption_blocks),
+                            rows=[
+                                replace(
+                                    row,
+                                    cells=[
+                                        replace(cell, blocks=blocks(cell.blocks))
+                                        for cell in row.cells
+                                    ],
+                                )
+                                for row in item.rows
+                            ],
+                        )
+                    )
+                elif isinstance(item, Drawing):
+                    result.append(
+                        replace(
+                            item,
+                            children=blocks(item.children),
+                            caption_blocks=blocks(item.caption_blocks),
+                        )
+                    )
+                else:
+                    result.append(
+                        replace(item, caption_blocks=blocks(item.caption_blocks))
+                    )
+            return result
+
+        return Document(
+            metadata=self.metadata,
+            report=self.report,
+            sections=[
+                replace(
+                    section,
+                    blocks=blocks(section.blocks),
+                    headers=blocks(section.headers),
+                    footers=blocks(section.footers),
+                )
+                for section in self.sections
+            ],
+        )
+
     def _revision_projection(self, view: str) -> Document:
         if view not in {"final", "original", "all"}:
             raise ValueError("revision_view must be final, original or all")
@@ -748,10 +899,10 @@ class Document:
             return self
 
         def blocks(
-            items: list[Paragraph | Table | ImageRef | Drawing],
+            items: list[Paragraph | Table | ImageRef | Drawing | Chart],
             object_ranges: dict[str, list[object]],
-        ) -> list[Paragraph | Table | ImageRef | Drawing]:
-            result: list[Paragraph | Table | ImageRef | Drawing] = []
+        ) -> list[Paragraph | Table | ImageRef | Drawing | Chart]:
+            result: list[Paragraph | Table | ImageRef | Drawing | Chart] = []
             join_reference: str | None = None
             joined_text: list[str] = []
             joined_runs: list[Run] = []
@@ -768,7 +919,7 @@ class Document:
 
             excluded = "delete" if view == "final" else "insert"
             for item in items:
-                if isinstance(item, Table) and any(
+                if isinstance(item, (Table, Chart)) and any(
                     isinstance(r, dict) and r.get("kind") == excluded
                     for r in object_ranges.get(item.source_ref or "", [])
                 ):
@@ -913,7 +1064,7 @@ class Document:
         )
 
 
-def _metadata_only(node: Paragraph | Table | ImageRef | Drawing) -> bool:
+def _metadata_only(node: Paragraph | Table | ImageRef | Drawing | Chart) -> bool:
     return (
         isinstance(node, Paragraph)
         and not node.text
@@ -934,7 +1085,7 @@ def _metadata_only(node: Paragraph | Table | ImageRef | Drawing) -> bool:
 
 @dataclass(frozen=True)
 class NodeVisit:
-    node: Paragraph | Table | ImageRef | Drawing
+    node: Paragraph | Table | ImageRef | Drawing | Chart
     node_id: str
     parent_id: str | None
     source_path: str | None

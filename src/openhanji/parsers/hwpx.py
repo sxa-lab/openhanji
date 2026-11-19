@@ -16,6 +16,7 @@ from typing import cast
 from openhanji.diagnostics import ExtractionReport
 from openhanji.document import (
     Cell,
+    Chart,
     Document,
     Drawing,
     ImageRef,
@@ -40,8 +41,8 @@ from openhanji.parsers.base import BaseParser, HeadingDetection
 from openhanji.parsers.hwp_charts import read_chart
 from openhanji.parsers.hwpx_charts import (
     ChartData,
-    chart_table,
     extract_chart,
+    validate_chart_cache,
     workbook_sources,
 )
 from openhanji.parsers.hwpx_numbering import (
@@ -247,14 +248,14 @@ class HwpxParser(BaseParser):
             raise UnknownRecordError(context)
         logger.warning("%s", context)
 
-    def _expand_charts(
+    def _index_charts(
         self,
         root: ET.Element,
         zf: zipfile.ZipFile,
         names: list[str],
         manifest: Mapping[str, str],
     ) -> None:
-        cache: dict[str, tuple[ET.Element | None, ChartData | None, int]] = {}
+        cache: dict[str, tuple[ChartData | None, int]] = {}
         elements = list(root.iter())
         expanded_count = len(elements)
         name_set = set(names)
@@ -306,8 +307,9 @@ class HwpxParser(BaseParser):
                             max_elements=self.max_xml_elements - expanded_count,
                             checkpoint=self._checkpoint,
                         )
+                        self._check_cancelled()
                         if decoded is None:
-                            cache[path] = (None, None, 0)
+                            cache[path] = (None, 0)
                             continue
                         data, decoded_bytes, _ = decoded
                         self._metadata_expansion_bytes += decoded_bytes
@@ -341,14 +343,9 @@ class HwpxParser(BaseParser):
                                 feature="chart",
                                 source=path,
                             )
-                    table = chart_table(
-                        chart_root,
-                        data=data,
-                        checkpoint=self._checkpoint,
-                        max_elements=self.max_xml_elements - expanded_count,
-                    )
+                    validate_chart_cache(data, self.max_text_units, self._checkpoint)
                     cost = len(json.dumps(data, ensure_ascii=False).encode("utf-8"))
-                    cache[path] = (table, data, cost)
+                    cache[path] = (data, cost)
                 except (ET.ParseError, CorruptedFileError) as exc:
                     if self.strict:
                         raise CorruptedFileError(
@@ -358,12 +355,9 @@ class HwpxParser(BaseParser):
                         "malformed_chart", f"Malformed chart part: {path}", source=path
                     )
                     logger.warning("Malformed chart part %s; data unavailable", path)
-                    cache[path] = (None, None, 0)
-            table, chart_data, cost = cache[path]
+                    cache[path] = (None, 0)
+            chart_data, cost = cache[path]
             original_attributes = dict(elem.attrib)
-            original_captions = [
-                child for child in elem if _strip_ns(child.tag) == "caption"
-            ]
             if chart_data is not None:
                 geometry, issues = geometry_properties(elem, self._checkpoint)
                 for issue in issues:
@@ -402,25 +396,34 @@ class HwpxParser(BaseParser):
             self._metadata_expansion_bytes += cost
             if self._metadata_expansion_bytes > self.max_document_bytes:
                 raise NotSupportedError("Chart metadata expansion byte limit")
-            if table is not None:
-                expanded_count += sum(1 for _ in table.iter())
-                if expanded_count > self.max_xml_elements:
-                    raise NotSupportedError(
-                        f"Chart expansion element limit ({self.max_xml_elements})"
-                    )
-                replacement = deepcopy(table)
-                elem.tag = replacement.tag
-                elem.attrib.clear()
-                elem.attrib.update(replacement.attrib)
-                if original_attributes.get("caption"):
-                    elem.set("caption", original_attributes["caption"])
-                original_caption_ids = {id(child) for child in original_captions}
-                for child in elem:
-                    if id(child) not in original_caption_ids:
-                        for removed in child.iter():
-                            self._checkpoint()
-                            self._source_locations.pop(id(removed), None)
-                elem[:] = list(replacement) + original_captions
+            if chart_data is not None and not chart_data["supported"]:
+                self._unsupported(
+                    "Incomplete or unsupported chart cache",
+                    feature="chart",
+                    source=path,
+                )
+
+    def _parse_chart(
+        self,
+        element: ET.Element,
+        index: int,
+        bindata: Mapping[str, tuple[bytes, str]] | None,
+        header_index: HeaderIndex | None,
+    ) -> Chart:
+        data = self._chart_data[id(element)]
+        captions = self._caption_blocks(element, bindata, header_index)
+        return Chart(
+            data=json.loads(json.dumps(data, ensure_ascii=False)),
+            index=index,
+            source_ref=self._source_locations.get(id(element)),
+            caption=Cell(blocks=captions).text.strip()
+            or element.get("caption")
+            or element.get("title"),
+            caption_blocks=captions,
+            geometry=deepcopy(
+                cast(dict[str, object], data["source_object"].get("geometry", {}))
+            ),
+        )
 
     def _revision_text_elements(
         self, paragraph: ET.Element
@@ -437,7 +440,7 @@ class HwpxParser(BaseParser):
                 yield None
             elif tag == "t":
                 yield child
-            elif tag == "tbl":
+            elif tag == "tbl" or id(child) in self._chart_data:
                 yield child
             elif tag in _REVISION_BOUNDARY_TAGS:
                 yield None
@@ -601,7 +604,8 @@ class HwpxParser(BaseParser):
             if (
                 formatting
                 or memo_field
-                or tag in _REVISION_TAGS | comment_tags | object_tags
+                or tag in _REVISION_TAGS | comment_tags
+                or (tag in object_tags and id(elem) not in self._chart_data)
             ):
                 kind = (
                     "revision"
@@ -719,7 +723,9 @@ class HwpxParser(BaseParser):
         """
         counter = 0
 
-        def visit_blocks(blocks: list[Paragraph | Table | ImageRef | Drawing]) -> None:
+        def visit_blocks(
+            blocks: list[Paragraph | Table | ImageRef | Drawing | Chart],
+        ) -> None:
             nonlocal counter
             for block in blocks:
                 if isinstance(block, ImageRef):
@@ -867,9 +873,9 @@ class HwpxParser(BaseParser):
                             source=str(annotation["source"]),
                             xml_path=str(annotation["source_ref"]),
                         )
-            blocks: list[Paragraph | Table | ImageRef | Drawing] = []
-            headers: list[Paragraph | Table | ImageRef | Drawing] = []
-            footers: list[Paragraph | Table | ImageRef | Drawing] = []
+            blocks: list[Paragraph | Table | ImageRef | Drawing | Chart] = []
+            headers: list[Paragraph | Table | ImageRef | Drawing | Chart] = []
+            footers: list[Paragraph | Table | ImageRef | Drawing | Chart] = []
             try:
                 section_xml = self._read_xml(zf, section_path)
                 self._chart_data.clear()
@@ -931,7 +937,7 @@ class HwpxParser(BaseParser):
                         )
                     ),
                 )
-                self._expand_charts(
+                self._index_charts(
                     section_xml,
                     zf,
                     names,
@@ -1279,12 +1285,12 @@ class HwpxParser(BaseParser):
     def _walk(
         self,
         elem: ET.Element,
-        body: list[Paragraph | Table | ImageRef | Drawing],
+        body: list[Paragraph | Table | ImageRef | Drawing | Chart],
         index: int,
         bindata: Mapping[str, tuple[bytes, str]] | None = None,
         header_index: HeaderIndex | None = None,
-        headers: list[Paragraph | Table | ImageRef | Drawing] | None = None,
-        footers: list[Paragraph | Table | ImageRef | Drawing] | None = None,
+        headers: list[Paragraph | Table | ImageRef | Drawing | Chart] | None = None,
+        footers: list[Paragraph | Table | ImageRef | Drawing | Chart] | None = None,
         fields: dict[str, str] | None = None,
     ) -> int:
         if fields is None:
@@ -1334,7 +1340,7 @@ class HwpxParser(BaseParser):
     def _parse_header_footer(
         self,
         elem: ET.Element,
-        target: list[Paragraph | Table | ImageRef | Drawing],
+        target: list[Paragraph | Table | ImageRef | Drawing | Chart],
         bindata: Mapping[str, tuple[bytes, str]] | None = None,
         header_index: HeaderIndex | None = None,
     ) -> None:
@@ -1378,12 +1384,12 @@ class HwpxParser(BaseParser):
     def _process_p(
         self,
         p: ET.Element,
-        body: list[Paragraph | Table | ImageRef | Drawing],
+        body: list[Paragraph | Table | ImageRef | Drawing | Chart],
         index: int,
         bindata: Mapping[str, tuple[bytes, str]] | None = None,
         header_index: HeaderIndex | None = None,
-        headers: list[Paragraph | Table | ImageRef | Drawing] | None = None,
-        footers: list[Paragraph | Table | ImageRef | Drawing] | None = None,
+        headers: list[Paragraph | Table | ImageRef | Drawing | Chart] | None = None,
+        footers: list[Paragraph | Table | ImageRef | Drawing | Chart] | None = None,
         fields: dict[str, str] | None = None,
     ) -> int:
         for block in self._parse_paragraph_blocks(
@@ -1401,11 +1407,11 @@ class HwpxParser(BaseParser):
         p: ET.Element,
         bindata: Mapping[str, tuple[bytes, str]] | None = None,
         header_index: HeaderIndex | None = None,
-        headers: list[Paragraph | Table | ImageRef | Drawing] | None = None,
-        footers: list[Paragraph | Table | ImageRef | Drawing] | None = None,
+        headers: list[Paragraph | Table | ImageRef | Drawing | Chart] | None = None,
+        footers: list[Paragraph | Table | ImageRef | Drawing | Chart] | None = None,
         fields: dict[str, str] | None = None,
-    ) -> list[Paragraph | Table | ImageRef | Drawing]:
-        blocks: list[Paragraph | Table | ImageRef | Drawing] = []
+    ) -> list[Paragraph | Table | ImageRef | Drawing | Chart]:
+        blocks: list[Paragraph | Table | ImageRef | Drawing | Chart] = []
         runs: list[Run] = []
         text_parts: list[str] = []
         style = self._detect_style(p, header_index)
@@ -1477,7 +1483,17 @@ class HwpxParser(BaseParser):
             label = _strip_ns(elem.tag).lower()
             note_blocks = self._parse_cell_blocks(elem, bindata, header_index)
             if note_blocks:
-                note_text = Document(body=note_blocks).to_text(revision_view="all")
+                note_document = Document(body=note_blocks)
+                if any(isinstance(v.node, Chart) for v in note_document.walk()):
+                    runs.append(
+                        Run(
+                            text="",
+                            children=note_blocks,
+                            semantic={"type": label, "number": elem.get("number")},
+                        )
+                    )
+                    return
+                note_text = note_document.to_text(revision_view="all")
                 append_text(f"[{label}: {note_text}]", None)
                 runs[-1].children = note_blocks
                 runs[-1].semantic = {
@@ -1521,7 +1537,7 @@ class HwpxParser(BaseParser):
                 "parameters": parameters,
                 "attributes": dict(child.attrib),
             }
-            children: list[Paragraph | Table | ImageRef | Drawing] = []
+            children: list[Paragraph | Table | ImageRef | Drawing | Chart] = []
             if start and child.get("type") == "MEMO":
                 for container in child:
                     if _strip_ns(container.tag) == "subList":
@@ -1564,6 +1580,9 @@ class HwpxParser(BaseParser):
                             },
                         )
                     )
+                elif id(child) in self._chart_data:
+                    flush_paragraph()
+                    blocks.append(self._parse_chart(child, 0, bindata, header_index))
                 elif ctag not in _SKIP_TAGS:
                     runs.append(
                         Run(
@@ -1626,6 +1645,9 @@ class HwpxParser(BaseParser):
                         "expression": expression,
                         "language": "hwp-script",
                     }
+                elif id(child) in self._chart_data:
+                    flush_paragraph()
+                    blocks.append(self._parse_chart(child, 0, bindata, header_index))
                 elif tag in {"ole", "chart", "video"}:
                     append_text(
                         "[embedded object]" if tag == "ole" else f"[{tag}]", fmt
@@ -1759,8 +1781,8 @@ class HwpxParser(BaseParser):
         elem: ET.Element,
         bindata: Mapping[str, tuple[bytes, str]] | None,
         header_index: HeaderIndex | None,
-    ) -> list[Paragraph | Table | ImageRef | Drawing]:
-        blocks: list[Paragraph | Table | ImageRef | Drawing] = []
+    ) -> list[Paragraph | Table | ImageRef | Drawing | Chart]:
+        blocks: list[Paragraph | Table | ImageRef | Drawing | Chart] = []
         for child in elem:
             if _strip_ns(child.tag) == "caption":
                 blocks.extend(self._parse_cell_blocks(child, bindata, header_index))
@@ -1827,10 +1849,6 @@ class HwpxParser(BaseParser):
             return None
 
         captions = self._caption_blocks(tbl, bindata, header_index)
-        semantic = json.loads(tbl.get("chartData", "null"))
-        chart_data = self._chart_data.get(id(tbl))
-        if isinstance(semantic, dict) and chart_data is not None:
-            semantic["source_object"] = deepcopy(chart_data["source_object"])
         return Table(
             rows=rows,
             index=index,
@@ -1845,7 +1863,6 @@ class HwpxParser(BaseParser):
             or tbl.get("caption")
             or tbl.get("title"),
             caption_blocks=captions,
-            semantic=semantic,
         )
 
     def _parse_cell_blocks(
@@ -1855,11 +1872,11 @@ class HwpxParser(BaseParser):
         header_index: HeaderIndex | None = None,
         *,
         exclude_caption: bool = False,
-    ) -> list[Paragraph | Table | ImageRef | Drawing]:
-        blocks: list[Paragraph | Table | ImageRef | Drawing] = []
+    ) -> list[Paragraph | Table | ImageRef | Drawing | Chart]:
+        blocks: list[Paragraph | Table | ImageRef | Drawing | Chart] = []
         fields: dict[str, str] = {}
 
-        def append_block(block: Paragraph | Table | ImageRef | Drawing) -> None:
+        def append_block(block: Paragraph | Table | ImageRef | Drawing | Chart) -> None:
             block.index = len(blocks)
             blocks.append(block)
 
@@ -1884,6 +1901,10 @@ class HwpxParser(BaseParser):
                         child, bindata, header_index, fields=fields
                     ):
                         append_block(block)
+                elif id(child) in self._chart_data:
+                    append_block(
+                        self._parse_chart(child, len(blocks), bindata, header_index)
+                    )
                 elif tag == "tbl":
                     table = self._parse_table(child, len(blocks), bindata, header_index)
                     if table:
@@ -1969,7 +1990,9 @@ class HwpxParser(BaseParser):
             },
         )
 
-    def _has_text(self, blocks: list[Paragraph | Table | ImageRef | Drawing]) -> bool:
+    def _has_text(
+        self, blocks: list[Paragraph | Table | ImageRef | Drawing | Chart]
+    ) -> bool:
         for block in blocks:
             if isinstance(block, Paragraph) and block.text.strip():
                 return True

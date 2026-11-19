@@ -3,9 +3,10 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
+from openhanji.converters.charts import chart_table
 from openhanji.exceptions import CorruptedFileError, NotSupportedError
 from openhanji.parsers import hwpx_charts
-from openhanji.parsers.hwpx_charts import chart_table, extract_chart
+from openhanji.parsers.hwpx_charts import extract_chart
 
 
 def chart(series, kind="scatterChart"):

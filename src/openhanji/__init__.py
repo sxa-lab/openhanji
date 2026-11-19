@@ -5,6 +5,7 @@ from typing import Literal
 
 from openhanji.document import (
     Cell,
+    Chart,
     Document,
     Drawing,
     ImageRef,
@@ -45,6 +46,7 @@ __all__ = [
     "SectionEvent",
     "SectionStream",
     "Document",
+    "Chart",
     "Drawing",
     "Section",
     "Paragraph",

@@ -190,7 +190,7 @@ def test_hwp_part_count_limit_precedes_parser_stream_reads(tmp_path, monkeypatch
         openhanji.open(path, options=ParseOptions(limits=ResourceLimits(parts=1)))
 
 
-def test_chart_expansion_obeys_configured_xml_element_budget():
+def test_chart_source_parsing_does_not_allocate_generated_table_elements():
     data = _archive(
         [
             (
@@ -204,9 +204,9 @@ def test_chart_expansion_obeys_configured_xml_element_budget():
             ),
         ]
     )
-    # Both XML inputs fit; the generated cached-data table exceeds twelve nodes.
-    with pytest.raises(NotSupportedError, match="Chart expansion element limit"):
-        openhanji.open(
-            data, options=ParseOptions(limits=ResourceLimits(xml_elements=12))
-        )
-    assert len(openhanji.open(data).tables) == 1
+    doc = openhanji.open(
+        data, options=ParseOptions(limits=ResourceLimits(xml_elements=12))
+    )
+    assert not doc.tables and len(doc.charts) == 1
+    assert len(list(doc.walk())) == 1
+    assert "A\t1" in doc.to_text()
