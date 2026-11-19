@@ -47,7 +47,7 @@ def chart_table(
         if checkpoint is not None:
             checkpoint()
         indexes = set().union(*(item[role].keys() for role in roles))
-        for index in sorted(indexes):
+        for index in sorted(indexes, key=int):
             if checkpoint is not None:
                 checkpoint()
             if (

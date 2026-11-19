@@ -139,10 +139,10 @@ def test_chart_in_caption_keeps_generated_rows_out_of_source_caption(tmp_path):
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr(
             "Contents/section0.xml",
-            '<sec><p><run><tbl><caption><subList><p><run><t>Source caption</t>'
+            "<sec><p><run><tbl><caption><subList><p><run><t>Source caption</t>"
             '<chart chartIDRef="Chart/chart.xml"/></run></p></subList></caption>'
-            '<tr><tc><p><run><t>body</t></run></p></tc></tr></tbl>'
-            '</run></p></sec>',
+            "<tr><tc><p><run><t>body</t></run></p></tc></tr></tbl>"
+            "</run></p></sec>",
         )
         archive.writestr("Chart/chart.xml", CHART)
     doc = openhanji.open(path, strict=True)
@@ -150,3 +150,26 @@ def test_chart_in_caption_keeps_generated_rows_out_of_source_caption(tmp_path):
     assert len(list(doc.iter_charts())) == 1
     assert "Chart data" not in doc.to_json(schema_version=2)
     assert "Chart data" in doc.to_markdown()
+
+
+def test_readable_chart_exports_keep_numeric_sparse_index_order():
+    import json
+
+    from openhanji.parsers.hwpx_charts import extract_chart
+    from tests.unit.test_chart_data import cache, chart
+
+    data = json.loads(
+        json.dumps(
+            extract_chart(
+                chart(
+                    cache("xVal", [(10, "ten"), (2, "two")])
+                    + cache("yVal", [(10, "100"), (2, "20")])
+                )
+            )
+        )
+    )
+    doc = openhanji.Document(body=[openhanji.Chart(data=data)])
+    before = doc.to_json(schema_version=2)
+    text = doc.to_text()
+    assert text.index("two\t20") < text.index("ten\t100")
+    assert doc.to_json(schema_version=2) == before
