@@ -114,7 +114,19 @@ def test_chart_cache_text_limit_is_enforced_during_parsing(tmp_path):
     from tests.unit.test_hwpx_ole_charts import document as chart_document
 
     path, _ = chart_document(tmp_path)
-    with pytest.raises(openhanji.NotSupportedError, match="text unit limit"):
+    with pytest.raises(
+        openhanji.NotSupportedError, match="Chart cache text unit limit"
+    ):
         openhanji.open(
             path, options=ParseOptions(limits=openhanji.ResourceLimits(text_units=2))
         )
+
+
+def test_chart_export_checks_ownership_before_projecting_captions():
+    chart = openhanji.Chart()
+    chart.caption_blocks.append(chart)
+    doc = openhanji.Document(body=[chart])
+    with pytest.raises(ValueError, match="multiple owners or a cycle"):
+        doc.to_text()
+    with pytest.raises(ValueError, match="multiple owners or a cycle"):
+        doc.to_json(schema_version=1)

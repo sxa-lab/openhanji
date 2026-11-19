@@ -1996,6 +1996,10 @@ class HwpxParser(BaseParser):
         for block in blocks:
             if isinstance(block, Paragraph) and block.text.strip():
                 return True
+            if isinstance(block, Chart) and (
+                block.data.get("title") or block.data.get("series")
+            ):
+                return True
             if isinstance(block, Table):
                 for row in block.rows:
                     for cell in row.cells:

@@ -74,8 +74,9 @@ def split_revision_scope(
 
     ``None`` denotes a structural interruption that an active range cannot span.
     Marker pairs may cross text elements, but the caller owns paragraph and
-    nested-content boundaries. ``object_ranges`` opts into whole-table ranges;
-    table cells remain separate text scopes. Unknown children invalidate the scope.
+    nested-content boundaries. ``object_ranges`` opts into whole-table and
+    recognized chart ranges; cells remain separate text scopes. Unknown children
+    invalidate the scope.
     ``allow_overlapping_kinds`` permits crossing insert/delete history when the
     closing marker does not delete a paragraph boundary. Same-kind crossings
     remain unsupported.

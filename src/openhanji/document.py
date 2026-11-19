@@ -803,7 +803,11 @@ class Document:
     def _chart_export_projection(self) -> Document:
         from openhanji.converters.charts import chart_to_table
 
-        if not any(isinstance(v.node, Chart) for v in self.walk()):
+        has_charts = False
+        for visit in self.walk():
+            if isinstance(visit.node, Chart):
+                has_charts = True
+        if not has_charts:
             return self
 
         def blocks(
