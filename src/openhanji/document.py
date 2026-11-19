@@ -371,12 +371,6 @@ def _blocks_to_plain_text(
         if isinstance(block, Paragraph):
             if block.text:
                 parts.append(block.text)
-        elif isinstance(block, Chart):
-            from openhanji.converters.charts import chart_to_table
-
-            table = chart_to_table(block)
-            if table is not None:
-                parts.append(_blocks_to_plain_text([table]))
         elif isinstance(block, Table):
             if block.caption:
                 parts.append(block.caption)

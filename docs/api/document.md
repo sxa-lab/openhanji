@@ -347,6 +347,9 @@ formula.
 
 ### `Cell.blocks` is the canonical storage
 
+`Cell.text` contains source text from paragraphs and actual tables; chart caches
+remain separate. Use document text/Markdown exports for generated chart tables.
+
 `Cell.blocks` is a `list[Paragraph | Table | ImageRef | Drawing | Chart]` preserving
 **every** child block in document order, including nested tables and
 images. The convenience properties — `cell.paragraphs`, `cell.tables`,

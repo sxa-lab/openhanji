@@ -130,3 +130,23 @@ def test_chart_export_checks_ownership_before_projecting_captions():
         doc.to_text()
     with pytest.raises(ValueError, match="multiple owners or a cycle"):
         doc.to_json(schema_version=1)
+
+
+def test_chart_in_caption_keeps_generated_rows_out_of_source_caption(tmp_path):
+    from tests.unit.test_hwp_charts import CHART
+
+    path = tmp_path / "compound-caption.hwpx"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(
+            "Contents/section0.xml",
+            '<sec><p><run><tbl><caption><subList><p><run><t>Source caption</t>'
+            '<chart chartIDRef="Chart/chart.xml"/></run></p></subList></caption>'
+            '<tr><tc><p><run><t>body</t></run></p></tc></tr></tbl>'
+            '</run></p></sec>',
+        )
+        archive.writestr("Chart/chart.xml", CHART)
+    doc = openhanji.open(path, strict=True)
+    assert doc.tables[0].caption == "Source caption"
+    assert len(list(doc.iter_charts())) == 1
+    assert "Chart data" not in doc.to_json(schema_version=2)
+    assert "Chart data" in doc.to_markdown()
