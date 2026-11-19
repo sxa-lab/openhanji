@@ -956,7 +956,7 @@ class Context:
         return result
 
     def caption_text(self, blocks: list[Block], context: str) -> str | None:
-        return Document(body=blocks).to_text() or None
+        return Cell(blocks=blocks).text or None
 
     def drawing_placement(
         self, node: Node, width: int, height: int
