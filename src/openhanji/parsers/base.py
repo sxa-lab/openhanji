@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import abc
 import pathlib
+import warnings
 from typing import Literal
 
 from openhanji.diagnostics import ExtractionReport
@@ -18,8 +19,16 @@ class BaseParser(abc.ABC):
         self,
         strict: bool = False,
         with_images: bool = False,
-        heading_detection: HeadingDetection = "auto",
+        heading_detection: HeadingDetection = "structural",
     ) -> None:
+        if heading_detection == "auto":
+            warnings.warn(
+                "heading_detection='auto' is deprecated and now aliases 'structural'; "
+                "font, size and style-name inference is no longer applied.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            heading_detection = "structural"
         self.report = ExtractionReport()
         self.strict = strict
         self.with_images = with_images

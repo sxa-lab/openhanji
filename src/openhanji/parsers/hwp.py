@@ -819,28 +819,8 @@ class Context:
         level = None
         if shape and shape.kind == 1 and shape.level < 6:
             level = shape.level + 1
-        elif style:
-            match = re.search(r"(?:heading|제목)\s*([1-6])", style.name, re.IGNORECASE)
-            if match:
-                level = int(match[1])
         if level:
             para.style = ParagraphStyle[f"HEADING{level}"]
-            return
-        if self.parser.heading_detection == "auto" and len(para.text) <= 120:
-            faces = {r.font_face for r in para.runs}
-            size = max((r.font_size or 0 for r in para.runs), default=0)
-            if "맑은 고딕" in faces:
-                return
-            heading_face = bool(
-                faces & {"HY헤드라인M", "HY헤드라인B", "HY울릉도M", "HY견고딕", "바탕"}
-            )
-            bold = any(r.bold for r in para.runs)
-            if heading_face:
-                level = 1 if size >= 14 else 2 if size >= 12 else None
-            elif bold:
-                level = 1 if size >= 18 else 2 if size >= 16 else None
-            if level:
-                para.style = ParagraphStyle[f"HEADING{level}"]
 
     def next_index(self) -> int:
         index = self.block_index

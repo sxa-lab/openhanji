@@ -49,7 +49,7 @@ class SectionProgress:
 class ParseOptions:
     strict: bool = False
     with_images: bool = False
-    heading_detection: Literal["auto", "structural", "none"] = "auto"
+    heading_detection: Literal["auto", "structural", "none"] = "structural"
     sections: tuple[int, ...] | None = None
     limits: ResourceLimits = field(default_factory=ResourceLimits)
     progress: Callable[[SectionProgress], None] | None = None
