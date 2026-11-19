@@ -9,7 +9,6 @@ import math
 import pathlib
 import re
 import struct
-import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
@@ -17,7 +16,6 @@ from typing import Any
 
 import olefile
 
-from openhanji.converters.charts import chart_table
 from openhanji.diagnostics import ExtractionReport
 from openhanji.document import (
     Cell,
@@ -56,6 +54,7 @@ from openhanji.parsers.hwp_records import (
     text_tokens,
 )
 from openhanji.parsers.hwp_support import Asset, DocInfo
+from openhanji.parsers.hwpx_charts import validate_chart_cache
 
 logger = logging.getLogger(__name__)
 
@@ -506,11 +505,15 @@ class Context:
                     destination.extend(self.control_paragraphs(ctrl, section))
                 elif name in {"fn  ", "en  "}:
                     content = self.control_paragraphs(ctrl, section)
-                    note = Document(body=content).to_text()
+                    note_document = Document(body=content)
+                    has_chart = any(
+                        isinstance(v.node, Chart) for v in note_document.walk()
+                    )
+                    note = "" if has_chart else note_document.to_text()
                     label = "footnote" if name == "fn  " else "endnote"
                     append_run(
                         Run(
-                            text=f"[{label}: {note}]",
+                            text="" if has_chart else f"[{label}: {note}]",
                             children=content,
                             semantic={"type": label, "source": ctrl.record.context},
                         )
@@ -1055,6 +1058,17 @@ class Context:
             blocks[0].caption = (
                 self.caption_text(captions, node.record.context) or description or None
             )
+        elif len(blocks) == 1 and isinstance(blocks[0], Chart):
+            chart = blocks[0]
+            chart.caption_blocks = captions
+            chart.caption = self.caption_text(captions, node.record.context)
+            source_object = chart.data["source_object"]
+            assert isinstance(source_object, dict)
+            source_object["control_description"] = description
+            source_object["control_record"] = {
+                "source": node.record.context,
+                "payload_hex": node.record.payload.hex(),
+            }
         elif len(blocks) == 1 and isinstance(blocks[0], Drawing):
             blocks[0].caption_blocks = captions
             blocks[0].source_properties["control_description"] = description
@@ -1075,7 +1089,7 @@ class Context:
                     index=self.next_index(),
                 )
             ]
-        if len(blocks) == 1 and isinstance(blocks[0], (Drawing, ImageRef)):
+        if len(blocks) == 1 and isinstance(blocks[0], (Drawing, ImageRef, Chart)):
             geometry = blocks[0].geometry
             previous = geometry.get("unparsed")
             geometry.update(placement)
@@ -1334,61 +1348,20 @@ class Context:
             raise NotSupportedError("Embedded chart metadata byte limit")
         if data["workbooks"]:
             self.unsupported(node.record.context, "unresolved embedded chart workbook")
-        template = chart_table(
-            ET.Element("chartSpace"),
-            data=data,
-            checkpoint=checkpoint,
-            max_elements=self.parser.max_xml_elements - self.total_xml_elements,
-        )
-        if template is None:
+        validate_chart_cache(data, self.parser.limits.text_units, checkpoint)
+        if not data["supported"]:
             self.unsupported(
                 node.record.context,
                 "incomplete embedded chart cache; raw records retained",
             )
-            return Drawing(
-                kind="unknown",
-                geometry=geometry,
-                source_ref=node.record.context,
-                source_properties={
-                    "chart_data": json.loads(metadata),
-                    "raw_records": self.raw_records(node),
-                },
-                index=self.next_index(),
-            )
-        self.total_xml_elements += sum(1 for _ in template.iter())
-        if self.total_xml_elements > self.parser.max_xml_elements:
-            raise NotSupportedError("Embedded chart expansion element limit")
-        rows = []
-        for row in template:
-            cells = []
-            for cell in row:
-                checkpoint()
-                text = "".join(t.text or "" for t in cell.iter("t"))
-                if len(text.encode("utf-16le")) // 2 > self.parser.limits.text_units:
-                    raise NotSupportedError("Embedded chart text unit limit")
-                cells.append(
-                    Cell(
-                        blocks=[
-                            Paragraph(
-                                text=text,
-                                runs=[Run(text=text)],
-                                index=self.next_index(),
-                            )
-                        ]
-                    )
-                )
-            rows.append(Row(cells=cells))
-        for header_cell in rows[0].cells:
-            header_cell.is_header = True
-        result = Table(
-            rows=rows,
-            index=self.next_index(),
+        cache = json.loads(metadata)
+        cache["source_object"]["geometry"] = geometry
+        return Chart(
+            data=cache,
+            geometry=geometry,
             source_ref=node.record.context,
-            semantic=json.loads(metadata),
-            header_rows=(0,),
-            caption=template.get("caption"),
+            index=self.next_index(),
         )
-        return result
 
     def embedded_picture(self, node: Node, size: tuple[int, int]) -> ImageRef:
         pr = Reader(node.record.payload, node.record.context)

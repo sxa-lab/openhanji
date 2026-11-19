@@ -64,14 +64,16 @@ def test_hwp_cached_chart_retains_values_formula_geometry_and_payload(tmp_path):
     path = document(tmp_path, payload)
     before = hashlib.sha256(path.read_bytes()).hexdigest()
     doc = openhanji.open(path, strict=True)
-    table = doc.tables[0]
-    assert table.semantic["series"][0]["x"] == {"4": "2"}
-    assert table.semantic["series"][0]["formulas"]["x"] == ["Sheet!A1"]
-    assert table.semantic["source_object"]["geometry"]["unit"] == "hwpunit"
+    table = doc.charts[0]
+    assert table.data["series"][0]["x"] == {"4": "2"}
+    assert table.data["series"][0]["formulas"]["x"] == ["Sheet!A1"]
+    assert table.data["source_object"]["geometry"]["unit"] == "hwpunit"
     assert doc.to_text().startswith("before\nChart data\n")
     assert doc.to_text().endswith("\nafter")
     assert "2\t9" in doc.to_text()
-    assert table.header_rows == (0,) and all(c.is_header for c in table.rows[0].cells)
+    assert not doc.tables
+    assert table.to_dict()["type"] == "chart"
+    assert "Chart data" not in doc.to_json(schema_version=2)
     (resource,) = openhanji.load_resources(path, with_references=True)
     assert resource.payload == payload
     assert resource.references[0].source_ref == table.source_ref
@@ -97,11 +99,7 @@ def test_incomplete_cache_retains_available_points_without_evaluating_formula(tm
     xml = CHART.replace('<numCache><pt idx="4"><v>2</v></pt></numCache>', "")
     path = document(tmp_path, chart_payload(tmp_path, xml))
     doc = openhanji.open(path)
-    data = next(
-        v.node.source_properties["chart_data"]
-        for v in doc.walk()
-        if isinstance(v.node, Drawing) and "chart_data" in v.node.source_properties
-    )
+    data = doc.charts[0].data
     assert data["series"][0]["formulas"]["x"] == ["Sheet!A1"]
     assert data["series"][0]["y"] == {"4": "9"}
     assert data["supported"] is False and doc.to_text() == "before\nafter"
@@ -112,7 +110,7 @@ def test_incomplete_cache_retains_available_points_without_evaluating_formula(tm
 def test_old_contents_only_chart_is_preserved_as_unsupported(tmp_path):
     path = document(tmp_path, chart_payload(tmp_path, "old chart data", "Contents"))
     doc = openhanji.open(path)
-    assert not doc.tables and doc.report.status == "partial"
+    assert not doc.charts and doc.report.status == "partial"
     assert doc.to_text() == "before\nafter"
     with pytest.raises(UnknownRecordError):
         openhanji.open(path, strict=True)
@@ -126,10 +124,10 @@ def test_legacy_grid_chart_preserves_source_payload_and_ownership(tmp_path):
     payload = storage.read_bytes()
     path = document(tmp_path, payload)
     doc = openhanji.open(path, strict=True)
-    (table,) = doc.tables
-    assert table.semantic["storage_format"] == "legacyDataGrid"
-    assert table.semantic["source_part"] == "BinData/BIN0001.ole/Contents"
-    assert table.semantic["series"][0]["values"] == {"0": "3.5"}
+    (table,) = doc.charts
+    assert table.data["storage_format"] == "legacyDataGrid"
+    assert table.data["source_part"] == "BinData/BIN0001.ole/Contents"
+    assert table.data["series"][0]["values"] == {"0": "3.5"}
     assert "category\t3.5" in doc.to_text()
     (resource,) = openhanji.load_resources(path, with_references=True)
     assert resource.payload == payload
@@ -186,7 +184,7 @@ def test_chart_xml_element_policy_reaches_native_parser(tmp_path):
                 limits=openhanji.ResourceLimits(xml_elements=2)
             ),
         )
-    assert HwpParser().parse(path).tables
+    assert HwpParser().parse(path).charts
 
 
 @pytest.mark.parametrize("callback_error", [False, True])
@@ -242,15 +240,17 @@ def test_native_chart_cancellation_closes_both_containers_and_allows_reuse(
     assert parser.parse(plain).to_text() == "plain"
 
 
-def test_chart_generated_table_is_included_in_xml_element_budget(tmp_path):
+def test_native_chart_does_not_allocate_export_tables_during_parsing(tmp_path):
     path = document(tmp_path, chart_payload(tmp_path))
-    with pytest.raises(NotSupportedError, match="expansion element limit"):
-        openhanji.open(
-            path,
-            options=openhanji.ParseOptions(
-                limits=openhanji.ResourceLimits(xml_elements=30)
-            ),
-        )
+    doc = openhanji.open(
+        path,
+        options=openhanji.ParseOptions(
+            limits=openhanji.ResourceLimits(xml_elements=30)
+        ),
+    )
+    assert len(doc.charts) == 1 and not doc.tables
+    assert len(list(doc.walk())) == 3
+    assert "2\t9" in doc.to_text()
 
 
 def test_embedded_ole_length_prefix_is_validated(tmp_path):
@@ -265,8 +265,7 @@ def test_embedded_ole_length_prefix_is_validated(tmp_path):
 def test_direct_cfb_chart_payload_does_not_require_length_wrapper(tmp_path):
     path = document(tmp_path, chart_payload(tmp_path)[4:])
     assert (
-        openhanji.open(path, strict=True).tables[0].semantic["chart_type"]
-        == "scatterChart"
+        openhanji.open(path, strict=True).charts[0].data["chart_type"] == "scatterChart"
     )
 
 
@@ -283,11 +282,11 @@ def test_native_chart_workbook_reference_count_is_bounded(tmp_path, monkeypatch)
 
 
 @pytest.mark.parametrize("value", ["A" * 20, "\U0001f642" * 9])
-def test_native_chart_cells_obey_utf16_text_unit_limit(tmp_path, value):
+def test_native_chart_cache_obeys_utf16_text_unit_limit(tmp_path, value):
     path = document(
         tmp_path, chart_payload(tmp_path, CHART.replace("<v>2</v>", f"<v>{value}</v>"))
     )
-    with pytest.raises(NotSupportedError, match="Embedded chart text unit limit"):
+    with pytest.raises(NotSupportedError, match="Chart cache text unit limit"):
         openhanji.open(
             path,
             options=openhanji.ParseOptions(
