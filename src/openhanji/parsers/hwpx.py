@@ -52,10 +52,8 @@ from openhanji.parsers.hwpx_numbering import (
 from openhanji.parsers.hwpx_resources import ResourceIndex
 from openhanji.parsers.hwpx_revision_metadata import RevisionMetadata, revision_key
 from openhanji.parsers.hwpx_support import (
-    _BODY_FONT_FACES,
     _BULLET_NUM_FORMATS,
     _EQUATION_TAGS,
-    _HEADING_FONT_FACES,
     _HEADING_STYLES,
     _INLINE_OBJECT_TAGS,
     _NOTE_TAGS,
@@ -149,7 +147,7 @@ class HwpxParser(BaseParser):
         self,
         strict: bool = False,
         with_images: bool = False,
-        heading_detection: HeadingDetection = "auto",
+        heading_detection: HeadingDetection = "structural",
         *,
         cancelled: Callable[[], bool] | None = None,
     ) -> None:
@@ -1747,16 +1745,6 @@ class HwpxParser(BaseParser):
                     ).outline_level
             if outline and outline in _HEADING_STYLES:
                 return _HEADING_STYLES[outline]
-            style_id = p.get("styleIDRef", "") or p.get("styleId", "")
-            style_name = header_index.styles.get(style_id, "") if header_index else ""
-            combined = (style_id + style_name).lower()
-            heading_match = re.search(r"(heading|head)\s*([1-6])", combined)
-            if heading_match:
-                return _HEADING_STYLES.get(
-                    heading_match.group(2), ParagraphStyle.HEADING1
-                )
-            if "head" in combined or "title" in combined:
-                return ParagraphStyle.HEADING1
         if header_index:
             pref = p.get("paraPrIDRef") or p.get("paraPrIdRef")
             list_kind = header_index.para_shapes.get(pref or "", ParaShape()).list_kind
@@ -1764,76 +1752,7 @@ class HwpxParser(BaseParser):
                 return ParagraphStyle.LIST_ORDERED
             if list_kind == "unordered":
                 return ParagraphStyle.LIST_UNORDERED
-        combined_for_list = (p.get("styleIDRef", "") or p.get("styleId", "")).lower()
-        if "list" in combined_for_list or "bullet" in combined_for_list:
-            return ParagraphStyle.LIST_UNORDERED
-        if self.heading_detection == "auto" and header_index:
-            inferred = self._infer_heading_from_runs(p, header_index)
-            if inferred:
-                return inferred
         return ParagraphStyle.BODY
-
-    def _infer_heading_from_runs(
-        self,
-        p: ET.Element,
-        header_index: HeaderIndex,
-    ) -> ParagraphStyle | None:
-        """Heuristic: infer heading level from dominant font size and face.
-
-        Use configured font-face candidates, size thresholds, and bold formatting
-        when structural heading information is unavailable. Restrict inference
-        to paragraphs shorter than 120 characters to reduce false positives.
-        """
-        # Collect all charPrIDRef references used by this paragraph's runs.
-        sizes: list[float] = []
-        is_heading_face = False
-        is_body_face = False
-        is_bold = False
-        total_text_len = 0
-
-        for run_elem in p.iter():
-            if _strip_ns(run_elem.tag) != "run":
-                continue
-            ref = run_elem.get("charPrIDRef")
-            shape = header_index.char_shapes.get(ref) if ref else None
-            if shape:
-                if shape.font_size:
-                    sizes.append(shape.font_size)
-                if shape.font_face and shape.font_face in _HEADING_FONT_FACES:
-                    is_heading_face = True
-                if shape.font_face and shape.font_face in _BODY_FONT_FACES:
-                    is_body_face = True
-                if shape.bold:
-                    is_bold = True
-            for t_elem in run_elem:
-                if _strip_ns(t_elem.tag) == "t":
-                    total_text_len += len(self._text_content(t_elem))
-
-        if not sizes or total_text_len > 120:
-            return None
-
-        if is_body_face:
-            return None
-
-        max_size = max(sizes)
-
-        if is_heading_face:
-            if max_size >= 14:
-                return ParagraphStyle.HEADING1
-            if max_size >= 12:
-                return ParagraphStyle.HEADING2
-            # Heading face below 12pt is usually annotation-sized, not a heading.
-            return None
-        # Without a heading face, size alone is ambiguous; require bold too.
-        # 10-11pt is Hancom's default body size, but some templates use
-        # 16pt non-bold body text.
-        if not is_bold:
-            return None
-        if max_size >= 18:
-            return ParagraphStyle.HEADING1
-        if max_size >= 16:
-            return ParagraphStyle.HEADING2
-        return None
 
     def _caption_blocks(
         self,

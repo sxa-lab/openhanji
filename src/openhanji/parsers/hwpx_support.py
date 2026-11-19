@@ -82,24 +82,6 @@ _HEADING_STYLES = {
     "6": ParagraphStyle.HEADING6,
 }
 
-# Font faces considered heading candidates by the optional heading heuristic.
-_HEADING_FONT_FACES = frozenset(
-    {
-        "HY헤드라인M",
-        "HY헤드라인B",
-        "HY울릉도M",
-        "HY견고딕",
-        "바탕",
-    }
-)
-
-# Font faces excluded from heading inference, regardless of size or weight.
-_BODY_FONT_FACES = frozenset(
-    {
-        "맑은 고딕",
-    }
-)
-
 _SPACE_TAGS = frozenset({"tab", "nbSpace", "fwSpace"})
 
 _SKIP_TAGS = frozenset(

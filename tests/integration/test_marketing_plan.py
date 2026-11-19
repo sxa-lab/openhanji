@@ -57,13 +57,13 @@ class DescribeStructure:
 
 class DescribeHeadings:
 
-    def it_detects_26_non_body_paragraphs(self, doc):
+    def it_retains_24_source_structural_paragraphs(self, doc):
         non_body = [p for p in doc.paragraphs if p.style != ParagraphStyle.BODY]
-        assert len(non_body) == 26
+        assert len(non_body) == 24
 
-    def it_detects_24_headings(self, doc):
+    def it_retains_22_source_outline_headings(self, doc):
         headings = [p for p in doc.paragraphs if p.style.value.startswith("HEADING")]
-        assert len(headings) == 24
+        assert len(headings) == 22
 
     def it_keeps_native_outline_hierarchy(self, doc):
         styles = {p.text: p.style for p in doc.paragraphs}

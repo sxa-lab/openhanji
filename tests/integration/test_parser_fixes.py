@@ -1,7 +1,7 @@
 """Regression tests for parser fixes:
 - para.text preserves leading/trailing whitespace from runs
 - _has_text recurses into nested cell blocks
-- heading inference from font size + face heuristics
+- stored formatting without inferred heading semantics
 """
 
 import pathlib
@@ -46,35 +46,30 @@ class DescribeParaTextWhitespace:
             assert para.text == joined
 
 
-class DescribeHeadingInference:
+class DescribeStoredHeadingMetadata:
 
-    def it_infers_h1_from_large_heading_font(self):
+    def it_retains_large_font_text_as_body(self):
         doc = openhanji.open(FONT_FIXTURE)
-        h1 = [p for p in doc.paragraphs if p.style == ParagraphStyle.HEADING1]
-        assert len(h1) == 1
-        assert "대분류 제목" in h1[0].text
+        paragraph = next(p for p in doc.paragraphs if "대분류 제목" in p.text)
+        assert paragraph.style == ParagraphStyle.BODY
+        assert paragraph.runs[0].font_size is not None
 
-    def it_infers_h2_from_medium_heading_font(self):
+    def it_retains_medium_font_text_as_body(self):
         doc = openhanji.open(FONT_FIXTURE)
-        h2 = [p for p in doc.paragraphs if p.style == ParagraphStyle.HEADING2]
-        assert len(h2) == 1
-        assert "중분류 제목" in h2[0].text
+        paragraph = next(p for p in doc.paragraphs if "중분류 제목" in p.text)
+        assert paragraph.style == ParagraphStyle.BODY
 
-    def it_does_not_promote_body_font_paragraphs(self):
-        doc = openhanji.open(FONT_FIXTURE)
-        body = [p for p in doc.paragraphs if p.style == ParagraphStyle.BODY]
-        assert len(body) == 3  # the three 맑은 고딕 paragraphs
+    def it_preserves_all_unmarked_paragraphs_as_body(self):
+        assert all(p.style == ParagraphStyle.BODY for p in openhanji.open(FONT_FIXTURE).paragraphs)
 
-    def it_preserves_structural_outline_headings_unchanged(self):
-        doc = openhanji.open(BASIC)
-        h1 = [p for p in doc.paragraphs if p.style == ParagraphStyle.HEADING1]
-        assert len(h1) > 0  # this document has outlineLevel headings
+    def it_preserves_structural_outline_headings(self):
+        assert any(p.style == ParagraphStyle.HEADING1 for p in openhanji.open(BASIC).paragraphs)
 
-    def it_emits_hash_prefixes_in_markdown(self):
-        doc = openhanji.open(FONT_FIXTURE)
-        md = doc.to_markdown()
-        assert "# 1. 대분류 제목" in md
-        assert "## 1.1 중분류 제목" in md
+    def it_exports_unmarked_text_without_generated_heading_prefixes(self):
+        md = openhanji.open(FONT_FIXTURE).to_markdown()
+        assert "# 1. 대분류 제목" not in md
+        assert "## 1.1 중분류 제목" not in md
+        assert "1. 대분류 제목" in md
 
 
 class DescribeHasTextRecursion:
@@ -164,37 +159,23 @@ def _make_heuristic_hwpx(
     return path
 
 
-class DescribeHeadingHeuristic:
-    """Parametrized coverage of _infer_heading_from_runs.
-
-    Each case is: (font_face, size_pt, bold, text, expected_style).
-    Hancom default body is 10-11pt.  Heading sizes are 16pt (H2) and 18pt+ (H1).
-    The size-only branch requires bold as a co-signal to avoid false positives
-    on large-body-text templates.
-    """
-
+class DescribeFormattingWithoutHeadingInference:
     @pytest.mark.parametrize(
         ("font_face", "size_pt", "bold", "text", "expected"),
         [
-            # heading font face — size drives level, bold not required
-            # H1 threshold: >= 15pt (primary section headers in real docs use 15pt)
-            ("HY헤드라인M", 20, False, "제목",        ParagraphStyle.HEADING1),
-            ("HY헤드라인M", 18, False, "제목",        ParagraphStyle.HEADING1),
-            ("HY헤드라인M", 16, False, "제목",        ParagraphStyle.HEADING1),
-            ("HY헤드라인M", 15, False, "제목",        ParagraphStyle.HEADING1),
-            # H2 threshold: 12–13pt subsection headers
-            ("HY헤드라인M", 13, False, "소제목",      ParagraphStyle.HEADING2),
-            ("HY헤드라인M", 12, False, "소소제목",    ParagraphStyle.HEADING2),
+            ("HY헤드라인M", 20, False, "제목",        ParagraphStyle.BODY),
+            ("HY헤드라인M", 18, False, "제목",        ParagraphStyle.BODY),
+            ("HY헤드라인M", 16, False, "제목",        ParagraphStyle.BODY),
+            ("HY헤드라인M", 15, False, "제목",        ParagraphStyle.BODY),
+            ("HY헤드라인M", 13, False, "소제목",      ParagraphStyle.BODY),
+            ("HY헤드라인M", 12, False, "소소제목",    ParagraphStyle.BODY),
             ("HY헤드라인M", 10, False, "본문 주석",   ParagraphStyle.BODY),
-            # 맑은 고딕 is a body font — never promoted regardless of size or bold
             ("맑은 고딕",   18, True,  "굵은 제목",   ParagraphStyle.BODY),
             ("맑은 고딕",   16, True,  "굵은 부제목", ParagraphStyle.BODY),
             ("맑은 고딕",   18, False, "큰 본문",     ParagraphStyle.BODY),
             ("맑은 고딕",   16, False, "큰 본문",     ParagraphStyle.BODY),
-            # body sizes — never heading regardless of bold or face
             ("HY헤드라인M", 11, True,  "작은 주석",   ParagraphStyle.BODY),
             ("맑은 고딕",   10, True,  "기본 본문",   ParagraphStyle.BODY),
-            # paragraph over 120 chars — heuristic must not fire
             ("HY헤드라인M", 18, False, "가" * 121,   ParagraphStyle.BODY),
             ("맑은 고딕",   18, True,  "나" * 121,   ParagraphStyle.BODY),
         ],

@@ -60,9 +60,9 @@ _EXT_MAP = {"markdown": ".md", "json": ".json", "text": ".txt"}
 @click.option(
     "--heading-detection",
     type=click.Choice(["auto", "structural", "none"], case_sensitive=False),
-    default="auto",
+    default="structural",
     show_default=True,
-    help="Heading detection strategy: auto (structural + font heuristic), "
+    help="Heading metadata: auto (deprecated alias of structural), "
     "structural (outline/style only), none (all paragraphs are BODY).",
 )
 @click.option(

@@ -14,7 +14,6 @@ HeadingDetection = Literal["auto", "structural", "none"]
 
 
 class BaseParser(abc.ABC):
-
     def __init__(
         self,
         strict: bool = False,

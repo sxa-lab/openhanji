@@ -58,27 +58,16 @@ doc = openhanji.open("document.hwpx", with_images=True)
 For image-heavy documents the default path is significantly faster —
 no zip decompression happens for any `BinData/` entry.
 
-### `heading_detection` — control heading inference
+### `heading_detection` — source heading metadata
 
-Three modes, passed as a string:
+| Value | Behaviour |
+|---|---|
+| `"structural"` | Default. Classify headings using explicit outline/heading metadata. |
+| `"auto"` | Deprecated alias of `structural`; emits `DeprecationWarning`. No font or style-name inference. |
+| `"none"` | Suppress heading classification; explicit lists remain lists. |
 
-| Value          | Behaviour                                                                                        |
-| -------------- | ------------------------------------------------------------------------------------------------ |
-| `"auto"`       | Default. Structural signals first (outline level, style name), then font heuristic.             |
-| `"structural"` | Structural signals only. Font heuristic disabled. Safe for well-structured documents.            |
-| `"none"`       | **Disables all heading detection** — both structural signals and the font heuristic. Every paragraph is `BODY`. Use when you want raw text with no heading classification at all. |
-
-`"none"` is not "no heuristic only" — it also ignores `outlineLevel`
-and style-name heading signals. Use `"structural"` if you want to keep
-the explicit structural markers while suppressing the heuristic.
-
-```python
-# structural only — no font heuristic, but outlineLevel still respected
-doc = openhanji.open("document.hwpx", heading_detection="structural")
-
-# all BODY — no heading detection at all
-doc = openhanji.open("document.hwpx", heading_detection="none")
-```
+Formatting and stored style names are preserved in every mode. Previously inferred
+headings now remain body text unless explicit heading metadata exists.
 
 An invalid value raises `ValueError` immediately, before the file is opened.
 

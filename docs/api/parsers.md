@@ -15,7 +15,7 @@ threads, or providing a pre-opened file handle).
 The ABC for all format-specific parsers. The contract is intentionally
 narrow:
 
-- `__init__(self, strict: bool = False, with_images: bool = False, heading_detection: str = "auto")` —
+- `__init__(self, strict: bool = False, with_images: bool = False, heading_detection: str = "structural")` —
   accepts the strict, with_images, and heading_detection flags.
 - `parse(self, path: pathlib.Path) -> Document` — parses the file at
   `path` and returns a `Document`. Must raise an
@@ -65,10 +65,9 @@ The HWPX implementation. Opens the HWPX as a zip, indexes
    `Paragraph`, group consecutive `<hp:t>` nodes into `Run` objects
    keyed by `charPrIDRef`, attach character formatting from the
    `charPr` index, and resolve paragraph style/alignment from the
-   `paraPr` and styles indices. Paragraph style detection runs four
-   paths in order: `hh:heading` child element → `outlineLevel`
-   attribute → styleIDRef name → font heuristic (display font face +
-   size threshold, short paragraphs only).
+   `paraPr` and styles indices. Explicit `hh:heading` or `outlineLevel`
+   metadata determines headings. Font properties, style names and style-ID
+   substrings do not classify paragraphs.
 5. **Inline tables and images.** OWPML allows `<hp:tbl>` and
    `<hp:pic>` to appear inline inside `<hp:p><hp:run>`. The walker
    emits these as separate top-level `Table` / `ImageRef` nodes at
@@ -94,15 +93,6 @@ Two named skip sets control what the walker ignores:
   Recursive descent stops at these.
 - **`_SPACE_TAGS`** — elements that contribute a single space when
   flattening cell text (`tab`, `nbSpace`, `fwSpace`).
-- **`_HEADING_FONT_FACES`** — Korean display font faces used as a
-  heading signal by the font heuristic (`HY헤드라인M`, `HY헤드라인B`,
-  `HY울릉도M`, `HY견고딕`, `바탕`). Extend this set when you encounter
-  documents that use other dedicated display fonts for headings.
-- **`_BODY_FONT_FACES`** — fonts that are always body text regardless
-  of size or bold (`맑은 고딕`). Takes precedence over `_HEADING_FONT_FACES`
-  and the size/bold thresholds — the heuristic returns `None` immediately
-  for any paragraph whose dominant font is in this set.
-
 `ctrl` elements handle headers, footers, hyperlink fields, notes and stored
 automatic numbers. Drawing/text-box sublists use the same structured traversal
 as table cells, with independent hyperlink scope.

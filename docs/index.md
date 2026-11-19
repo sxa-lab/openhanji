@@ -21,7 +21,7 @@ pipelines. Consult the coverage matrix for supported content and limits.
   limits raise errors.
 - **Format-native.** Hangul font faces are resolved from `header.xml` and
   preserved in the run-level output. Heading detection handles both
-  structural (`outlineLevel`) and display-font heuristics.
+  explicit structural (`outlineLevel` / native heading) metadata.
 - **Fast by default.** Image binaries are skipped unless
   `with_images=True`, avoiding image-payload decompression on the HWPX path.
 

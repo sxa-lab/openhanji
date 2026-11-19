@@ -35,7 +35,7 @@ doc = openhanji.open("document.hwpx", strict=True)
 # rejects recognized unsupported content
 
 doc = openhanji.open("document.hwpx", heading_detection="structural")
-# "auto" (default) | "structural" | "none"
+# "structural" (default) | "auto" (deprecated alias) | "none"
 
 doc = openhanji.open("document.hwpx", with_images=True)
 # read image binaries; default skips all BinData/ reads

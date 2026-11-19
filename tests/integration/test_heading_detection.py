@@ -90,7 +90,6 @@ class DescribeHeadingDetectionNone:
 class DescribeHeadingDetectionStructural:
 
     def it_does_not_fire_font_heuristic(self, tmp_path: pathlib.Path) -> None:
-        # HY헤드라인M at 20pt would be HEADING1 under "auto"
         path = _make_hwpx(tmp_path, "HY헤드라인M", 2000, False, "큰 글씨")
         doc = openhanji.open(path, heading_detection="structural")
         assert doc.paragraphs[0].style == ParagraphStyle.BODY
@@ -108,10 +107,10 @@ class DescribeHeadingDetectionStructural:
 
 class DescribeHeadingDetectionAuto:
 
-    def it_fires_font_heuristic_for_heading_face(self, tmp_path: pathlib.Path) -> None:
+    def it_auto_alias_preserves_unmarked_body_text(self, tmp_path: pathlib.Path) -> None:
         path = _make_hwpx(tmp_path, "HY헤드라인M", 2000, False, "대제목")
         doc = openhanji.open(path, heading_detection="auto")
-        assert doc.paragraphs[0].style == ParagraphStyle.HEADING1
+        assert doc.paragraphs[0].style == ParagraphStyle.BODY
 
     def it_does_not_promote_non_bold_body_font(self, tmp_path: pathlib.Path) -> None:
         path = _make_hwpx(tmp_path, "맑은 고딕", 2000, False, "큰 본문")
@@ -139,14 +138,14 @@ class DescribeCliHeadingDetection:
         assert result.exit_code == 0
         assert "# 대제목" not in result.output
 
-    def it_auto_mode_produces_heading(self, tmp_path: pathlib.Path) -> None:
+    def it_default_uses_structural_headings(self, tmp_path: pathlib.Path) -> None:
         from click.testing import CliRunner
         from openhanji.cli import main
 
         path = _make_hwpx(tmp_path, "HY헤드라인M", 2000, False, "대제목")
         result = CliRunner().invoke(main, ["extract", str(path)])
         assert result.exit_code == 0
-        assert "# 대제목" in result.output
+        assert "# 대제목" not in result.output
 
 @pytest.mark.parametrize(
     "kind,level,style",

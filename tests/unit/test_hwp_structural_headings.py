@@ -11,7 +11,9 @@ def test_native_heading_classification_uses_only_outline_metadata():
     context.info = SimpleNamespace(
         paras=[shape], styles=[SimpleNamespace(name="Heading 1")]
     )
-    paragraph = Paragraph(text="Large text", runs=[Run("Large text", bold=True, font_size=24)])
+    paragraph = Paragraph(
+        text="Large text", runs=[Run("Large text", bold=True, font_size=24)]
+    )
     context.paragraph_style(paragraph, 0, 0, "source")
     assert paragraph.style == ParagraphStyle.BODY
     assert paragraph.style_name == "Heading 1"

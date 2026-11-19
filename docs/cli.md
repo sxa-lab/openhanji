@@ -29,7 +29,7 @@ per input.
 | `--out`, `-o`          | stdout      | Output file (single-file mode) **or** output directory (directory mode, required) |
 | `--strict`             | off         | Raise on unknown XML content instead of skipping it.                              |
 | `--with-images`        | off         | Read and embed image binaries. Without this flag images render as placeholders and no binary reads are performed. Has no effect with `-f text`. |
-| `--heading-detection`  | `auto`      | Heading classification strategy: `auto` (structural signals + font heuristic), `structural` (outline level / style name only), `none` (all paragraphs forced to `BODY`). |
+| `--heading-detection` | `structural` | Explicit heading metadata only; `auto` is a deprecated structural alias, `none` suppresses headings while preserving lists. |
 
 ### Format choice
 

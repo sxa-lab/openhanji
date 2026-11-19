@@ -54,13 +54,13 @@ class DescribeStructure:
 
 class DescribeHeadings:
 
-    def it_detects_34_headings(self, doc):
+    def it_retains_32_source_outline_headings(self, doc):
         headings = [p for p in doc.paragraphs if p.style != ParagraphStyle.BODY]
-        assert len(headings) == 34
+        assert len(headings) == 32
 
-    def it_detects_heading1_and_heading2(self, doc):
+    def it_retains_source_heading_levels(self, doc):
         styles = {p.style for p in doc.paragraphs if p.style != ParagraphStyle.BODY}
-        assert ParagraphStyle.HEADING1 in styles
+        assert ParagraphStyle.HEADING3 in styles
         assert ParagraphStyle.HEADING2 in styles
 
     def it_has_korean_text(self, doc):

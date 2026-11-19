@@ -502,7 +502,7 @@ class TestErrorHandling:
             zf.writestr("Contents/section0.xml", section)
         doc = openhanji.open(path)
         para = doc.paragraphs[0]
-        assert para.style == ParagraphStyle.HEADING1
+        assert para.style == ParagraphStyle.BODY
         assert para.align == "CENTER"
         assert para.style_name == "Heading 1"
         assert para.runs[0].font_face == "함초롬바탕"

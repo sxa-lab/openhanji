@@ -500,33 +500,11 @@ every line keeps source diffs stable when items are reordered.
 
 ### Heading detection
 
-`ParagraphStyle` is resolved by four steps that run in order:
+The default `structural` mode uses explicit outline/heading metadata. Font face,
+size, boldness, style names and style-ID substrings do not classify content.
+Stored formatting and `style_name` remain available independently.
 
-1. **Outline level / style name** — the `outlineLevel` XML attribute,
-   or a `styleIDRef` name matching a heading pattern (`heading`, `head`,
-   `title`). Reliable when the author applied Hancom's built-in heading
-   styles. Suppressed when `heading_detection="none"`.
-
-2. **List detection** — `list_kind` from the `para_shapes` index
-   (`ordered` → `LIST_ORDERED`, `unordered` → `LIST_UNORDERED`), or a
-   style name containing `"list"` / `"bullet"`. Runs regardless of
-   `heading_detection` mode.
-
-3. **Font heuristic** — only when `heading_detection="auto"` and steps
-   1–2 produced no result. Inspects the dominant run font face and font
-   size. Current thresholds (calibrated from Korean business documents):
-
-   | Font face in `_HEADING_FONT_FACES` | Min font size | Bold required | Inferred style |
-   | ---------------------------------- | ------------- | ------------- | -------------- |
-   | Yes                                | ≥ 14 pt       | No            | `HEADING1`     |
-   | Yes                                | ≥ 12 pt       | No            | `HEADING2`     |
-   | No                                 | ≥ 18 pt       | **Yes**       | `HEADING1`     |
-   | No                                 | ≥ 16 pt       | **Yes**       | `HEADING2`     |
-
-   Fonts in `_BODY_FONT_FACES` (e.g. `맑은 고딕`) are never promoted —
-   the heuristic returns `BODY` immediately regardless of size or bold.
-   For all other fonts not in either set, bold is required as a
-   co-signal to avoid promoting large body text to headings.
-   Paragraphs longer than 120 characters are never inferred as
-   headings, regardless of font. When neither path matches, the
-   paragraph is `BODY`.
+`auto` remains accepted as a deprecated alias of `structural` and emits a
+`DeprecationWarning`; it no longer applies heuristics. `none` suppresses heading
+classification while preserving explicit list metadata. This changes previously
+inferred headings and their Markdown prefixes; source text and formatting remain.
