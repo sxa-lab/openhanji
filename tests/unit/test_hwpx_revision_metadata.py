@@ -204,3 +204,112 @@ def test_conflicting_change_kind_disables_filtering_for_the_whole_paragraph():
     assert doc.report.status == "partial"
     with pytest.raises(UnknownRecordError):
         load(HEADER.replace('type="Insert"', 'type="Delete"'), strict=True)
+
+
+@pytest.mark.parametrize(
+    "kind,attribute,shape",
+    [("CharShape", "charshapeID", "charPr"), ("ParaShape", "parashapeID", "paraPr")],
+)
+def test_formatting_changes_link_unique_retained_source_definitions(
+    kind, attribute, shape
+):
+    header = HEADER.replace('type="Insert"', f'type="{kind}" {attribute}="04"')
+    header = header.replace(
+        "</head>",
+        f'<refList><{shape} id="4"><margin value="7"/></{shape}></refList></head>',
+    )
+    doc = load(header, "<sec><p><run><t>body</t></run></p></sec>", strict=True)
+    annotations = doc.sections[0].annotations
+    change = next(a for a in annotations if a["element_type"] == "trackChange")
+    definition = next(a for a in annotations if a["element_type"] == shape)
+    assert change["formatting_status"] == "resolved"
+    assert change["formatting_ref"] == definition["source_ref"]
+    assert change["formatting_source"] == definition["source"] == "Contents/header.xml"
+    assert definition["type"] == "revision_formatting"
+    assert "margin" in definition["xml"]
+    assert definition["attributes"]["id"] == "4"
+    assert not doc.sections[1].annotations
+    before = doc.to_json(schema_version=2)
+    jsonschema.validate(json.loads(before), SCHEMA)
+    assert doc.to_text() == doc.to_text(revision_view="original") == "body\nlast"
+    assert doc.to_json(schema_version=2) == before
+
+
+@pytest.mark.parametrize(
+    "identifier,definitions,status",
+    [
+        ("no", '<charPr id="4"/>', "invalid"),
+        ("4", '<charPr id="5"/>', "missing"),
+        ("4", '<charPr id="4"/><charPr id="04"/>', "ambiguous"),
+    ],
+)
+def test_unresolved_formatting_definitions_are_explicit(
+    identifier, definitions, status
+):
+    header = HEADER.replace(
+        'type="Insert"', f'type="CharShape" charshapeID="{identifier}"'
+    )
+    header = header.replace("</head>", f"<refList>{definitions}</refList></head>")
+    body = "<sec><p><run><t>body</t></run></p></sec>"
+    doc = load(header, body)
+    change = next(
+        a for a in doc.sections[0].annotations if a["element_type"] == "trackChange"
+    )
+    assert change["formatting_status"] == status
+    assert "formatting_ref" not in change
+    assert doc.report.status == "partial"
+    if status == "ambiguous":
+        assert change["formatting_candidate_count"] == 2
+        assert (
+            len(
+                [
+                    a
+                    for a in doc.sections[0].annotations
+                    if a["type"] == "revision_formatting"
+                ]
+            )
+            == 2
+        )
+    with pytest.raises(UnknownRecordError):
+        load(header, body, strict=True)
+
+
+def test_shared_formatting_definition_is_retained_once_with_selected_context():
+    header = HEADER.replace('type="Insert"', 'type="CharShape" charshapeID="0"')
+    header = header.replace(
+        "</trackChanges>",
+        '<trackChange id="3" type="CharShape" charshapeID="00" '
+        'authorID="2"/></trackChanges>',
+    )
+    header = header.replace(
+        "</head>", '<refList><charPr id="0"/><charPr id="9"/></refList></head>'
+    )
+    doc = load(header, "<sec/>", sections=(1,), strict=True)
+    definitions = [
+        a for a in doc.sections[0].annotations if a["type"] == "revision_formatting"
+    ]
+    assert len(definitions) == 1
+    assert definitions[0]["attributes"]["id"] == "0"
+    changes = [
+        a for a in doc.sections[0].annotations if a["element_type"] == "trackChange"
+    ]
+    assert all(a["formatting_ref"] == definitions[0]["source_ref"] for a in changes)
+
+
+def test_revision_header_retention_honors_budget_and_cancellation():
+    import xml.etree.ElementTree as ET
+
+    from openhanji.exceptions import NotSupportedError
+    from openhanji.parsers.hwpx_revision_metadata import RevisionMetadata
+
+    root = ET.fromstring(HEADER)
+    with pytest.raises(NotSupportedError, match="Revision header metadata byte limit"):
+        RevisionMetadata.from_header(
+            root, "header.xml", lambda: None, max_metadata_bytes=1
+        )
+
+    def cancelled():
+        raise RuntimeError("cancelled")
+
+    with pytest.raises(RuntimeError, match="cancelled"):
+        RevisionMetadata.from_header(root, "header.xml", cancelled)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from copy import deepcopy
@@ -53,29 +54,49 @@ class RevisionMetadata:
 
     @classmethod
     def from_header(
-        cls, root: ET.Element, source: str, checkpoint: Callable[[], None]
+        cls,
+        root: ET.Element,
+        source: str,
+        checkpoint: Callable[[], None],
+        *,
+        max_metadata_bytes: int | None = None,
     ) -> RevisionMetadata:
         result = cls()
+        metadata_bytes = 0
+        shapes: dict[str, dict[int, list[tuple[ET.Element, str]]]] = {
+            "charPr": {},
+            "paraPr": {},
+        }
+
+        def retain(element: ET.Element, location: str, kind: str) -> dict[str, object]:
+            nonlocal metadata_bytes
+            source_element = deepcopy(element)
+            source_element.tail = None
+            annotation: dict[str, object] = {
+                "type": kind,
+                "element_type": element.tag.rsplit("}", 1)[-1],
+                "attributes": dict(element.attrib),
+                "xml": ET.canonicalize(ET.tostring(source_element, encoding="unicode")),
+                "source": source,
+                "source_ref": location,
+            }
+            metadata_bytes += len(json.dumps(annotation).encode("utf-8"))
+            if max_metadata_bytes is not None and metadata_bytes > max_metadata_bytes:
+                raise NotSupportedError("Revision header metadata byte limit")
+            result.annotations.append(annotation)
+            return annotation
 
         def visit(element: ET.Element, location: str) -> None:
             checkpoint()
             tag = element.tag.rsplit("}", 1)[-1]
+            if tag in shapes:
+                key = revision_key(element.get("id"))
+                if key is not None:
+                    shapes[tag].setdefault(key, []).append((element, location))
             if tag in {"trackChange", "trackChangeAuthor"}:
                 if tag == "trackChange":
                     result.has_changes = True
-                source_element = deepcopy(element)
-                source_element.tail = None
-                annotation: dict[str, object] = {
-                    "type": "revision_metadata",
-                    "element_type": tag,
-                    "attributes": dict(element.attrib),
-                    "xml": ET.canonicalize(
-                        ET.tostring(source_element, encoding="unicode")
-                    ),
-                    "source": source,
-                    "source_ref": location,
-                }
-                result.annotations.append(annotation)
+                annotation = retain(element, location, "revision_metadata")
                 key = revision_key(element.get("id"))
                 if key is not None:
                     target = result.changes if tag == "trackChange" else result.authors
@@ -84,12 +105,33 @@ class RevisionMetadata:
                 visit(child, f"{location}/{child.tag.rsplit('}', 1)[-1]}[{index}]")
 
         visit(root, f"/{root.tag.rsplit('}', 1)[-1]}")
-        for annotation in result.annotations:
+        retained_shapes: dict[str, dict[int, list[dict[str, object]]]] = {
+            "charPr": {},
+            "paraPr": {},
+        }
+        for annotation in tuple(result.annotations):
             checkpoint()
             if annotation["element_type"] == "trackChange":
                 attributes = annotation["attributes"]
                 assert isinstance(attributes, dict)
                 _link(annotation, "author", attributes.get("authorID"), result.authors)
+                shape = {
+                    "CharShape": ("charPr", "charshapeID"),
+                    "ParaShape": ("paraPr", "parashapeID"),
+                }.get(attributes.get("type", ""))
+                if shape is not None:
+                    tag, attribute = shape
+                    value = attributes.get(attribute)
+                    key = revision_key(value)
+                    records = retained_shapes[tag]
+                    if key is not None and key not in records:
+                        records[key] = []
+                        for element, location in shapes[tag].get(key, []):
+                            checkpoint()
+                            records[key].append(
+                                retain(element, location, "revision_formatting")
+                            )
+                    _link(annotation, "formatting", value, records)
         return result
 
     def supports_text_change(self, value: str | None, expected: str) -> bool:

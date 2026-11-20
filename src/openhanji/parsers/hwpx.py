@@ -873,6 +873,17 @@ class HwpxParser(BaseParser):
                             source=str(annotation["source"]),
                             xml_path=str(annotation["source_ref"]),
                         )
+                    if annotation.get("formatting_status") in {
+                        "missing",
+                        "invalid",
+                        "ambiguous",
+                    }:
+                        self._unsupported(
+                            "HWPX revision formatting reference is unresolved",
+                            feature="revision_metadata",
+                            source=str(annotation["source"]),
+                            xml_path=str(annotation["source_ref"]),
+                        )
             blocks: list[Paragraph | Table | ImageRef | Drawing | Chart] = []
             headers: list[Paragraph | Table | ImageRef | Drawing | Chart] = []
             footers: list[Paragraph | Table | ImageRef | Drawing | Chart] = []
@@ -1101,7 +1112,10 @@ class HwpxParser(BaseParser):
                 header_xml, self._checkpoint
             )
             index.revision_metadata = RevisionMetadata.from_header(
-                header_xml, header, self._checkpoint
+                header_xml,
+                header,
+                self._checkpoint,
+                max_metadata_bytes=self.max_document_bytes,
             )
             for elem in header_xml.iter():
                 self._checkpoint()

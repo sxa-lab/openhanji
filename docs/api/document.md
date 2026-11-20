@@ -43,6 +43,17 @@ across all regions and `doc.to_json(schema_version=2)` to export the rich model,
 including revision/source annotations. Flattened properties and schema 1 JSON do not expose every owned node.
 See [`to_json()`](#to_json) for schema selection.
 
+### Revision source annotations
+
+HWPX section annotations link changes to uniquely identified authors. Formatting
+changes also expose `formatting_status`, `formatting_ref` and `formatting_source`
+for their stored character/paragraph shape definitions. Referenced definitions
+are retained once as `revision_formatting` annotations, including their source
+XML. Missing, invalid or duplicate references remain unresolved and produce
+partial results; strict mode rejects them. Header context accompanies the first
+selected section. These links do not reconstruct or apply historical formatting.
+The stored shape identifiers follow [Hancom's change model](https://github.com/hancom-io/hwpx-owpml-model/blob/1453388472c703a4b299a0834f425cdac16644b9/OWPML/Class/Head/trackchange.cpp).
+
 ### Source geometry
 
 `Drawing.geometry` and `ImageRef.geometry` expose available local sizes, offsets,
