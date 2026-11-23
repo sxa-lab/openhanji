@@ -3,7 +3,8 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
-from openhanji.converters.charts import chart_table
+from openhanji.converters.charts import chart_to_table
+from openhanji.document import Chart
 from openhanji.exceptions import CorruptedFileError, NotSupportedError
 from openhanji.parsers import hwpx_charts
 from openhanji.parsers.hwpx_charts import extract_chart
@@ -36,13 +37,13 @@ def test_scatter_sparse_identity_and_formula_retained():
     assert data["chart_type"] == "scatterChart"
     assert data["series"][0]["x"] == {2: "10", 8: "20"}
     assert data["series"][0]["formulas"]["x"] == ["Sheet1!A1:A5"]
-    table = chart_table(root)
-    assert table.get("repeatHeader") == "1"
-    assert json.loads(table.get("chartData"))["series"][0]["x"] == {
+    table = chart_to_table(Chart(data=extract_chart(root)))
+    assert table.repeat_header is True
+    assert json.loads(json.dumps(table.semantic))["series"][0]["x"] == {
         "2": "10",
         "8": "20",
     }
-    rows = [[t.text or "" for t in row.iter("t")] for row in table]
+    rows = [[cell.text for cell in row.cells] for row in table.rows]
     assert rows[1][-2:] == ["10", ""]
     assert rows[2][-2:] == ["20", "30"]
 
@@ -55,7 +56,10 @@ def test_bubble_cache_retained():
         "bubbleChart",
     )
     assert extract_chart(root)["series"][0]["bubble"] == {0: "3"}
-    assert [t.text for t in chart_table(root)[-1].iter("t")][-3:] == ["1", "2", "3"]
+    assert [
+        cell.text
+        for cell in chart_to_table(Chart(data=extract_chart(root))).rows[-1].cells
+    ][-3:] == ["1", "2", "3"]
 
 
 def test_multilevel_categories_keep_xml_order_and_sparse_ids():
@@ -69,7 +73,7 @@ def test_multilevel_categories_keep_xml_order_and_sparse_ids():
     item = extract_chart(root)["series"][0]
     assert item["category_levels"] == [{3: "Leaf"}, {3: "Parent"}]
     assert item["categories"] == {3: "Leaf / Parent"}
-    assert chart_table(root) is not None
+    assert chart_to_table(Chart(data=extract_chart(root))) is not None
 
 
 @pytest.mark.parametrize("points", [[(1, "a"), (1, "b")], [(-1, "a")], [("bad", "a")]])
@@ -93,7 +97,7 @@ def test_missing_cache_explicit_without_formula_evaluation():
     assert data["unsupported_reasons"] == ["Series 1: missing x cache"]
     assert data["series"][0]["x"] == {}
     assert data["series"][0]["formulas"]["x"] == ["1+2"]
-    assert chart_table(root) is None
+    assert chart_to_table(Chart(data=extract_chart(root))) is None
 
 
 def test_bubble_without_size_is_explicitly_unsupported():
@@ -101,7 +105,7 @@ def test_bubble_without_size_is_explicitly_unsupported():
     assert extract_chart(root)["unsupported_reasons"] == [
         "Series 1: missing bubble cache"
     ]
-    assert chart_table(root) is None
+    assert chart_to_table(Chart(data=extract_chart(root))) is None
 
 
 @pytest.mark.parametrize(
@@ -231,18 +235,20 @@ def test_workbook_relationship_failures_preserve_unresolved_identity(
     assert "part" not in sources[0]
 
 
-def test_chart_table_checks_element_budget_before_constructing_rows(monkeypatch):
+def test_chart_conversion_checks_element_budget_before_constructing_rows(monkeypatch):
     root = chart(cache("xVal", [(0, "1")]) + cache("yVal", [(0, "2")]))
     before = ET.tostring(root)
     created = 0
-    original = ET.SubElement
+    from openhanji.converters import charts
+
+    original = charts.Row
 
     def track(*args, **kwargs):
         nonlocal created
         created += 1
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(ET, "SubElement", track)
+    monkeypatch.setattr(charts, "Row", track)
     with pytest.raises(NotSupportedError, match="expansion element limit"):
-        chart_table(root, max_elements=1)
+        chart_to_table(Chart(data=extract_chart(root)), max_elements=1)
     assert created == 0 and ET.tostring(root) == before

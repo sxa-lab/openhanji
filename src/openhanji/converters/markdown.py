@@ -6,6 +6,7 @@ import base64
 import html
 from collections.abc import Sequence
 
+from openhanji.converters.charts import project_charts
 from openhanji.document import (
     Chart,
     Document,
@@ -28,7 +29,7 @@ _HEADING_PREFIX = {
 
 
 def to_markdown(doc: Document) -> str:
-    doc = doc._chart_export_projection()
+    doc = project_charts(doc)
     parts: list[str] = []
 
     def render(

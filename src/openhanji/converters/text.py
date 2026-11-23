@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from openhanji.converters.charts import project_charts
 from openhanji.document import Chart, Document, Drawing, ImageRef, Paragraph, Table
 
 
 def to_text(doc: Document) -> str:
-    doc = doc._chart_export_projection()
+    doc = project_charts(doc)
     lines: list[str] = []
     if doc.headers:
         header_text = " | ".join(_blocks_to_lines(doc.headers))

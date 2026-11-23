@@ -744,7 +744,9 @@ class Document:
             raise ValueError(f"Unsupported JSON schema version: {schema_version}")
         if mode not in self._JSON_MODES:
             raise ValueError(f"mode must be 'flat' or 'structured'; got {mode!r}")
-        projected = self._chart_export_projection()
+        from openhanji.converters.charts import project_charts
+
+        projected = project_charts(self)
         if projected is not self:
             return projected.to_json(
                 indent, mode=mode, schema_version=1, asset_policy=asset_policy
@@ -794,89 +796,6 @@ class Document:
             if isinstance(visit.node, Chart):
                 yield visit.node
 
-    def _chart_export_projection(self) -> Document:
-        from openhanji.converters.charts import chart_to_table
-
-        has_charts = False
-        for visit in self.walk():
-            if isinstance(visit.node, Chart):
-                has_charts = True
-        if not has_charts:
-            return self
-
-        def blocks(
-            items: list[Paragraph | Table | ImageRef | Drawing | Chart],
-        ) -> list[Paragraph | Table | ImageRef | Drawing | Chart]:
-            result: list[Paragraph | Table | ImageRef | Drawing | Chart] = []
-            for item in items:
-                if isinstance(item, Chart):
-                    table = chart_to_table(item)
-                    if table is not None:
-                        result.extend(blocks([table]))
-                elif isinstance(item, Paragraph):
-                    runs = []
-                    for run in item.runs:
-                        children = blocks(run.children)
-                        text = run.text
-                        kind = (run.semantic or {}).get("type")
-                        if run.children and kind in {"footnote", "endnote"}:
-                            content = Document(body=children).to_text(
-                                revision_view="all"
-                            )
-                            text = f"[{kind}: {content}]"
-                        runs.append(replace(run, text=text, children=children))
-                    result.append(
-                        replace(
-                            item,
-                            text="".join(r.text for r in runs) if runs else item.text,
-                            runs=runs,
-                        )
-                    )
-                elif isinstance(item, Table):
-                    result.append(
-                        replace(
-                            item,
-                            caption_blocks=blocks(item.caption_blocks),
-                            rows=[
-                                replace(
-                                    row,
-                                    cells=[
-                                        replace(cell, blocks=blocks(cell.blocks))
-                                        for cell in row.cells
-                                    ],
-                                )
-                                for row in item.rows
-                            ],
-                        )
-                    )
-                elif isinstance(item, Drawing):
-                    result.append(
-                        replace(
-                            item,
-                            children=blocks(item.children),
-                            caption_blocks=blocks(item.caption_blocks),
-                        )
-                    )
-                else:
-                    result.append(
-                        replace(item, caption_blocks=blocks(item.caption_blocks))
-                    )
-            return result
-
-        return Document(
-            metadata=self.metadata,
-            report=self.report,
-            sections=[
-                replace(
-                    section,
-                    blocks=blocks(section.blocks),
-                    headers=blocks(section.headers),
-                    footers=blocks(section.footers),
-                )
-                for section in self.sections
-            ],
-        )
-
     def _revision_projection(self, view: str) -> Document:
         if view not in {"final", "original", "all"}:
             raise ValueError("revision_view must be final, original or all")
@@ -885,15 +804,13 @@ class Document:
             for section in self.sections
             for a in section.annotations
         )
-        if view == "all" or (
-            not has_object_ranges
-            and not any(
-                run.revision
-                for visit in self.walk()
-                if isinstance(visit.node, Paragraph)
-                for run in visit.node.runs
-            )
-        ):
+        has_revisions = False
+        for visit in self.walk():
+            if isinstance(visit.node, Paragraph) and any(
+                run.revision for run in visit.node.runs
+            ):
+                has_revisions = True
+        if view == "all" or (not has_object_ranges and not has_revisions):
             return self
 
         def blocks(

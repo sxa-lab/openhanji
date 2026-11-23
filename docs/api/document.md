@@ -43,6 +43,10 @@ across all regions and `doc.to_json(schema_version=2)` to export the rich model,
 including revision/source annotations. Flattened properties and schema 1 JSON do not expose every owned node.
 See [`to_json()`](#to_json) for schema selection.
 
+Readable exports validate source ownership before applying revision or chart
+projections. Cycles and multiple owners raise `ValueError`. Unsupported chart
+caches do not suppress stored captions; caption content remains in source order.
+
 ### Revision source annotations
 
 HWPX section annotations link changes to uniquely identified authors. Formatting
