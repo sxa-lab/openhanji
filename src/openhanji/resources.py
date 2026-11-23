@@ -31,6 +31,7 @@ from openhanji.parsers.hwp_records import Limits
 from openhanji.parsers.hwp_support import asset
 from openhanji.parsers.hwpx import HwpxParser
 from openhanji.parsers.hwpx_charts import workbook_sources
+from openhanji.parsers.hwpx_resources import ResourceResolver
 from openhanji.parsers.hwpx_support import _strip_ns
 
 
@@ -102,15 +103,8 @@ def _hwpx_references(
     limits: ResourceLimits,
 ) -> dict[str, list[ResourceReference]]:
     name_set = set(names)
-    aliases: dict[str, set[str]] = {}
-    explicit: dict[str, set[str]] = {}
-    for target in targets:
-        stem = target.rsplit("/", 1)[-1].rsplit(".", 1)[0]
-        aliases.setdefault(stem, set()).add(target)
-        match = re.search(r"(\d+)", stem)
-        if match:
-            digits = match.group(1).lstrip("0") or "0"
-            aliases.setdefault(digits, set()).add(target)
+    resolver = ResourceResolver(targets)
+    explicit = resolver.explicit
     if manifest is not None and content is not None:
         for item in manifest.iter():
             if _strip_ns(item.tag) != "item" or item.get("id") is None:
@@ -218,18 +212,16 @@ def _hwpx_references(
                 count += 1
                 if count > limits.records:
                     raise NotSupportedError("Resource reference count limit")
-                candidates = explicit.get(reference, aliases.get(reference, set()))
-                if reference in explicit and not candidates:
-                    pass
-                elif len(candidates) != 1 or not candidates <= targets:
+                try:
+                    resolved_target = resolver.resolve(reference, targets)
+                except (KeyError, CorruptedFileError) as exc:
                     raise CorruptedFileError(
                         f"{source}: missing or ambiguous resource reference: "
                         f"{reference}"
-                    )
-                else:
-                    target = next(iter(candidates))
+                    ) from exc
+                if resolved_target is not None:
                     object_type, source_ref = owner or (tag, location)
-                    result.setdefault(target, []).append(
+                    result.setdefault(resolved_target, []).append(
                         ResourceReference(
                             source, source_ref, object_type, reference, position
                         )

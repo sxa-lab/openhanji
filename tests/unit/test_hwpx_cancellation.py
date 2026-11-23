@@ -186,3 +186,53 @@ def test_chart_cancellation_closes_archive_and_parser_can_be_reused(
     parser.cancelled = None
     assert parser.parse(large_section(tmp_path, 2)).to_text() == "value\nvalue"
     assert not parser._chart_data and parser._metadata_expansion_bytes == 0
+
+
+@pytest.mark.parametrize(
+    "exit_kind", ["complete", "close", "failure", "cancel", "callback"]
+)
+def test_section_source_locations_are_released_on_every_exit(
+    tmp_path, monkeypatch, exit_kind
+):
+    path = large_section(tmp_path, count=200)
+    parser = HwpxParser()
+    original = parser._walk
+    error = RuntimeError("application callback failed")
+
+    def fail_after_source_marking(*args, **kwargs):
+        assert parser._source_locations
+        if exit_kind == "cancel":
+            from openhanji.exceptions import ExtractionCancelledError
+
+            raise ExtractionCancelledError("cancelled")
+        if exit_kind == "callback":
+            parser.cancelled = lambda: (_ for _ in ()).throw(error)
+            parser._check_cancelled()
+        raise CorruptedFileError("invalid body")
+
+    if exit_kind in {"failure", "cancel", "callback"}:
+        monkeypatch.setattr(parser, "_walk", fail_after_source_marking)
+        expected = (
+            RuntimeError
+            if exit_kind == "callback"
+            else (
+                ExtractionCancelledError
+                if exit_kind == "cancel"
+                else CorruptedFileError
+            )
+        )
+        with pytest.raises(expected):
+            parser.parse(path)
+        monkeypatch.setattr(parser, "_walk", original)
+        parser.cancelled = None
+    elif exit_kind == "close":
+        iterator = parser.iter_sections(path)
+        section = next(iterator)
+        assert section.blocks[0].source_ref
+        assert not parser._source_locations
+        iterator.close()
+    else:
+        assert parser.parse(path).paragraphs[0].source_ref
+    assert not parser._source_locations
+    assert parser.parse(path).paragraphs[0].source_ref
+    assert not parser._source_locations

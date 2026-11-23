@@ -160,6 +160,7 @@ class HwpxParser(BaseParser):
         ] = {}
         self._paragraph_end_runs: dict[int, Run] = {}
         self._chart_data: dict[int, ChartData] = {}
+        self._source_locations: dict[int, str] = {}
         self._metadata_expansion_bytes = 0
         self._indexed_part_names: list[str] | None = None
         self._exact_part_names: set[str] = set()
@@ -674,6 +675,7 @@ class HwpxParser(BaseParser):
     ) -> Iterator[Section]:
         self.report = ExtractionReport()
         self._chart_data.clear()
+        self._source_locations.clear()
         self._metadata_expansion_bytes = 0
         self._indexed_part_names = None
         self._exact_part_names.clear()
@@ -703,46 +705,13 @@ class HwpxParser(BaseParser):
             raise CorruptedFileError(f"Failed to parse {path}: {exc}") from exc
         finally:
             self._chart_data.clear()
+            self._source_locations.clear()
             self._metadata_expansion_bytes = 0
             self._indexed_part_names = None
             self._exact_part_names.clear()
             self._part_aliases.clear()
             self._revision_chunks.clear()
             self._paragraph_end_runs.clear()
-
-    @staticmethod
-    def _reindex_images(doc: Document) -> None:
-        """Assign a document-global sequential index to every ImageRef.
-
-        Cell-local parsing assigns indices relative to the cell's block list,
-        which means every cell's first image gets index 0.  This walk visits
-        every ImageRef in document order (body blocks, then nested cell blocks
-        recursively) and reassigns a monotonically increasing counter so that
-        placeholder names like image_0, image_1, … are unique across the whole
-        document.
-        """
-        counter = 0
-
-        def visit_blocks(
-            blocks: list[Paragraph | Table | ImageRef | Drawing | Chart],
-        ) -> None:
-            nonlocal counter
-            for block in blocks:
-                if isinstance(block, ImageRef):
-                    block.image_seq = counter
-                    counter += 1
-                elif isinstance(block, Table):
-                    for row in block.rows:
-                        for cell in row.cells:
-                            visit_blocks(cell.blocks)
-                elif isinstance(block, Drawing):
-                    visit_blocks(block.children)
-                    visit_blocks(block.caption_blocks)
-
-        for section in doc.sections:
-            visit_blocks(section.headers)
-            visit_blocks(section.blocks)
-            visit_blocks(section.footers)
 
     def _parse_metadata(self, zf: zipfile.ZipFile, names: list[str]) -> Metadata:
         meta = Metadata()
@@ -890,7 +859,7 @@ class HwpxParser(BaseParser):
             try:
                 section_xml = self._read_xml(zf, section_path)
                 self._chart_data.clear()
-                self._source_locations: dict[int, str] = {}
+                self._source_locations.clear()
                 numbering_paragraphs: list[tuple[ET.Element, bool]] = []
                 numbering_outlines: list[str | None] = []
                 revision_paragraphs: set[int] = set()
@@ -979,6 +948,7 @@ class HwpxParser(BaseParser):
             self._revision_chunks.clear()
             self._paragraph_end_runs.clear()
             self._chart_data.clear()
+            self._source_locations.clear()
             yield Section(
                 blocks=blocks,
                 headers=headers,
