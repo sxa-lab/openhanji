@@ -51,8 +51,3 @@ pip-wheel-metadata/
 # Public schema shipped with the Python package.
 !src/openhanji/schemas/
 !src/openhanji/schemas/document-v2.schema.json
-
-# User-facing API and migration documentation.
-!docs/
-!docs/native-extraction.md
-!docs/legacy-migration.md

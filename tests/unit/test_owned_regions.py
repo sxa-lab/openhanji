@@ -2,9 +2,9 @@ import json
 import zipfile
 
 import jsonschema
+from openhanji.document import Document, ImageRef, Paragraph, Run
 
 import openhanji
-from openhanji.document import Document, ImageRef, Paragraph, Run
 from tests.unit.test_rich_document import SCHEMA
 
 
@@ -92,3 +92,51 @@ def test_mixed_title_cells_render_individually(tmp_path):
     assert doc.tables[0].header_rows == ()
     assert "<th><p>label</p></th>" in doc.to_markdown()
     assert "<td><p>value</p></td>" in doc.to_markdown()
+
+
+def test_note_source_contains_owned_body_without_generated_labels(tmp_path):
+    doc = load(
+        tmp_path,
+        '<p><run><t>body</t><ctrl><footNote number="1"><subList>'
+        "<p><run><t>note text</t></run></p></subList></footNote></ctrl></run></p>",
+    )
+    assert doc.paragraphs[0].text == "body"
+    note = doc.paragraphs[0].runs[1]
+    assert note.text == ""
+    assert note.children[0].text == "note text"
+    before = doc.to_json(schema_version=2)
+    for view in ("all", "final", "original"):
+        assert doc.to_text(revision_view=view) == "body[footnote: note text]"
+        assert doc.to_markdown(revision_view=view).count("note text") == 1
+    assert doc.to_json(schema_version=2) == before
+    data = json.loads(before)
+    assert data["nodes"][0]["text"] == "body"
+    assert "[footnote:" not in before
+
+
+def test_note_only_header_retains_its_owned_content(tmp_path):
+    doc = load(
+        tmp_path,
+        "<header><subList><p><run><ctrl><footNote><subList>"
+        "<p><run><t>header note</t></run></p></subList></footNote>"
+        "</ctrl></run></p></subList></header>",
+    )
+    assert len(doc.headers) == 1
+    assert doc.headers[0].text == ""
+    assert doc.headers[0].runs[0].children[0].text == "header note"
+    assert doc.to_text().count("header note") == 1
+    assert doc.to_markdown().count("header note") == 1
+
+
+def test_empty_and_whitespace_paragraphs_preserve_source_order_and_formatting(tmp_path):
+    doc = load(
+        tmp_path,
+        "<p/><p><run><t> </t></run></p><p><run><t>body</t></run></p>",
+    )
+    assert [p.text for p in doc.paragraphs] == ["", " ", "body"]
+    assert len(list(doc.walk())) == 3
+    assert [n["text"] for n in json.loads(doc.to_json(schema_version=2))["nodes"]] == [
+        "",
+        " ",
+        "body",
+    ]

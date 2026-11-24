@@ -47,7 +47,7 @@ def decode_distribution(
         plain = plain[:-padding]
         return decompress(plain, context, limit) if compressed else plain
     if compressed:
-        # Some Hancom writers align raw DEFLATE, CRC32, and ISIZE to
+        # This writer layout aligns raw DEFLATE, CRC32, and ISIZE to
         # separate AES blocks. Validate every zero and both integrity fields;
         # do not discard arbitrary bytes after the compressed stream.
         try:

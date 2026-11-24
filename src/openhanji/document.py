@@ -45,6 +45,7 @@ class Run:
     )
 
     revision: dict[str, object] | None = None
+    formatting: dict[str, str] | None = None
 
     def to_dict(self) -> dict[str, object]:
         d: dict[str, object] = {"text": self.text}
@@ -75,6 +76,7 @@ class Paragraph:
     align: str | None = None
     style_name: str | None = None
     source_ref: str | None = None
+    formatting: dict[str, str] | None = None
 
     def __post_init__(self) -> None:
         if self.runs:
@@ -650,9 +652,14 @@ class Document:
             else:
                 value = visit.node.to_dict()
                 if isinstance(visit.node, Paragraph):
+                    if visit.node.formatting:
+                        value["formatting"] = visit.node.formatting
                     value["runs"] = [
                         {
                             **run.to_dict(),
+                            **(
+                                {"formatting": run.formatting} if run.formatting else {}
+                            ),
                             **({"revision": run.revision} if run.revision else {}),
                             **(
                                 {"semantic": run.semantic}
@@ -744,9 +751,9 @@ class Document:
             raise ValueError(f"Unsupported JSON schema version: {schema_version}")
         if mode not in self._JSON_MODES:
             raise ValueError(f"mode must be 'flat' or 'structured'; got {mode!r}")
-        from openhanji.converters.charts import project_charts
+        from openhanji.converters.projection import project_readable
 
-        projected = project_charts(self)
+        projected = project_readable(self)
         if projected is not self:
             return projected.to_json(
                 indent, mode=mode, schema_version=1, asset_policy=asset_policy
@@ -960,15 +967,31 @@ class Document:
             sections=[project_section(section) for section in self.sections],
         )
 
-    def to_markdown(self, *, revision_view: str = "final") -> str:
+    def to_markdown(
+        self,
+        *,
+        revision_view: str = "final",
+        numbering: Literal["generic", "source"] = "generic",
+    ) -> str:
         from openhanji.converters.markdown import to_markdown
+        from openhanji.converters.numbering import project_numbering
 
-        return to_markdown(self._revision_projection(revision_view))
+        return to_markdown(
+            project_numbering(self, numbering)._revision_projection(revision_view)
+        )
 
-    def to_text(self, *, revision_view: str = "final") -> str:
+    def to_text(
+        self,
+        *,
+        revision_view: str = "final",
+        numbering: Literal["generic", "source"] = "generic",
+    ) -> str:
+        from openhanji.converters.numbering import project_numbering
         from openhanji.converters.text import to_text
 
-        return to_text(self._revision_projection(revision_view))
+        return to_text(
+            project_numbering(self, numbering)._revision_projection(revision_view)
+        )
 
     def __repr__(self) -> str:
         return (

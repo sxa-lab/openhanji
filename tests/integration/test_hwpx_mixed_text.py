@@ -34,7 +34,9 @@ def test_mixed_text_in_table_and_controls(tmp_path):
     cell = doc.tables[0].rows[0].cells[0]
     assert cell.paragraphs[0].text == '\n한글 English\n끝'
     assert '한글 English\n끝' in doc.paragraphs[0].text
-    assert '[footnote: \n한글 English\n끝]' in doc.paragraphs[1].text
+    assert doc.paragraphs[1].text == ''
+    assert doc.paragraphs[1].runs[0].children[0].text == '\n한글 English\n끝'
+    assert '[footnote: \n한글 English\n끝]' in doc.to_text(revision_view='all')
     for paragraph in [cell.paragraphs[0], *doc.paragraphs]:
         assert paragraph.text == ''.join(run.text for run in paragraph.runs)
     for output in (doc.to_text(), doc.to_markdown(), doc.to_json(mode='flat'),

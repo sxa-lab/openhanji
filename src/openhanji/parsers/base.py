@@ -28,7 +28,8 @@ class BaseParser(abc.ABC):
                 stacklevel=2,
             )
             heading_detection = "structural"
-        self.report = ExtractionReport()
+        self.max_diagnostics = 10_000
+        self.report = ExtractionReport(max_diagnostics=self.max_diagnostics)
         self.strict = strict
         self.with_images = with_images
         self.heading_detection: HeadingDetection = heading_detection

@@ -92,3 +92,8 @@ Unknown XML must be skipped and logged at `WARNING`. Use the
 
 PRs that crash the default path on previously-handled inputs will be
 rejected.
+
+For isolated first-section latency and peak RSS, run
+`PYTHONPATH=src python scripts/benchmark_native.py --first-section input.hwp`.
+The worker closes the stream after its first event. Omit `--first-section` for
+full parsing and export measurements; these are separate measurements.

@@ -1,8 +1,10 @@
 [한국어](README.md) | [English](README.en.md) | [中文](README.zh.md) | [许可证](LICENSE) | [声明](NOTICE)
 
+已发布的 `openhanji==0.1.0` 仅支持 HWPX。当前开发代码为下一版本 `0.1.1` 添加 HWP/HWPX 解析支持，可通过 `pip install .` 安装。
+
 **用于 Hancom Office HWP/HWPX 文档的开源 Python 解析器**
 
-`v0.1.0` 是一个用于解析 HWPX 文档的 Python 包。它将文档读取为 `Document` 对象，并输出 JSON、Markdown 或纯文本。
+当前开发源码是用于解析 HWP 和 HWPX 文档的 Python 包。它将文档读取为 `Document` 对象，并输出 JSON、Markdown 或纯文本。
 
 顶层 `doc.paragraphs`、`doc.tables`、`doc.images` 只暴露正文中的顶层块。
 `doc.blocks` 是跨所有章节平铺的全部块列表。嵌套表格和图片会保留在所属单元格的
@@ -11,6 +13,8 @@
 开发源码现支持直接解析二进制 HWP 5.x。已发布的 v0.1.0 仅支持 HWPX；请参阅[支持范围和限制](docs/formats.md)。
 
 ```python
+import openhanji
+
 doc = openhanji.open("report.hwp")
 print(doc.to_text())
 ```
@@ -20,7 +24,7 @@ print(doc.to_text())
 ## 安装
 
 ```bash
-pip install openhanji
+pip install .
 ```
 
 ## 快速开始

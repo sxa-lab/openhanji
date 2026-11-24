@@ -17,12 +17,12 @@ def index(start=0):
             '<paraHead level="1" start="7" numFormat="DIGIT">^1.</paraHead>'
             '<paraHead level="2" start="1" numFormat="HANGUL_SYLLABLE">^2.</paraHead>'
             "</numbering>"
-            '<paraPr id="a"><heading type="OUTLINE" level="0" idRef="0"/></paraPr>'
-            '<paraPr id="b"><heading type="OUTLINE" level="1" idRef="0"/></paraPr>'
-            '<paraPr id="c"><heading type="NUMBER" level="0" idRef="1"/></paraPr>'
-            '<paraPr id="d"><heading type="NUMBER" level="2" idRef="1"/></paraPr>'
-            '<paraPr id="e"><heading type="NUMBER" level="1" idRef="1"/></paraPr>'
-            '<paraPr id="f"><heading type="NUMBER" level="0" idRef="2"/></paraPr>'
+            '<paraPr id="10"><heading type="OUTLINE" level="0" idRef="0"/></paraPr>'
+            '<paraPr id="11"><heading type="OUTLINE" level="1" idRef="0"/></paraPr>'
+            '<paraPr id="12"><heading type="NUMBER" level="0" idRef="1"/></paraPr>'
+            '<paraPr id="13"><heading type="NUMBER" level="2" idRef="1"/></paraPr>'
+            '<paraPr id="14"><heading type="NUMBER" level="1" idRef="1"/></paraPr>'
+            '<paraPr id="15"><heading type="NUMBER" level="0" idRef="2"/></paraPr>'
             "</head>"
         ),
         lambda: None,
@@ -44,7 +44,7 @@ def annotations(state, shapes, outline="1", **kwargs):
 
 def test_definition_counters_skipped_levels_and_section_outline_continuation():
     state = NumberingState(index())
-    assert [a["label"] for a in annotations(state, ["a", "b", "c", "d", "e", "c"])] == [
+    assert [a["label"] for a in annotations(state, ["10", "11", "12", "13", "14", "12"])] == [
         "1.",
         "가.",
         "1.",
@@ -52,7 +52,7 @@ def test_definition_counters_skipped_levels_and_section_outline_continuation():
         "나.",
         "2.",
     ]
-    assert [a["label"] for a in annotations(state, ["b", "a", "c"], outline="2")] == [
+    assert [a["label"] for a in annotations(state, ["11", "10", "12"], outline="2")] == [
         "나.",
         "2.",
         "3.",
@@ -61,18 +61,18 @@ def test_definition_counters_skipped_levels_and_section_outline_continuation():
 
 def test_positive_outline_start_restarts_and_level_start_overrides_global():
     state = NumberingState(index(start=9))
-    annotations(state, ["a"])
-    assert annotations(state, ["a"], outline="2")[0]["label"] == "7."
-    assert annotations(state, ["f"])[0]["label"] == "7."
+    annotations(state, ["10"])
+    assert annotations(state, ["10"], outline="2")[0]["label"] == "7."
+    assert annotations(state, ["15"])[0]["label"] == "7."
 
 
 def test_empty_table_parent_counts_before_cells():
     state = NumberingState(index())
     root = ET.fromstring(
-        '<sec><p paraPrIDRef="c"><run><tbl><tr><tc><subList>'
-        '<p paraPrIDRef="c"><run><t>cell</t></run></p>'
+        '<sec><p paraPrIDRef="12"><run><tbl><tr><tc><subList>'
+        '<p paraPrIDRef="12"><run><t>cell</t></run></p>'
         "</subList></tc></tr></tbl></run></p>"
-        '<p paraPrIDRef="c"/></sec>'
+        '<p paraPrIDRef="12"/></sec>'
     )
     result = state.section(root, "s", {}, lambda: None)
     assert [a["label"] for a in result] == ["1.", "2.", "3."]
@@ -93,18 +93,18 @@ def test_invalid_definitions_never_choose_or_guess(change):
         raw = raw.replace("DIGIT", "UNOBSERVED")
     idx = NumberingIndex.from_header(
         ET.fromstring(
-            "<head>" + raw + '<paraPr id="c"><heading type="NUMBER" level="0" '
+            "<head>" + raw + '<paraPr id="12"><heading type="NUMBER" level="0" '
             'idRef="1"/></paraPr></head>'
         ),
         lambda: None,
     )
-    result = annotations(NumberingState(idx), ["c"])
+    result = annotations(NumberingState(idx), ["12"])
     assert "label" not in result[0]
     assert result[0]["status"] != "resolved"
 
 
 def test_selected_section_context_is_explicit():
-    result = annotations(NumberingState(index()), ["c"], context_complete=False)
+    result = annotations(NumberingState(index()), ["12"], context_complete=False)
     assert result[0]["status"] == "missing_context"
     assert "label" not in result[0]
 
@@ -112,14 +112,14 @@ def test_selected_section_context_is_explicit():
 def test_revision_or_unverified_owner_does_not_claim_display_labels():
     state = NumberingState(index())
     root = ET.fromstring(
-        '<sec><p paraPrIDRef="c"><run><t><deleteBegin/>old'
-        '<deleteEnd/></t></run></p><p paraPrIDRef="c"/></sec>'
+        '<sec><p paraPrIDRef="12"><run><t><deleteBegin/>old'
+        '<deleteEnd/></t></run></p><p paraPrIDRef="12"/></sec>'
     )
     result = state.section(root, "s", {}, lambda: None)
     assert [a["status"] for a in result] == ["revision_context", "revision_context"]
     root = ET.fromstring(
-        '<sec><p><run><header><subList><p paraPrIDRef="c"/>'
-        '</subList></header></run></p><p paraPrIDRef="c"/></sec>'
+        '<sec><p><run><header><subList><p paraPrIDRef="12"/>'
+        '</subList></header></run></p><p paraPrIDRef="12"/></sec>'
     )
     result = NumberingState(index()).section(root, "s", {}, lambda: None)
     assert [a["status"] for a in result] == ["unsupported_owner", "missing_context"]
@@ -173,12 +173,12 @@ def test_parser_annotations_schema_exports_selection_and_reuse(tmp_path):
 
 def test_duplicate_shapes_and_invalid_templates_are_unresolved():
     idx = index()
-    idx.shapes["c"] = None
-    result = annotations(NumberingState(idx), ["c", "f"])
+    idx.shapes["12"] = None
+    result = annotations(NumberingState(idx), ["12", "15"])
     assert [a["status"] for a in result] == ["unresolved_shape", "missing_context"]
     idx = index()
     idx.definitions["1"][0].text = "^bad ^1."
-    result = annotations(NumberingState(idx), ["c"])
+    result = annotations(NumberingState(idx), ["12"])
     assert result[0]["status"] == "unsupported_format"
     assert "label" not in result[0]
 
@@ -190,7 +190,7 @@ def test_metadata_reservation_stops_before_accumulation():
         raise error
 
     with pytest.raises(RuntimeError) as exc:
-        annotations(NumberingState(index()), ["c", "c"], reserve=reserve)
+        annotations(NumberingState(index()), ["12", "12"], reserve=reserve)
     assert exc.value is error
 
 
@@ -200,7 +200,7 @@ def test_label_unit_limit_and_cancellation_inside_placeholder_expansion():
     idx = index()
     idx.definitions["1"][0].text = "^1" * 100
     with pytest.raises(NotSupportedError, match="label text unit limit"):
-        annotations(NumberingState(idx, max_text_units=10), ["c"])
+        annotations(NumberingState(idx, max_text_units=10), ["12"])
     calls = 0
     error = RuntimeError("cancel expansion")
 
@@ -211,7 +211,7 @@ def test_label_unit_limit_and_cancellation_inside_placeholder_expansion():
             raise error
 
     with pytest.raises(RuntimeError) as exc:
-        annotations(NumberingState(idx, checkpoint), ["c"])
+        annotations(NumberingState(idx, checkpoint), ["12"])
     assert exc.value is error
     assert calls == 3
 

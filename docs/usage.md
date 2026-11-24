@@ -2,11 +2,13 @@
 
 ## Install
 
+The next release, `0.1.1`, is not published. Run these commands from the checkout.
+
 ```bash
-pip install openhanji          # pip
-uv pip install openhanji       # uv (venv mode)
-uv add openhanji               # uv (project mode)
-poetry add openhanji           # poetry
+pip install .          # pip
+uv pip install .       # uv (venv mode)
+uv add .               # uv (project mode)
+poetry add .           # poetry
 ```
 
 For development (tests, linting, type-checking):

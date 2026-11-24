@@ -6,6 +6,7 @@ import struct
 import zipfile
 
 import pytest
+from openhanji.parsers.hwp_records import Limits, records
 
 import openhanji
 from openhanji import (
@@ -14,7 +15,6 @@ from openhanji import (
     ParseOptions,
     ResourceLimits,
 )
-from openhanji.parsers.hwp_records import Limits, records
 
 
 def _record(payload, *, level=0, extended=False):
@@ -167,8 +167,8 @@ def test_hwpx_text_budget_is_enforced():
 
 def test_hwp_part_count_limit_precedes_parser_stream_reads(tmp_path, monkeypatch):
     import olefile
-
     from openhanji.parsers.hwp import HwpParser
+
     from tests.helpers.hwp_fixtures import make_hwp
 
     path = make_hwp(tmp_path / "parts.hwp")
@@ -210,3 +210,81 @@ def test_chart_source_parsing_does_not_allocate_generated_table_elements():
     assert not doc.tables and len(doc.charts) == 1
     assert len(list(doc.walk())) == 1
     assert "A\t1" in doc.to_text()
+
+
+@pytest.mark.parametrize("format_name", ["hwp", "hwpx"])
+def test_seeded_container_truncations_have_bounded_parser_outcomes(
+    tmp_path, format_name
+):
+    from tests.helpers.hwp_fixtures import make_hwp
+
+    if format_name == "hwp":
+        source = make_hwp(tmp_path / "source.hwp").read_bytes()
+    else:
+        source = _archive(
+            [("Contents/section0.xml", "<sec><p><run><t>stored</t></run></p></sec>")]
+        )
+    rng = random.Random(20261123)
+    cuts = sorted(
+        {0, 1, 31, 32, len(source) - 1}
+        | {rng.randrange(len(source)) for _ in range(100)}
+    )
+    limits = ResourceLimits(
+        input_bytes=1024 * 1024,
+        part_bytes=65536,
+        document_bytes=1024 * 1024,
+        parts=32,
+        records=1000,
+        xml_elements=1000,
+        depth=32,
+        text_units=1000,
+    )
+    for cut in cuts:
+        try:
+            doc = openhanji.open(source[:cut], options=ParseOptions(limits=limits))
+        except openhanji.OpenHanjiError:
+            continue
+        assert len(list(doc.walk())) <= 1000
+        assert len(doc.to_text()) <= 1000
+
+
+@pytest.mark.parametrize("format_name", ["hwp", "hwpx"])
+def test_diagnostic_budget_rejects_reference_or_record_floods(tmp_path, format_name):
+    from tests.helpers.hwp_fixtures import make_hwp, record
+
+    if format_name == "hwp":
+        data = make_hwp(
+            tmp_path / "diagnostics.hwp", docinfo=record(100, b"opaque") * 6
+        )
+    else:
+        data = _archive(
+            [
+                (
+                    "Contents/section0.xml",
+                    "<sec>"
+                    + "".join(
+                        f'<p><run charPrIDRef="{i}"><t>stored</t></run></p>'
+                        for i in range(6)
+                    )
+                    + "</sec>",
+                )
+            ]
+        )
+    with pytest.raises(NotSupportedError, match="Diagnostic count limit"):
+        openhanji.open(data, options=ParseOptions(limits=ResourceLimits(diagnostics=2)))
+    doc = openhanji.open(
+        data, options=ParseOptions(limits=ResourceLimits(diagnostics=20))
+    )
+    assert len(doc.report.diagnostics) == 6
+
+
+def test_duplicate_diagnostic_does_not_consume_additional_budget():
+    from openhanji.diagnostics import ExtractionReport
+
+    report = ExtractionReport(max_diagnostics=1)
+    report.add("unsupported", "same source")
+    report.add("unsupported", "same source")
+    assert len(report.diagnostics) == 1
+    with pytest.raises(NotSupportedError, match="Diagnostic count limit"):
+        report.add("unsupported", "different source")
+    assert len(report.diagnostics) == 1

@@ -149,17 +149,17 @@ def test_delete_range_across_formatted_runs_keeps_font_and_hyperlink(tmp_path):
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr(
             "Contents/section0.xml",
-            '<sec><p><run charPrIDRef="a"><ctrl><fieldBegin type="HYPERLINK" '
+            '<sec><p><run charPrIDRef="1"><ctrl><fieldBegin type="HYPERLINK" '
             'id="link"><parameters><stringParam name="Path">https://example.com'
             "</stringParam></parameters></fieldBegin></ctrl>"
-            f'<t>before{BEGIN}first</t></run><run charPrIDRef="b">'
+            f'<t>before{BEGIN}first</t></run><run charPrIDRef="2">'
             f'<t>second{END}after</t><ctrl><fieldEnd beginIDRef="link"/>'
             "</ctrl><t>outside</t></run></p></sec>",
         )
     with zipfile.ZipFile(path, "a") as archive:
         archive.writestr(
             "Contents/header.xml",
-            '<head><charPr id="a" bold="1"/><charPr id="b" italic="1"/></head>',
+            '<head><charPr id="1" bold="1"/><charPr id="2" italic="1"/></head>',
         )
     doc = HwpxParser(strict=True).parse(path)
     runs = [r for r in doc.paragraphs[0].runs if r.text]

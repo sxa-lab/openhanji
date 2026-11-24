@@ -146,6 +146,7 @@ def _make_parser(path: pathlib.Path, options: ParseOptions) -> _SectionParser:
             text_units=options.limits.text_units,
         )
         hwp.cancelled = options.cancelled
+        hwp.max_diagnostics = options.limits.diagnostics
         hwp.max_parts = options.limits.parts
         hwp.max_xml_elements = options.limits.xml_elements
         return finish(hwp)
@@ -157,6 +158,7 @@ def _make_parser(path: pathlib.Path, options: ParseOptions) -> _SectionParser:
     hwpx.cancelled = options.cancelled
     hwpx.max_part_bytes = options.limits.part_bytes
     hwpx.max_document_bytes = options.limits.document_bytes
+    hwpx.max_diagnostics = options.limits.diagnostics
     hwpx.max_parts = options.limits.parts
     hwpx.max_xml_depth = options.limits.depth
     hwpx.max_xml_elements = options.limits.xml_elements

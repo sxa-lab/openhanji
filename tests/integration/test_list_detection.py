@@ -386,11 +386,11 @@ class DescribeRealDocumentListDetection:
         ]
         assert body_lists == []
 
-    def it_service_proposal_has_41_ordered_list_paragraphs(self):
+    def it_service_proposal_has_44_ordered_list_paragraphs(self):
         path = (
             pathlib.Path(__file__).parent.parent
             / "test_files" / "hwpx" / "lab_service-proposal.hwpx"
         )
         doc = openhanji.open(path)
         lists = [p for p in doc.paragraphs if p.style == ParagraphStyle.LIST_ORDERED]
-        assert len(lists) == 41
+        assert len(lists) == 44

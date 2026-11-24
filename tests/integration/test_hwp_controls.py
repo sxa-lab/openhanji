@@ -31,7 +31,9 @@ def test_headers_footers_notes_and_equation(tmp_path):
     doc = openhanji.open(make_hwp(tmp_path / "a.hwp", body={0: body}), strict=True)
     assert len(doc.headers) == 1 and doc.headers[0].text == "header"
     assert len(doc.footers) == 1 and doc.footers[0].text == "footer"
-    assert doc.paragraphs[0].text == "body[footnote: note][수식]"
+    assert doc.paragraphs[0].text == "body[수식]"
+    note = next(r for r in doc.paragraphs[0].runs if r.children)
+    assert note.text == "" and note.children[0].text == "note"
     assert (
         doc.to_text()
         == "[header: header]\nbody[footnote: note][수식]\n[footer: footer]"

@@ -3,6 +3,7 @@
 import copy
 import json
 from dataclasses import FrozenInstanceError
+from importlib.resources import files
 from pathlib import Path
 
 import jsonschema
@@ -21,11 +22,9 @@ from openhanji.document import (
     Table,
 )
 
-SCHEMA_PATH = (
-    Path(__file__).parents[2]
-    / "src/openhanji/schemas/document-v2.schema.json"
+SCHEMA = json.loads(
+    files("openhanji").joinpath("schemas/document-v2.schema.json").read_text()
 )
-SCHEMA = json.loads(SCHEMA_PATH.read_text())
 VALIDATOR = jsonschema.Draft202012Validator(SCHEMA)
 
 

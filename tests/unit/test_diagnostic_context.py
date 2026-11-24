@@ -1,7 +1,7 @@
 from openhanji.diagnostics import Diagnostic, ExtractionReport, SourceLocation
 
 
-def test_legacy_positional_arguments_and_serialized_keys_unchanged():
+def test_positional_diagnostics_serialize_required_fields():
     item = Diagnostic("code", "message", "part", "error", "kept text")
     report = ExtractionReport()
     report.add("code", "message", "part", "error", "kept text")

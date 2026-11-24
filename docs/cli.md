@@ -116,3 +116,11 @@ the batch fails before writing any files. Rename/separate the inputs or extract
 them individually with explicit `--out` paths. A nested output directory is
 excluded from input discovery. Parser warnings use stderr/logging; JSON remains
 on stdout when no output path is selected.
+
+### Stored ordered numbering
+
+Use `openhanji extract document.hwpx --format text --numbering source` to include
+verified source numbering labels; Markdown accepts the same option. The default
+is `--numbering generic`. Unresolved counters and revision-dependent labels
+are omitted in source mode. JSON retains numbering annotations and rejects
+`--numbering source`, since that flag controls readable exports only.

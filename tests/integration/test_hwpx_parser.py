@@ -250,8 +250,9 @@ class TestErrorHandling:
         )
         doc = openhanji.open(self._make_hwpx(tmp_path, "fn.hwpx", sec))
         assert len(doc.paragraphs) == 1
-        assert "[footnote:" in doc.paragraphs[0].text
-        assert "각주 내용" in doc.paragraphs[0].text
+        assert doc.paragraphs[0].text == "본문 텍스트"
+        assert "[footnote:" in doc.to_text()
+        assert doc.paragraphs[0].runs[-1].children[0].text == "각주 내용"
 
     def test_endnote_inlined(self, tmp_path):
         sec = self._sec(
@@ -260,8 +261,9 @@ class TestErrorHandling:
             "</hp:p>"
         )
         doc = openhanji.open(self._make_hwpx(tmp_path, "en.hwpx", sec))
-        assert "[endnote:" in doc.paragraphs[0].text
-        assert "미주 내용" in doc.paragraphs[0].text
+        assert doc.paragraphs[0].text == "본문"
+        assert "[endnote:" in doc.to_text()
+        assert doc.paragraphs[0].runs[-1].children[0].text == "미주 내용"
 
     def test_equation_placeholder_extracted(self, tmp_path):
         sec = self._sec(

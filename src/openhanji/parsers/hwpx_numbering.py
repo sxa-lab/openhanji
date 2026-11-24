@@ -14,6 +14,11 @@ NUMBERING_CONTAINERS = frozenset(
 )
 
 
+def reference_key(value: str | None) -> str:
+    key = revision_key(value)
+    return str(key) if key is not None else ""
+
+
 def tag(element: ET.Element) -> str:
     return element.tag.rsplit("}", 1)[-1]
 
@@ -33,8 +38,8 @@ class NumberingIndex:
             kind = tag(element)
             if kind not in {"numbering", "paraPr"}:
                 continue
-            key = element.get("id")
-            if key is None:
+            key = reference_key(element.get("id"))
+            if not key:
                 continue
             target = result.definitions if kind == "numbering" else result.shapes
             value: ET.Element | None = element
@@ -107,7 +112,9 @@ class NumberingState(NumberingCounters):
             outline_ids = outlines
         self.revision_context |= has_revisions
         outline_ids = outline_ids or []
-        outline_id = outline_ids[0] if len(outline_ids) == 1 else None
+        outline_id = (
+            reference_key(outline_ids[0]) or None if len(outline_ids) == 1 else None
+        )
         if outline_id != self.outline_id:
             definition = self.index.definitions.get(outline_id or "")
             if definition is not None:
@@ -118,8 +125,8 @@ class NumberingState(NumberingCounters):
         result: list[dict[str, object]] = []
         for element, owned in paragraphs:
             checkpoint()
-            shape_id = element.get("paraPrIDRef", "")
-            shape = self.index.shapes.get(shape_id)
+            shape_id = element.get("paraPrIDRef", element.get("paraPrIdRef", ""))
+            shape = self.index.shapes.get(reference_key(shape_id))
             if shape is None and shape_id:
                 self.ambiguous_context = True
                 unresolved: dict[str, object] = {
@@ -138,7 +145,7 @@ class NumberingState(NumberingCounters):
                     heading = shape
                     is_outline = heading.get("type") == "OUTLINE"
                     ref = outline_id if is_outline else heading.get("idRef")
-                    key = "outline" if is_outline else "number:" + (ref or "")
+                    key = "outline" if is_outline else "number:" + reference_key(ref)
                     item: dict[str, object] = {
                         "type": "numbering",
                         "source": source,
@@ -149,7 +156,7 @@ class NumberingState(NumberingCounters):
                         "shape_id": shape_id,
                         "level": heading.get("level", "0"),
                     }
-                    definition = self.index.definitions.get(ref or "")
+                    definition = self.index.definitions.get(reference_key(ref))
                     if not owned:
                         status = "unsupported_owner"
                         self.uncertain.add(key)

@@ -4,15 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from copy import deepcopy
-from dataclasses import replace
 from typing import cast
 
 from openhanji.document import (
     Cell,
     Chart,
-    Document,
-    Drawing,
-    ImageRef,
     Paragraph,
     Row,
     Run,
@@ -84,93 +80,4 @@ def chart_to_table(
         header_rows=(0,),
         repeat_header=True,
         semantic=deepcopy(chart.data),
-    )
-
-
-def project_charts(doc: Document) -> Document:
-    has_charts = False
-    for visit in doc.walk():
-        if isinstance(visit.node, Chart):
-            has_charts = True
-    if not has_charts:
-        return doc
-
-    def blocks(
-        items: list[Paragraph | Table | ImageRef | Drawing | Chart],
-    ) -> list[Paragraph | Table | ImageRef | Drawing | Chart]:
-        result: list[Paragraph | Table | ImageRef | Drawing | Chart] = []
-        for item in items:
-            if isinstance(item, Chart):
-                table = chart_to_table(item)
-                if table is not None:
-                    result.extend(blocks([table]))
-                elif item.caption_blocks:
-                    result.extend(blocks(item.caption_blocks))
-                elif item.caption:
-                    result.append(
-                        Paragraph(
-                            text=item.caption,
-                            runs=[Run(item.caption)],
-                            index=item.index,
-                            source_ref=item.source_ref,
-                        )
-                    )
-            elif isinstance(item, Paragraph):
-                runs = []
-                for run in item.runs:
-                    children = blocks(run.children)
-                    text = run.text
-                    kind = (run.semantic or {}).get("type")
-                    if run.children and kind in {"footnote", "endnote"}:
-                        content = Document(body=children).to_text(revision_view="all")
-                        text = f"[{kind}: {content}]"
-                    runs.append(replace(run, text=text, children=children))
-                result.append(
-                    replace(
-                        item,
-                        text="".join(r.text for r in runs) if runs else item.text,
-                        runs=runs,
-                    )
-                )
-            elif isinstance(item, Table):
-                result.append(
-                    replace(
-                        item,
-                        caption_blocks=blocks(item.caption_blocks),
-                        rows=[
-                            replace(
-                                row,
-                                cells=[
-                                    replace(cell, blocks=blocks(cell.blocks))
-                                    for cell in row.cells
-                                ],
-                            )
-                            for row in item.rows
-                        ],
-                    )
-                )
-            elif isinstance(item, Drawing):
-                result.append(
-                    replace(
-                        item,
-                        children=blocks(item.children),
-                        caption_blocks=blocks(item.caption_blocks),
-                    )
-                )
-            else:
-                result.append(replace(item, caption_blocks=blocks(item.caption_blocks)))
-        return result
-
-    return Document(
-        metadata=doc.metadata,
-        report=doc.report,
-        sections=[
-            replace(
-                section,
-                blocks=blocks(section.blocks),
-                headers=blocks(section.headers),
-                footers=blocks(section.footers),
-            )
-            for section in doc.sections
-        ],
     )

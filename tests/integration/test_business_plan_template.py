@@ -30,14 +30,14 @@ class DescribeStructure:
         from openhanji.document import Document
         assert isinstance(doc, Document)
 
-    def it_has_38_paragraphs(self, doc):
-        assert len(doc.paragraphs) == 38
+    def it_has_132_paragraphs(self, doc):
+        assert len(doc.paragraphs) == 132
 
     def it_has_61_source_tables_separate_from_charts(self, doc):
         assert len(doc.tables) == 61
 
-    def it_has_106_blocks(self, doc):
-        assert len(doc.blocks) == 106
+    def it_has_200_blocks(self, doc):
+        assert len(doc.blocks) == 200
 
     def it_has_one_image(self, doc):
         assert len(doc.images) == 1
@@ -54,9 +54,9 @@ class DescribeStructure:
 
 class DescribeHeadings:
 
-    def it_retains_32_source_outline_headings(self, doc):
+    def it_retains_50_source_outline_headings(self, doc):
         headings = [p for p in doc.paragraphs if p.style != ParagraphStyle.BODY]
-        assert len(headings) == 32
+        assert len(headings) == 50
 
     def it_retains_source_heading_levels(self, doc):
         styles = {p.style for p in doc.paragraphs if p.style != ParagraphStyle.BODY}

@@ -159,6 +159,12 @@
             "ranges"
           ],
           "additionalProperties": false
+        },
+        "formatting": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -236,6 +242,12 @@
         },
         "style_name": {
           "type": "string"
+        },
+        "formatting": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         }
       },
       "required": [

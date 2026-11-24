@@ -1,5 +1,5 @@
-site_name: openhanji
-site_description: Native Python extraction for Hancom Office HWP and HWPX documents.
+site_name: OpenHanji
+site_description: Python HWP and HWPX document parsing.
 site_url: https://openhanji.readthedocs.io/
 repo_url: https://github.com/sxa-lab/openhanji
 repo_name: sxa-lab/openhanji

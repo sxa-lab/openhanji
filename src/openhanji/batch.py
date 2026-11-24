@@ -95,7 +95,7 @@ def extract_many(
     paths: Iterable[str | os.PathLike[str]], *, workers: int = 1,
     strict: bool = False, with_images: bool = False,
 ) -> Iterator[BatchResult]:
-    """Extract native paths lazily, preserving order and per-file known errors.
+    """Extract native paths lazily, preserving order and per-file error results.
 
     ``OpenHanjiError`` and ``OSError`` become error results. Unexpected failures
     propagate to the caller after worker cleanup. The iterable itself remains

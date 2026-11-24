@@ -6,7 +6,7 @@ import json
 import pathlib
 import sys
 import warnings
-from typing import cast
+from typing import Literal, cast
 
 import click
 
@@ -18,7 +18,7 @@ from openhanji.parsers.base import HeadingDetection
 @click.group()
 @click.version_option(openhanji.__version__, "--version", "-v")
 def main() -> None:
-    """OpenHanji, a Hancom Office document parser."""
+    """OpenHanji, a Hancom Office HWP and HWPX document parser."""
 
 
 _EXT_MAP = {"markdown": ".md", "json": ".json", "text": ".txt"}
@@ -73,14 +73,24 @@ _EXT_MAP = {"markdown": ".md", "json": ".json", "text": ".txt"}
     help="Revision view for text/Markdown. JSON retains source revisions.",
 )
 @click.option(
+    "--numbering",
+    type=click.Choice(["generic", "source"]),
+    default="generic",
+    show_default=True,
+    help="Ordered labels for text/Markdown: source uses verified stored counters; "
+    "unresolved or revision-dependent labels are omitted.",
+)
+@click.option(
     "--schema-version",
     type=click.Choice(["1", "2"]),
     default="1",
     show_default=True,
-    help="JSON schema version: 1 (legacy) or 2 (rich document model).",
+    help="JSON schema version: 1 (legacy) or 2 (owned nodes and source metadata).",
 )
 @click.option(
-    "--large-document", is_flag=True, help="Use larger finite document budgets."
+    "--large-document",
+    is_flag=True,
+    help="Use the large-document resource-limit profile.",
 )
 @click.option(
     "--section",
@@ -98,6 +108,7 @@ def extract(
     heading_detection: str,
     schema_version: str,
     revision_view: str,
+    numbering: Literal["generic", "source"],
     large_document: bool,
     sections: tuple[int, ...],
 ) -> None:
@@ -115,6 +126,8 @@ def extract(
         ),
     )
     fmt = format.lower()
+    if fmt == "json" and numbering != "generic":
+        raise click.UsageError("--numbering source applies only to text and Markdown")
     if fmt == "json" and schema_version == "1":
         click.echo(
             LEGACY_JSON_POLICY.notice("flat")
@@ -169,7 +182,7 @@ def extract(
                 click.echo(f"Error [{source.name}]: {exc}", err=True)
                 errors += 1
                 continue
-            output = _render(doc, fmt, int(schema_version), revision_view)
+            output = _render(doc, fmt, int(schema_version), revision_view, numbering)
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(output, encoding="utf-8")
             click.echo(f"Written to {dest}")
@@ -188,7 +201,7 @@ def extract(
         except (openhanji.OpenHanjiError, FileNotFoundError) as exc:
             click.echo(f"Error: {exc}", err=True)
             sys.exit(1)
-        output = _render(doc, fmt, int(schema_version), revision_view)
+        output = _render(doc, fmt, int(schema_version), revision_view, numbering)
         if out:
             out.write_text(output, encoding="utf-8")
             click.echo(f"Written to {out}")
@@ -201,6 +214,7 @@ def _render(
     fmt: str,
     schema_version: int = 1,
     revision_view: str = "final",
+    numbering: Literal["generic", "source"] = "generic",
 ) -> str:
     if fmt == "json":
         with warnings.catch_warnings():
@@ -209,8 +223,8 @@ def _render(
             )
             return doc.to_json(schema_version=schema_version)
     if fmt == "text":
-        return doc.to_text(revision_view=revision_view)
-    return doc.to_markdown(revision_view=revision_view)
+        return doc.to_text(revision_view=revision_view, numbering=numbering)
+    return doc.to_markdown(revision_view=revision_view, numbering=numbering)
 
 
 @main.command()

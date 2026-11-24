@@ -1,8 +1,10 @@
 [한국어](README.md) | [English](README.en.md) | [中文](README.zh.md) | [License](LICENSE) | [Notice](NOTICE)
 
-**Open-source Python parser for Hancom Office HWP/HWPX documents**
+The published `openhanji==0.1.0` supports HWPX only. This checkout adds HWP/HWPX parsing for the next release, `0.1.1`; install development code with `pip install .`.
 
-`v0.1.0` is a Python package for parsing HWPX documents. It reads a document into a `Document` object and renders JSON, Markdown, or plain text output.
+**OpenHanji - Python HWP and HWPX document parsing**
+
+The development source parses HWP and HWPX documents. It reads a document into a `Document` object and renders JSON, Markdown, or plain text output.
 
 Top-level `doc.paragraphs`, `doc.tables`, and `doc.images` expose only
 top-level body items. `doc.blocks` is the flat ordered list of all blocks
@@ -13,6 +15,8 @@ summary of the full cell content.
 Development source now includes native binary HWP 5.x extraction. The published v0.1.0 release supports HWPX only; see [format coverage and limits](docs/formats.md).
 
 ```python
+import openhanji
+
 doc = openhanji.open("report.hwp")
 print(doc.to_text())
 ```
@@ -22,7 +26,7 @@ print(doc.to_text())
 ## Install
 
 ```bash
-pip install openhanji
+pip install .
 ```
 
 ## Quickstart

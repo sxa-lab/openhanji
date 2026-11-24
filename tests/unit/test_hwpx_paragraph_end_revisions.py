@@ -260,14 +260,14 @@ def test_joined_projection_preserves_font_and_hyperlink(
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr(
             "Contents/header.xml",
-            '<head><charPr id="a" bold="1"/><charPr id="b" italic="1"/></head>',
+            '<head><charPr id="1" bold="1"/><charPr id="2" italic="1"/></head>',
         )
         archive.writestr(
             "Contents/section0.xml",
-            '<sec><p><run charPrIDRef="a"><t>first'
+            '<sec><p><run charPrIDRef="1"><t>first'
             '<deleteBegin Id="1" TcId="8"/>'
             '<deleteEnd Id="1" TcId="8" paraend="1"/></t></run></p>'
-            '<p><run charPrIDRef="b"><ctrl>'
+            '<p><run charPrIDRef="2"><ctrl>'
             '<fieldBegin id="x" type="HYPERLINK"><parameters>'
             '<stringParam name="Path">https://example.com</stringParam>'
             "</parameters></fieldBegin></ctrl><t>last</t>"

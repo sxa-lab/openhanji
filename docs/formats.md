@@ -1,7 +1,7 @@
 # Format support
 
 OpenHanji extracts logical content from HWP 5.x OLE and HWPX ZIP/XML documents
-using native Python parsers. A successful parse is not a claim of rendered-page
+using Python parsers. A successful parse is not a claim of rendered-page
 fidelity or complete support for every feature. The following table describes
 the current source implementation. **Supported** means the stated bounded
 contract is implemented; **Partial** identifies retained content with remaining
@@ -18,7 +18,7 @@ For API usage, see the [API reference](api/openhanji.md).
 | Older HWP versions | Partial | HWP 5.x is handled, including bounded older layout variants; HWP 3.x is rejected. |
 | Distribution documents | Partial | Recognized HWP distribution ViewText decoding is supported; this does not imply support for all security modes. |
 | Protection detection | Supported | Recognized password, DRM, certificate/private-security, and encrypted-package modes reject explicitly; no password-unlocking API. |
-| Empty-success prevention | Partial | Required-container checks and known protection reject misleading empty results; a genuinely empty document can still parse, and arbitrary unsupported content is not exhaustively detectable. |
+| Empty-success prevention | Partial | Required-container checks and recognized protection flags reject misleading empty results; a genuinely empty document can still parse, and arbitrary unsupported content is not exhaustively detectable. |
 | Extraction diagnostics | Supported | Structured diagnostics and complete/partial/cancelled/failed reports; complete means no recorded diagnostic, not proven fidelity. |
 | Source identity | Partial | Ownership IDs, source parts, and available record/element locations are preserved; IDs are not physical offsets or stable across tree edits. |
 | Manifest and resources | Partial | HWPX manifest/part references and HWP BinData references resolve supported images; not every package member becomes a resource. |
@@ -27,7 +27,7 @@ For API usage, see the [API reference](api/openhanji.md).
 | Table header semantics | Partial | Available header-row information can be represented; visual header inference and comprehensive repeated-header extraction are not provided. |
 | Captions and drawing content | Partial | Structured captions, text boxes, supported drawing groups, tables, and pictures are retained; arbitrary vector geometry is not. |
 | Notes, headers, and footers | Partial | Supported regions and semantic note children are retained; pagination-dependent placement and every numbering variant are not reconstructed. |
-| Equations | Partial | Stored Hancom expressions and semantic language are retained; no evaluation, LaTeX/MathML conversion, or rendering. |
+| Equations | Partial | Stored HWP/HWPX equation expressions and semantic language are retained; no evaluation, LaTeX/MathML conversion, or rendering. |
 | Fields | Partial | Supported source field boundaries/metadata and displayed text are retained; hyperlink runs are resolved. Formula evaluation and uniform coverage of all HWP/HWPX field variants are not provided. |
 | Glyphs and symbols | Partial | Source Unicode is retained; symbol-font/private-use glyph-to-visual-symbol mapping is not implemented. |
 | Styles, headings, and lists | Partial | Named styles, common run formatting, alignment, structural headings and generic lists. Native HWPX heading levels are zero-based; list nesting is retained. Heading classification uses explicit structural metadata; font and style-name inference is not applied. Additional source-numbering formats remain incomplete. |
@@ -48,8 +48,8 @@ For API usage, see the [API reference](api/openhanji.md).
 | Performance and parallelism | Partial | Section iteration, bounded batch processes, and reproducible measurements; no universal speedup or fixed-memory guarantee. |
 | Occurrences, order, completeness | Partial | Recursive occurrence traversal is testable against source fixtures; object counts alone do not establish text/visual completeness. |
 | Corpus verification | Partial | Synthetic and local real-document checks exercise supported behavior; the available corpus is not an exhaustive format conformance suite. |
-| Independent PDF/visual verification | Partial | Matched PDF comparisons exist as local validation evidence; the expanded corpus still needs annotated visual acceptance. No built-in rendering oracle or full-page parity claim. |
-| Fuzzing and resource robustness | Partial | Malformed-input/resource-limit tests cover known failure modes; exhaustive fuzzing and all adversarial combinations are not established. |
+| Independent reference verification | Partial | Matched PDF comparisons exist as local validation evidence; independent source-field acceptance remains incomplete. No built-in rendering oracle or full-page parity claim. |
+| Fuzzing and resource robustness | Partial | Malformed-input/resource-limit tests cover truncated records, invalid compression, malformed XML and resource limits; exhaustive fuzzing and all adversarial combinations are not established. |
 
 ## Output projections
 
@@ -58,9 +58,9 @@ It references resources by default; inline base64 is opt-in. This does not make
 it a lossless representation of the original file. Schema 1 flat/structured JSON
 omits newer semantic fields; see [JSON API reference](api/document.md#to_json).
 
-Markdown targets GitHub Flavoured Markdown. Simple tables with an established header use pipe tables; headerless tables,
+Markdown targets GitHub Flavoured Markdown. Tables satisfying the [pipe-table conditions](api/converters.md#table-rendering) use GFM syntax; headerless tables,
 merged cells, nested content, or multi-paragraph cells use HTML tables. Underline
-is preserved in JSON and HTML table output but has no ordinary GFM equivalent.
+is preserved in JSON and HTML table output but has no GFM syntax.
 Images use data URIs when bytes were loaded, otherwise reference placeholders.
 
 Text removes formatting, flattens tables to tab-separated rows, and includes
@@ -72,3 +72,23 @@ Unknown HWPX wrappers may be traversed for supported descendants; this is not
 complete XML-schema validation. Scripts do not execute and external linked
 resources are not fetched. Unsupported visual or semantic features must not be
 inferred from a successful parse or an empty diagnostic list.
+
+### Stored formatting and owned notes
+
+HWPX character definitions decode child `bold`/`italic` flags and preserve
+font heights in hundredths of a point. Legacy flag attributes remain accepted.
+Invalid font heights outside the nonnegative stored signed-integer range raise
+`CorruptedFileError`; no rendering-size ceiling is imposed.
+
+HWP/HWPX footnote and endnote bodies remain in their semantic run's `children`.
+The owning source run has empty text; its paragraph contains body text only.
+This corrects earlier generated note labels in source API/rich JSON text.
+Text, Markdown and schema 1 JSON provide readable note projections separately;
+exports do not mutate source nodes. This does not establish comment threads or
+page layout.
+
+HWPX empty and whitespace-only source paragraphs are retained, including their
+formatting and source order. This corrects earlier filtering in the Python API
+and JSON exports, so paragraph/block counts can increase. Numbered object-only paragraphs retain an empty source paragraph before their
+object blocks so the stored counter has a source owner. Other object-only
+paragraphs expose their object blocks without an extra text fragment. Readable text skips empty text nodes; whitespace is source text.

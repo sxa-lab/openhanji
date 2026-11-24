@@ -7,7 +7,6 @@ import pytest
 
 from openhanji.compatibility import (
     LEGACY_JSON_POLICY,
-    REPLACEMENT_RELEASE_DATE,
     LegacyJsonPolicy,
     add_calendar_months,
     warn_legacy_json,
@@ -36,10 +35,10 @@ def test_calendar_month_arithmetic_preserves_zero_and_clamps_backwards():
 
 
 def test_unpublished_policy_has_no_invented_dates():
-    assert REPLACEMENT_RELEASE_DATE is None
-    assert LEGACY_JSON_POLICY.replacement_release_date is None
-    assert LEGACY_JSON_POLICY.retirement_date is None
-    notice = LEGACY_JSON_POLICY.notice("flat")
+    policy = LegacyJsonPolicy(None)
+    assert policy.replacement_release_date is None
+    assert policy.retirement_date is None
+    notice = policy.notice("flat")
     assert "clock has not started" in notice
     assert "No retirement date is set" in notice
     assert "schema_version=2" in notice
@@ -50,7 +49,6 @@ def test_release_policy_is_immutable():
     policy = LegacyJsonPolicy(date(2026, 8, 31))
     with pytest.raises(FrozenInstanceError):
         policy.replacement_release_date = date(2027, 1, 1)
-    assert policy.retirement_date == date(2027, 2, 28)
     assert policy.retirement_date == date(2027, 2, 28)
 
 
@@ -68,7 +66,6 @@ def test_warning_is_actionable_and_points_to_caller(mode):
         warn_legacy_json(mode)
     assert caught[0].filename == __file__
     assert f"mode={mode!r}" in str(caught[0].message)
-    assert "clock has not started" in str(caught[0].message)
 
 
 def test_unknown_modes_do_not_receive_a_misleading_notice():

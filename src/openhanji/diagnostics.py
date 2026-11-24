@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Literal, TypedDict
 
+from openhanji.exceptions import NotSupportedError
+
 
 class SourceLocation(TypedDict, total=False):
     """Source coordinates supplied by the parser; unknown fields are omitted."""
@@ -41,6 +43,15 @@ class ExtractionReport:
     diagnostics: list[Diagnostic] = field(default_factory=list)
     cancelled: bool = False
     failed: bool = False
+    max_diagnostics: int | None = field(default=None, kw_only=True, repr=False)
+
+    def __post_init__(self) -> None:
+        if self.max_diagnostics is not None and (
+            isinstance(self.max_diagnostics, bool)
+            or not isinstance(self.max_diagnostics, int)
+            or self.max_diagnostics <= 0
+        ):
+            raise ValueError("max_diagnostics must be a positive integer or None")
 
     @property
     def status(self) -> str:
@@ -75,6 +86,13 @@ class ExtractionReport:
             else None,
         )
         if item not in self.diagnostics:
+            if (
+                self.max_diagnostics is not None
+                and len(self.diagnostics) >= self.max_diagnostics
+            ):
+                raise NotSupportedError(
+                    f"Diagnostic count limit ({self.max_diagnostics})"
+                )
             self.diagnostics.append(item)
 
     def to_dict(self) -> dict[str, object]:

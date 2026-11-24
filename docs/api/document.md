@@ -26,7 +26,7 @@ metadata (page headers/footers, source paths).
 ### Sections
 
 `doc.sections` is the canonical store — a list of [`Section`](#section)
-objects, one per source section part (HWPX XML or native HWP section stream).
+objects, one per source section part (HWPX XML or HWP section stream).
 HWPX follows package-spine order when available, with numeric filename order
 as a fallback. Sections represent source structure, not rendered pages.
 
@@ -95,7 +95,7 @@ in `doc.blocks`, `doc.tables`, or `doc.images`. Use `cell.blocks` (or
 
 `doc.headers` and `doc.footers` are `list[Paragraph | Table | ImageRef | Drawing | Chart]`
 flattened across all sections. Most page headers/footers contain only
-paragraphs, but Hancom documents can include tables and images in
+paragraphs, but HWP/HWPX documents can include tables and images in
 header/footer regions — those are preserved here too.
 
 ```python
@@ -384,8 +384,7 @@ rendering that needs to see the nested tables.
 ### Spans
 
 `col_span` and `row_span` default to `1`. Cells with span > 1 trigger
-the **complex table** path in the Markdown converter — the entire
-table falls back to HTML `<table>` instead of GFM pipes, because GFM
+HTML `<table>` output in the Markdown converter instead of GFM pipe syntax, because GFM
 has no syntax for cell spans.
 
 A table is "simple" (eligible for GFM rendering) only when **every**
@@ -403,8 +402,7 @@ HTML.
 
 `Table.caption` is `None` when the source has no caption. The
 Markdown converter emits the caption as `*caption text*` italic
-above the table for simple tables, and as `<caption>` inside the
-HTML fallback for complex tables.
+above GFM pipe tables, and as `<caption>` inside HTML tables.
 
 ---
 
@@ -536,3 +534,36 @@ Stored formatting and `style_name` remain available independently.
 `DeprecationWarning`; it no longer applies heuristics. `none` suppresses heading
 classification while preserving explicit list metadata. This changes previously
 inferred headings and their Markdown prefixes; source text and formatting remain.
+
+### Source formatting references
+
+Paragraphs and runs expose optional `formatting` dictionaries in the Python API
+and schema 2 JSON. `source` identifies the header part or `DocInfo`;
+`character_shape_id`, `paragraph_shape_id` and `style_id` retain source IDs.
+The first selected section carries `formatting_definition` annotations: HWPX
+definitions retain XML, attributes and a source location; HWP definitions retain
+record tags, table indexes, source locations and exact payload hex. HWP font-face
+record indexes are document-wide; the retained ID-mapping record determines
+language-specific ranges. These definitions preserve fields outside the decoded
+formatting subset. They do not reconstruct historical formatting or rendered
+appearance. Missing/conflicting HWPX references are diagnosed; strict parsing
+rejects them. Schema 1 exports retain their existing formatting subset.
+
+Other native HWP `DocInfo` records retain their source tag, nesting level,
+location and payload hex in `native_record` section annotations. Unknown
+subtrees retain each record in source order. This is opaque record retention,
+including any unimplemented history records, without assigning undocumented
+author or revision semantics. The retained representations consume the same
+finite metadata budget as formatting definitions.
+
+### Source numbering in readable exports
+
+`doc.to_text(numbering="source")` and `doc.to_markdown(numbering="source")`
+use resolved source numbering annotations. The default `"generic"` keeps plain
+text unnumbered and uses generic Markdown list syntax. Source mode emits each
+resolved label once per source paragraph, including empty numbered table
+parents. It omits unresolved labels and suppresses generic ordered-list
+substitutes. Revision-bearing documents retain their source counters as
+annotations but do not apply them to readable projections: counter behavior
+under revision filtering is not established. Source nodes and JSON remain
+unchanged. Generic Markdown omits markers for empty text paragraphs.

@@ -1,7 +1,7 @@
 import pytest
+from openhanji.document import ParagraphStyle
 
 import openhanji
-from openhanji.document import ParagraphStyle
 from tests.helpers.hwp_fixtures import anchor, formatting_docinfo, make_hwp, paragraph
 
 
@@ -70,6 +70,7 @@ def test_ordered_list_uses_definition_and_reports_missing_reference(tmp_path, ca
     import struct
 
     from openhanji.document import ParagraphStyle
+
     from tests.helpers.hwp_fixtures import record
     from tests.unit.test_hwp_docinfo import numbering
 
@@ -105,3 +106,30 @@ def test_empty_paragraph_retains_alignment_and_style(tmp_path):
     assert doc.paragraphs[0].text == ""
     assert doc.paragraphs[0].align == "left"
     assert doc.paragraphs[0].style_name == "본문"
+
+
+def test_docinfo_formatting_definitions_and_references_are_retained(tmp_path):
+    import json
+
+    doc = openhanji.open(
+        make_hwp(
+            tmp_path / "definitions.hwp",
+            docinfo=formatting_docinfo(),
+            body={0: paragraph("stored\r", runs=[(0, 1)])},
+        )
+    )
+    p = doc.paragraphs[0]
+    assert p.runs[0].formatting == {"source": "DocInfo", "character_shape_id": "1"}
+    assert p.formatting["paragraph_shape_id"] == "0"
+    definitions = [
+        a
+        for a in doc.sections[0].annotations
+        if a.get("type") == "formatting_definition"
+    ]
+    character = next(
+        a for a in definitions if a["record_tag"] == 21 and a["definition_id"] == "1"
+    )
+    assert character["payload_hex"]
+    assert character["source"] == "DocInfo" and character["source_ref"]
+    rich = json.loads(doc.to_json(schema_version=2))
+    assert rich["nodes"][0]["runs"][0]["formatting"] == p.runs[0].formatting

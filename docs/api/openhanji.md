@@ -143,3 +143,20 @@ for resource in openhanji.load_resources("document.hwpx", with_references=True):
 The default `with_references=False` reads payloads without scanning body content.
 Reference scanning rejects missing or ambiguous embedded targets and applies the
 same resource limits. Use `source_ref` to match parsed nodes where available.
+
+## Package naming compatibility
+
+The development distribution is named `openhanji`. Existing `openhanji` imports
+and the `openhanji` command remain compatibility entry points. Both import
+paths resolve to the same module and class objects, including submodules.
+`OpenHanjiError` is the base exception; `OpenHanjiError` remains an alias.
+The JSON schema identifier and existing repository/documentation URLs remain
+unchanged. Installing `openhanji` does not upgrade or uninstall a separately
+installed `openhanji` distribution; use a fresh environment to avoid overlapping
+files. The current implementation is unpublished; the next release will be `0.1.1` when ready.
+
+`ResourceLimits.diagnostics` bounds distinct parser diagnostics: 10,000 by
+default and 40,000 in the large-document profile. Duplicate diagnostics do not
+consume additional entries. Exceeding the budget raises `NotSupportedError`;
+diagnostics are not silently truncated. Set this field explicitly through
+`ParseOptions(limits=ResourceLimits(diagnostics=...))` when needed.

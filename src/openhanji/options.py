@@ -19,6 +19,7 @@ class ResourceLimits:
     depth: int = 128
     text_units: int = 1_000_000
     xml_elements: int = 1_000_000
+    diagnostics: int = 10_000
 
     def __post_init__(self) -> None:
         for item in fields(self):
@@ -35,6 +36,7 @@ class ResourceLimits:
             parts=40_000,
             records=4_000_000,
             xml_elements=4_000_000,
+            diagnostics=40_000,
         )
 
 

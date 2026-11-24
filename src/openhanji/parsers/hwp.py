@@ -1,4 +1,4 @@
-"""Native, read-only HWP 5.x extraction into OpenHanji's shared model."""
+"""Read-only HWP 5.x extraction into OpenHanji's shared model."""
 
 from __future__ import annotations
 
@@ -126,7 +126,7 @@ class HwpParser(BaseParser):
         """Yield decoded sections while owning the OLE handle until closed."""
         check_cancelled(self.cancelled)
         self.metadata = Metadata()
-        self.report = ExtractionReport()
+        self.report = ExtractionReport(max_diagnostics=self.max_diagnostics)
         # All mutable parsing state lives in this per-document context.
         try:
             if not olefile.isOleFile(str(path)):
@@ -168,7 +168,9 @@ class HwpParser(BaseParser):
                     ctx.record_list(ctx.docinfo, "DocInfo"),
                     ctx.unsupported,
                     ctx.version,
+                    max_metadata_bytes=self.limits.document_bytes - ctx.total_bytes,
                 )
+                ctx.total_bytes += ctx.info.retained_bytes
                 numbering_state = HwpNumberingState(
                     ctx.info,
                     lambda: check_cancelled(self._poll_cancellation),
@@ -193,6 +195,7 @@ class HwpParser(BaseParser):
                     raise CorruptedFileError(
                         f"Duplicate {section_storage} section numbers"
                     )
+                definitions_emitted = False
                 for index, (_, name) in enumerate(sorted(paths)):
                     if section_indices is not None and index not in section_indices:
                         continue
@@ -227,6 +230,9 @@ class HwpParser(BaseParser):
                             reserve=reserve_numbering,
                         )
                     )
+                    if not definitions_emitted:
+                        section.annotations.extend(ctx.info.annotations)
+                        definitions_emitted = True
                     section_fields: list[FieldState] = []
                     for node in roots:
                         if node.record.tag != 66:
@@ -392,10 +398,15 @@ class Context:
                 f"{node.record.context}: character spans must start at zero"
             )
 
+        numbered_parent = 0 <= para_ref < len(self.info.paras) and self.info.paras[
+            para_ref
+        ].kind in (1, 2)
+
         def flush() -> None:
             nonlocal buffer, chunks
-            if buffer:
-                buffer[-1].text = "".join(chunks)
+            if buffer or (numbered_parent and not blocks):
+                if buffer:
+                    buffer[-1].text = "".join(chunks)
                 para = Paragraph(
                     text="".join(r.text for r in buffer),
                     runs=buffer,
@@ -505,15 +516,10 @@ class Context:
                     destination.extend(self.control_paragraphs(ctrl, section))
                 elif name in {"fn  ", "en  "}:
                     content = self.control_paragraphs(ctrl, section)
-                    note_document = Document(body=content)
-                    has_chart = any(
-                        isinstance(v.node, Chart) for v in note_document.walk()
-                    )
-                    note = "" if has_chart else note_document.to_text()
                     label = "footnote" if name == "fn  " else "endnote"
                     append_run(
                         Run(
-                            text="" if has_chart else f"[{label}: {note}]",
+                            text="",
                             children=content,
                             semantic={"type": label, "source": ctrl.record.context},
                         )
@@ -749,6 +755,7 @@ class Context:
         run = Run(text=text)
         if ref is None:
             return run
+        run.formatting = {"source": "DocInfo", "character_shape_id": str(ref)}
         if not 0 <= ref < len(self.info.chars):
             self.missing(context, "character shape", ref)
             return run
@@ -789,6 +796,11 @@ class Context:
     def paragraph_style(
         self, para: Paragraph, para_ref: int, style_ref: int, context: str
     ) -> None:
+        para.formatting = {
+            "source": "DocInfo",
+            "paragraph_shape_id": str(para_ref),
+            "style_id": str(style_ref),
+        }
         shape = None
         if self.info.paras:
             if 0 <= para_ref < len(self.info.paras):
@@ -844,8 +856,8 @@ class Context:
         r.take(16)
         width, height = r.number("I"), r.number("I")
         r.take(16)  # z-order, margins, and instance ID are mandatory.
-        # Early 5.x writers stop at the 40-byte common header. Later writers
-        # append page-break prevention and then an optional description.
+        # A 40-byte object header can stand alone. Additional bytes store
+        # page-break prevention and an optional description.
         if r.pos == len(r.data):
             return width, height, ""
         r.take(4)
@@ -1051,7 +1063,7 @@ class Context:
                     index=self.next_index(),
                 )
             ]
-        # A simple picture's caption remains attached to that picture. Group
+        # A single picture's caption remains attached to that picture. Group
         # text belongs to its own member and never becomes an image caption.
         if len(blocks) == 1 and isinstance(blocks[0], ImageRef):
             blocks[0].caption_blocks = captions

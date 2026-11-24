@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "openhanji"
 version = "0.1.0"
-description = "Native Python extraction for Hancom Office HWP and HWPX documents"
+description = "Python HWP and HWPX document parsing"
 readme = "README.md"
 license = { text = "Apache-2.0" }
 authors = [{ name = "SxA Lab", email = "dev@sxa-lab.com" }]

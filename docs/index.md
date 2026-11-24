@@ -1,4 +1,6 @@
-# openhanji
+# OpenHanji
+
+The published `openhanji==0.1.0` supports HWPX only. This checkout adds HWP/HWPX parsing for the next release, `0.1.1`; install development code with `pip install .`.
 
 **Native Python extraction for Hancom Office HWP and HWPX documents.**
 
@@ -28,9 +30,9 @@ pipelines. Consult the coverage matrix for supported content and limits.
 ## Install
 
 ```bash
-pip install openhanji            # pip
-uv pip install openhanji         # uv
-poetry add openhanji             # poetry
+pip install .            # pip
+uv pip install .         # uv
+poetry add .             # poetry
 ```
 
 ## 30-second tour

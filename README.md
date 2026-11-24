@@ -1,8 +1,10 @@
 [한국어](README.md) | [English](README.en.md) | [中文](README.zh.md) | [라이선스](LICENSE) | [고지사항](NOTICE)
 
+배포된 `openhanji==0.1.0`은 HWPX만 지원합니다. 현재 개발 코드는 다음 릴리스 `0.1.1`을 위한 HWP/HWPX 파싱을 포함합니다. `pip install .`으로 설치할 수 있습니다.
+
 **한컴오피스 HWP/HWPX 문서를 위한 오픈소스 Python 파서**
 
-`v0.1.0` 은 HWPX 문서를 파싱하는 Python 패키지입니다. 문서 내용을 `Document` 로 읽고, JSON, Markdown, 또는 일반 텍스트로 출력합니다.
+개발 중인 소스는 HWP 및 HWPX 문서를 파싱하는 Python 패키지입니다. 문서 내용을 `Document` 로 읽고, JSON, Markdown, 또는 일반 텍스트로 출력합니다.
 
 최상위 `doc.paragraphs`, `doc.tables`, `doc.images` 는 문서 본문의 최상위
 항목만 노출합니다. `doc.blocks` 는 모든 섹션에 걸쳐 평탄화된 블록 목록입니다.
@@ -12,6 +14,8 @@
 개발 소스는 바이너리 HWP 5.x를 직접 읽습니다. 배포된 v0.1.0은 HWPX만 지원합니다. [지원 범위와 제한](docs/formats.md)을 확인하세요.
 
 ```python
+import openhanji
+
 doc = openhanji.open("report.hwp")
 print(doc.to_text())
 ```
@@ -21,7 +25,7 @@ print(doc.to_text())
 ## 설치
 
 ```bash
-pip install openhanji
+pip install .
 ```
 
 ## 사용법 시작

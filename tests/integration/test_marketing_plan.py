@@ -33,14 +33,14 @@ class DescribeStructure:
         from openhanji.document import Document
         assert isinstance(doc, Document)
 
-    def it_has_48_paragraphs(self, doc):
-        assert len(doc.paragraphs) == 48
+    def it_has_51_paragraphs(self, doc):
+        assert len(doc.paragraphs) == 51
 
     def it_has_4_tables(self, doc):
         assert len(doc.tables) == 4
 
-    def it_has_53_blocks(self, doc):
-        assert len(doc.blocks) == 53
+    def it_has_56_blocks(self, doc):
+        assert len(doc.blocks) == 56
 
     def it_has_one_image(self, doc):
         assert len(doc.images) == 1
@@ -57,13 +57,13 @@ class DescribeStructure:
 
 class DescribeHeadings:
 
-    def it_retains_24_source_structural_paragraphs(self, doc):
+    def it_retains_27_source_structural_paragraphs(self, doc):
         non_body = [p for p in doc.paragraphs if p.style != ParagraphStyle.BODY]
-        assert len(non_body) == 24
+        assert len(non_body) == 27
 
-    def it_retains_22_source_outline_headings(self, doc):
+    def it_retains_25_source_outline_headings(self, doc):
         headings = [p for p in doc.paragraphs if p.style.value.startswith("HEADING")]
-        assert len(headings) == 22
+        assert len(headings) == 25
 
     def it_keeps_native_outline_hierarchy(self, doc):
         styles = {p.text: p.style for p in doc.paragraphs}
@@ -147,7 +147,7 @@ class DescribeStrictMode:
 
     def it_parses_under_strict_true(self):
         doc = openhanji.open(FIXTURE, strict=True)
-        assert len(doc.blocks) == 53
+        assert len(doc.blocks) == 56
 
     def it_block_count_unchanged_in_strict_mode(self):
         assert len(openhanji.open(FIXTURE).blocks) == len(

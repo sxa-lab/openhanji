@@ -26,6 +26,7 @@ class CharShape:
     color: str | None = None
     font_face: str | None = None  # Hangul font face
     font_face_latin: str | None = None  # Latin font face
+    reference: str | None = None
 
 
 @dataclass
@@ -49,6 +50,12 @@ class HeaderIndex:
     numbering: dict[str, str] = field(default_factory=dict)
     numbering_source: NumberingIndex = field(default_factory=NumberingIndex)
     revision_metadata: RevisionMetadata = field(default_factory=RevisionMetadata)
+    source_path: str | None = None
+    formatting_definitions: list[dict[str, object]] = field(default_factory=list)
+    ambiguous_fonts: set[tuple[str, str]] = field(default_factory=set)
+    ambiguous_char_shapes: set[str] = field(default_factory=set)
+    ambiguous_para_shapes: set[str] = field(default_factory=set)
+    ambiguous_styles: set[str] = field(default_factory=set)
 
 
 def _strip_ns(tag: str) -> str:
@@ -118,7 +125,7 @@ _SKIP_TAGS = frozenset(
 _INLINE_OBJECT_TAGS = frozenset({"tbl", "pic", "img", "image"})
 _TEXT_BOX_TAGS = frozenset({"gso", "drawText"})
 
-# Tags whose text content is extracted with a label prefix.
+# Notes retain their bodies as owned semantic content.
 _NOTE_TAGS = frozenset({"footnote", "endnote", "footNote", "endNote"})
 _EQUATION_TAGS = frozenset({"equation", "equationObject"})
 

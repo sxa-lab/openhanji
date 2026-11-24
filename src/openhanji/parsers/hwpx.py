@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from collections.abc import Callable, Iterator, Mapping
 from copy import deepcopy
+from dataclasses import replace
 from datetime import datetime
 from typing import cast
 
@@ -161,6 +162,7 @@ class HwpxParser(BaseParser):
         self._paragraph_end_runs: dict[int, Run] = {}
         self._chart_data: dict[int, ChartData] = {}
         self._source_locations: dict[int, str] = {}
+        self._source_part: str | None = None
         self._metadata_expansion_bytes = 0
         self._indexed_part_names: list[str] | None = None
         self._exact_part_names: set[str] = set()
@@ -673,9 +675,10 @@ class HwpxParser(BaseParser):
         *,
         section_indices: frozenset[int] | None = None,
     ) -> Iterator[Section]:
-        self.report = ExtractionReport()
+        self.report = ExtractionReport(max_diagnostics=self.max_diagnostics)
         self._chart_data.clear()
         self._source_locations.clear()
+        self._source_part = None
         self._metadata_expansion_bytes = 0
         self._indexed_part_names = None
         self._exact_part_names.clear()
@@ -706,6 +709,7 @@ class HwpxParser(BaseParser):
         finally:
             self._chart_data.clear()
             self._source_locations.clear()
+            self._source_part = None
             self._metadata_expansion_bytes = 0
             self._indexed_part_names = None
             self._exact_part_names.clear()
@@ -826,6 +830,7 @@ class HwpxParser(BaseParser):
         for sec_idx, section_path in enumerate(section_files):
             if section_indices is not None and sec_idx not in section_indices:
                 continue
+            include_formatting = context_annotations is None
             if context_annotations is None:
                 context_annotations = self._extended_memo_annotations(zf, names)
                 for annotation in header_index.revision_metadata.annotations:
@@ -860,6 +865,7 @@ class HwpxParser(BaseParser):
                 section_xml = self._read_xml(zf, section_path)
                 self._chart_data.clear()
                 self._source_locations.clear()
+                self._source_part = section_path
                 numbering_paragraphs: list[tuple[ET.Element, bool]] = []
                 numbering_outlines: list[str | None] = []
                 revision_paragraphs: set[int] = set()
@@ -933,6 +939,8 @@ class HwpxParser(BaseParser):
                     header_index,
                 )
                 annotations = context_annotations + annotations + numbering_annotations
+                if include_formatting:
+                    annotations.extend(header_index.formatting_definitions)
                 context_annotations = []
                 body_index = self._walk(
                     section_xml,
@@ -1076,6 +1084,7 @@ class HwpxParser(BaseParser):
         header = next((n for n in names if n.endswith("header.xml")), None)
         if not header:
             return index
+        index.source_path = header
         try:
             header_xml = self._read_xml(zf, header)
             index.numbering_source = NumberingIndex.from_header(
@@ -1087,9 +1096,37 @@ class HwpxParser(BaseParser):
                 self._checkpoint,
                 max_metadata_bytes=self.max_document_bytes,
             )
-            for elem in header_xml.iter():
+
+            def header_elements(
+                elem: ET.Element, location: str
+            ) -> Iterator[tuple[ET.Element, str]]:
+                yield elem, location
+                for child_index, child in enumerate(elem):
+                    yield from header_elements(
+                        child, f"{location}/{_strip_ns(child.tag)}[{child_index}]"
+                    )
+
+            seen_style_ids: set[str] = set()
+            for elem, location in header_elements(
+                header_xml, f"/{_strip_ns(header_xml.tag)}"
+            ):
                 self._checkpoint()
                 tag = _strip_ns(elem.tag)
+                if tag in {"fontface", "charPr", "paraPr", "style"}:
+                    definition: dict[str, object] = {
+                        "type": "formatting_definition",
+                        "element_type": tag,
+                        "attributes": dict(elem.attrib),
+                        "source": header,
+                        "source_ref": location,
+                        "xml": ET.tostring(elem, encoding="unicode"),
+                    }
+                    self._metadata_expansion_bytes += len(
+                        json.dumps(definition).encode("utf-8")
+                    )
+                    if self._metadata_expansion_bytes > self.max_document_bytes:
+                        raise NotSupportedError("HWPX formatting metadata byte limit")
+                    index.formatting_definitions.append(definition)
                 if tag == "fontface":
                     lang = (elem.get("lang") or "").upper()
                     if not lang:
@@ -1100,22 +1137,46 @@ class HwpxParser(BaseParser):
                             continue
                         font_id = font.get("id")
                         face = font.get("face")
-                        if font_id and face:
-                            fonts[font_id] = face
+                        font_key = revision_key(font_id)
+                        if font_key is not None:
+                            key = str(font_key)
+                            if key in fonts or (lang, key) in index.ambiguous_fonts:
+                                fonts.pop(key, None)
+                                index.ambiguous_fonts.add((lang, key))
+                            else:
+                                fonts[key] = face or ""
                 elif tag == "charPr":
                     cid = elem.get("id")
-                    if cid is None:
+                    cid_key = revision_key(cid)
+                    if cid_key is None:
                         continue
-                    bold = elem.get("bold", "0") == "1"
-                    italic = elem.get("italic", "0") == "1"
+                    cid = str(cid_key)
+                    if cid in index.char_shapes or cid in index.ambiguous_char_shapes:
+                        index.char_shapes.pop(cid, None)
+                        index.ambiguous_char_shapes.add(cid)
+                        continue
+                    flags = {_strip_ns(child.tag) for child in elem}
+                    bold = "bold" in flags or elem.get("bold", "0") == "1"
+                    italic = "italic" in flags or elem.get("italic", "0") == "1"
                     ul_elem = elem.find(".//{*}underline")
                     underline = (
                         ul_elem is not None and ul_elem.get("type", "NONE") != "NONE"
                     )
                     raw_h = elem.get("height")
-                    font_size: float | None = (
-                        round(int(raw_h) / 100, 1) if raw_h else None
-                    )
+                    font_size: float | None = None
+                    if raw_h is not None:
+                        lexical_height = raw_h.strip()
+                        negative = lexical_height.startswith("-")
+                        if lexical_height[:1] in {"+", "-"}:
+                            lexical_height = lexical_height[1:]
+                        height = revision_key(lexical_height)
+                        if (
+                            height is None
+                            or height > 0x7FFFFFFF
+                            or (negative and height != 0)
+                        ):
+                            raise CorruptedFileError(f"{header}: invalid font height")
+                        font_size = height / 100
                     raw_color = elem.get("textColor", "")
                     color: str | None = (
                         raw_color
@@ -1128,13 +1189,31 @@ class HwpxParser(BaseParser):
                     if font_ref is not None:
                         h_ref = font_ref.get("hangul")
                         l_ref = font_ref.get("latin")
-                        if h_ref and "HANGUL" in index.font_faces:
-                            font_face = index.font_faces["HANGUL"].get(h_ref)
-                        if l_ref and "LATIN" in index.font_faces:
-                            font_face_latin = index.font_faces["LATIN"].get(l_ref)
+                        resolved_fonts: dict[str, str | None] = {}
+                        for language, reference in (
+                            ("HANGUL", h_ref),
+                            ("LATIN", l_ref),
+                        ):
+                            if reference is None:
+                                continue
+                            face = index.font_faces.get(language, {}).get(
+                                str(revision_key(reference))
+                            )
+                            resolved_fonts[language] = face
+                            if face is None:
+                                self._unsupported(
+                                    f"Unresolved {language} font reference "
+                                    f"{reference!r}",
+                                    feature="formatting_reference",
+                                    source=header,
+                                    xml_path=location,
+                                )
+                        font_face = resolved_fonts.get("HANGUL") or None
+                        font_face_latin = resolved_fonts.get("LATIN") or None
                         if font_face is None:
                             font_face = font_face_latin
                     index.char_shapes[cid] = CharShape(
+                        reference=cid,
                         bold=bold,
                         italic=italic,
                         underline=underline,
@@ -1156,7 +1235,13 @@ class HwpxParser(BaseParser):
                         )
                 elif tag == "paraPr":
                     pid = elem.get("id")
-                    if pid is None:
+                    pid_key = revision_key(pid)
+                    if pid_key is None:
+                        continue
+                    pid = str(pid_key)
+                    if pid in index.para_shapes or pid in index.ambiguous_para_shapes:
+                        index.para_shapes.pop(pid, None)
+                        index.ambiguous_para_shapes.add(pid)
                         continue
                     list_kind = ""
                     native_level = None
@@ -1206,8 +1291,15 @@ class HwpxParser(BaseParser):
                     )
                 elif tag == "style":
                     sid = elem.get("id")
-                    if sid is None:
+                    sid_key = revision_key(sid)
+                    if sid_key is None:
                         continue
+                    sid = str(sid_key)
+                    if sid in seen_style_ids:
+                        index.styles.pop(sid, None)
+                        index.ambiguous_styles.add(sid)
+                        continue
+                    seen_style_ids.add(sid)
                     name = (
                         elem.get("name")
                         or elem.get("engName")
@@ -1340,18 +1432,9 @@ class HwpxParser(BaseParser):
                         for block in self._parse_paragraph_blocks(
                             sub_elem, bindata, header_index, fields=fields
                         ):
-                            if isinstance(block, Paragraph):
-                                if block.text or any(
-                                    (run.semantic or {}).get("type") == "paragraph_end"
-                                    for run in block.runs
-                                ):
-                                    block.index = index
-                                    target.append(block)
-                                    index += 1
-                            else:
-                                block.index = index
-                                target.append(block)
-                                index += 1
+                            block.index = index
+                            target.append(block)
+                            index += 1
                     elif sub_tag == "tbl":
                         table = self._parse_table(
                             sub_elem, index, bindata, header_index
@@ -1398,19 +1481,56 @@ class HwpxParser(BaseParser):
         blocks: list[Paragraph | Table | ImageRef | Drawing | Chart] = []
         runs: list[Run] = []
         text_parts: list[str] = []
+        paragraph_reference = p.get("paraPrIDRef", p.get("paraPrIdRef"))
+        style_reference = p.get("styleIDRef", p.get("styleId"))
+        if header_index is not None:
+            for reference, kind, definitions in (
+                (
+                    paragraph_reference,
+                    "paragraph shape",
+                    header_index.para_shapes,
+                ),
+                (style_reference, "style", header_index.styles),
+            ):
+                if (
+                    reference is not None
+                    and str(revision_key(reference)) not in definitions
+                ):
+                    self._unsupported(
+                        f"Unresolved {kind} reference {reference!r}",
+                        feature="formatting_reference",
+                        source=self._source_part,
+                        xml_path=self._source_locations.get(id(p)),
+                    )
         style = self._detect_style(p, header_index)
         level = self._paragraph_level(p, header_index)
         align = self._paragraph_align(p, header_index)
         style_name = self._paragraph_style_name(p, header_index)
         char_shapes = header_index.char_shapes if header_index else None
+        paragraph_shape = (
+            header_index.para_shapes.get(str(revision_key(paragraph_reference)))
+            if header_index
+            else None
+        )
+        numbered_parent = bool(
+            paragraph_shape
+            and (
+                paragraph_shape.outline_level or paragraph_shape.list_kind == "ordered"
+            )
+        )
 
         text_units = 0
 
-        def flush_paragraph() -> None:
+        def flush_paragraph(*, preserve_empty: bool = False) -> None:
             nonlocal text_units
             text_units = 0
             text = "".join(text_parts)
-            if not text.strip() and not any(run.semantic for run in runs):
+            if (
+                not text
+                and not any(run.semantic for run in runs)
+                and not preserve_empty
+                and not (numbered_parent and not blocks)
+            ):
                 runs.clear()
                 text_parts.clear()
                 return
@@ -1423,6 +1543,26 @@ class HwpxParser(BaseParser):
                     index=0,
                     align=align,
                     style_name=style_name,
+                    formatting={
+                        **(
+                            {"source": header_index.source_path}
+                            if header_index.source_path
+                            else {}
+                        ),
+                        **(
+                            {"paragraph_shape_id": paragraph_reference}
+                            if paragraph_reference is not None
+                            else {}
+                        ),
+                        **(
+                            {"style_id": style_reference}
+                            if style_reference is not None
+                            else {}
+                        ),
+                    }
+                    if header_index
+                    and (paragraph_reference is not None or style_reference is not None)
+                    else None,
                     source_ref=getattr(self, "_source_locations", {}).get(id(p)),
                 )
             )
@@ -1457,6 +1597,16 @@ class HwpxParser(BaseParser):
                     font_size=shape.font_size,
                     color=shape.color,
                     font_face=shape.font_face,
+                    formatting={
+                        **(
+                            {"source": header_index.source_path}
+                            if header_index and header_index.source_path
+                            else {}
+                        ),
+                        "character_shape_id": shape.reference,
+                    }
+                    if shape.reference is not None
+                    else None,
                     href=_current_href(),
                     revision=revision,
                 )
@@ -1466,24 +1616,13 @@ class HwpxParser(BaseParser):
         def append_note(elem: ET.Element) -> None:
             label = _strip_ns(elem.tag).lower()
             note_blocks = self._parse_cell_blocks(elem, bindata, header_index)
-            if note_blocks:
-                note_document = Document(body=note_blocks)
-                if any(isinstance(v.node, Chart) for v in note_document.walk()):
-                    runs.append(
-                        Run(
-                            text="",
-                            children=note_blocks,
-                            semantic={"type": label, "number": elem.get("number")},
-                        )
-                    )
-                    return
-                note_text = note_document.to_text(revision_view="all")
-                append_text(f"[{label}: {note_text}]", None)
-                runs[-1].children = note_blocks
-                runs[-1].semantic = {
-                    "type": label,
-                    "number": elem.get("number"),
-                }
+            runs.append(
+                Run(
+                    text="",
+                    children=note_blocks,
+                    semantic={"type": label, "number": elem.get("number")},
+                )
+            )
 
         def append_field(child: ET.Element) -> None:
             start = _strip_ns(child.tag) == "fieldBegin"
@@ -1592,9 +1731,24 @@ class HwpxParser(BaseParser):
                     continue
                 if tag == "run":
                     ref = child.get("charPrIDRef")
-                    next_fmt = (
-                        char_shapes.get(ref) if char_shapes and ref else None
-                    ) or fmt
+                    next_fmt = fmt if ref is None else None
+                    if ref is not None:
+                        key = revision_key(ref)
+                        next_fmt = (
+                            char_shapes.get(str(key))
+                            if char_shapes and key is not None
+                            else None
+                        )
+                        if next_fmt is not None and next_fmt.reference != ref:
+                            next_fmt = replace(next_fmt, reference=ref)
+                        if next_fmt is None:
+                            next_fmt = CharShape(reference=ref)
+                            self._unsupported(
+                                f"Unresolved character shape reference {ref!r}",
+                                feature="formatting_reference",
+                                source=self._source_part,
+                                xml_path=self._source_locations.get(id(child)),
+                            )
                     walk(child, next_fmt)
                 elif tag == "t":
                     chunks = self._revision_chunks.get(id(child))
@@ -1656,7 +1810,7 @@ class HwpxParser(BaseParser):
         end_run = self._paragraph_end_runs.get(id(p))
         if end_run is not None:
             runs.append(end_run)
-        flush_paragraph()
+        flush_paragraph(preserve_empty=not blocks)
         return blocks
 
     @staticmethod
@@ -1708,7 +1862,9 @@ class HwpxParser(BaseParser):
         if not outline and header_index:
             pref = p.get("paraPrIDRef") or p.get("paraPrIdRef")
             if pref:
-                shape = header_index.para_shapes.get(pref, ParaShape())
+                shape = header_index.para_shapes.get(
+                    str(revision_key(pref)), ParaShape()
+                )
                 if shape.level is not None:
                     return shape.level
                 outline = shape.outline_level
@@ -1722,7 +1878,7 @@ class HwpxParser(BaseParser):
         pref = p.get("paraPrIDRef") or p.get("paraPrIdRef")
         if not pref:
             return None
-        align = header_index.para_shapes.get(pref, ParaShape()).align
+        align = header_index.para_shapes.get(str(revision_key(pref)), ParaShape()).align
         return align or None
 
     def _paragraph_style_name(
@@ -1733,7 +1889,7 @@ class HwpxParser(BaseParser):
         style_id = p.get("styleIDRef", "") or p.get("styleId", "")
         if not style_id:
             return None
-        return header_index.styles.get(style_id)
+        return header_index.styles.get(str(revision_key(style_id)))
 
     def _detect_style(
         self,
@@ -1747,13 +1903,15 @@ class HwpxParser(BaseParser):
                 pref = p.get("paraPrIDRef") or p.get("paraPrIdRef")
                 if pref:
                     outline = header_index.para_shapes.get(
-                        pref, ParaShape()
+                        str(revision_key(pref)), ParaShape()
                     ).outline_level
             if outline and outline in _HEADING_STYLES:
                 return _HEADING_STYLES[outline]
         if header_index:
             pref = p.get("paraPrIDRef") or p.get("paraPrIdRef")
-            list_kind = header_index.para_shapes.get(pref or "", ParaShape()).list_kind
+            list_kind = header_index.para_shapes.get(
+                str(revision_key(pref)), ParaShape()
+            ).list_kind
             if list_kind == "ordered":
                 return ParagraphStyle.LIST_ORDERED
             if list_kind == "unordered":

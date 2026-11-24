@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 
-from openhanji.exceptions import CorruptedFileError
+from openhanji.exceptions import CorruptedFileError, NotSupportedError
 from openhanji.parsers.hwp_records import Reader, Record, decode_utf16
 
 
@@ -103,7 +104,14 @@ class DocInfo:
         items: list[Record],
         unknown: Callable[[str, str], None],
         version: int = 0x05000302,
+        *,
+        max_metadata_bytes: int = 256 * 1024 * 1024,
     ) -> None:
+        self.formatting_definitions: list[dict[str, object]] = []
+        self.source_records: list[dict[str, object]] = []
+        self.annotations: list[dict[str, object]] = []
+        definition_counts: dict[int, int] = {}
+        self.retained_bytes = 0
         self.assets: list[Asset] = []
         self.fonts: list[list[str]] = [[] for _ in range(7)]
         self.chars: list[CharFormat] = []
@@ -115,6 +123,28 @@ class DocInfo:
         faces: list[str] = []
         skipped_level: int | None = None
         for record in items:
+            formatting = record.tag in {17, 19, 21, 23, 24, 25, 26} and not (
+                skipped_level is not None and record.level > skipped_level
+            )
+            definition: dict[str, object] = {
+                "type": "formatting_definition" if formatting else "native_record",
+                "source": "DocInfo",
+                "source_ref": record.context,
+                "record_tag": record.tag,
+                "level": record.level,
+                "payload_hex": record.payload.hex(),
+            }
+            if formatting:
+                definition["definition_id"] = str(definition_counts.get(record.tag, 0))
+                definition_counts[record.tag] = definition_counts.get(record.tag, 0) + 1
+            self.retained_bytes += len(json.dumps(definition).encode("utf-8"))
+            if self.retained_bytes > max_metadata_bytes:
+                raise NotSupportedError("HWP DocInfo metadata byte limit")
+            self.annotations.append(definition)
+            if formatting:
+                self.formatting_definitions.append(definition)
+            else:
+                self.source_records.append(definition)
             if skipped_level is not None:
                 if record.level > skipped_level:
                     continue
@@ -140,7 +170,7 @@ class DocInfo:
                 ids = tuple(r.number("H") for _ in range(7))
                 r.take(28)
                 size = r.number("i") / 100
-                if not 0 <= size <= 4096:
+                if size < 0:
                     raise CorruptedFileError(f"{record.context}: invalid font size")
                 flags = r.number("I")
                 r.take(2)

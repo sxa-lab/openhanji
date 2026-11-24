@@ -6,7 +6,7 @@ import base64
 import html
 from collections.abc import Sequence
 
-from openhanji.converters.charts import project_charts
+from openhanji.converters.projection import project_readable
 from openhanji.document import (
     Chart,
     Document,
@@ -29,7 +29,7 @@ _HEADING_PREFIX = {
 
 
 def to_markdown(doc: Document) -> str:
-    doc = project_charts(doc)
+    doc = project_readable(doc)
     parts: list[str] = []
 
     def render(
@@ -85,6 +85,8 @@ def _paragraph_to_md(para: Paragraph) -> str:
     else:
         text = para.text
 
+    if not text:
+        return ""
     if prefix:
         return f"{prefix} {text}"
     if para.style == ParagraphStyle.LIST_UNORDERED:

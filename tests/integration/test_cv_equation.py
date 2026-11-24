@@ -26,14 +26,14 @@ class DescribeStructure:
         from openhanji.document import Document
         assert isinstance(doc, Document)
 
-    def it_has_20_paragraphs(self, doc):
-        assert len(doc.paragraphs) == 20
+    def it_has_22_paragraphs(self, doc):
+        assert len(doc.paragraphs) == 22
 
     def it_has_2_tables(self, doc):
         assert len(doc.tables) == 2
 
-    def it_has_22_blocks(self, doc):
-        assert len(doc.blocks) == 22
+    def it_has_24_blocks(self, doc):
+        assert len(doc.blocks) == 24
 
     def it_has_no_top_level_images(self, doc):
         assert len(doc.images) == 0
@@ -151,7 +151,7 @@ class DescribeStrictMode:
 
     def it_parses_under_strict_true(self):
         doc = openhanji.open(FIXTURE, strict=True)
-        assert len(doc.blocks) == 22
+        assert len(doc.blocks) == 24
 
     def it_block_count_unchanged_in_strict_mode(self):
         assert len(openhanji.open(FIXTURE).blocks) == len(
