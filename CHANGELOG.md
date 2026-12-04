@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Text after a soft line break (Shift+Enter), tab or other inline element
+  inside `<hp:t>` was dropped. Hancom Office writes these as mixed content
+  (`<hp:t>first<hp:lineBreak/>second</hp:t>`); the text that follows is now
+  kept, with line breaks as `\n` and tabs as spaces.
+
 ## 0.1.0 - 2026-05-11
 
 Initial HWPX-focused release of OpenHanji.

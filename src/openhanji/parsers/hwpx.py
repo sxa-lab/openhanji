@@ -44,6 +44,7 @@ from openhanji.parsers.hwpx_support import (
     _extract_hyperlink_url,
     _parse_int,
     _strip_ns,
+    _t_text,
 )
 
 __all__ = ["HwpxParser", "CharShape", "HeaderIndex", "ParaShape"]
@@ -347,8 +348,10 @@ class HwpxParser(BaseParser):
                         char_shapes.get(ref) if char_shapes and ref else None
                     ) or fmt
                     walk(child, next_fmt)
-                elif tag == "t" and child.text:
-                    append_text(child.text, fmt)
+                elif tag == "t":
+                    text = _t_text(child)
+                    if text:
+                        append_text(text, fmt)
                 elif tag == "lineBreak":
                     append_text("\n", fmt)
                 elif tag in _SPACE_TAGS:
@@ -419,11 +422,11 @@ class HwpxParser(BaseParser):
                     char_shapes.get(ref) if char_shapes and ref else None
                 ) or _run_fmt
                 self._collect_text(child, text_parts, runs, char_shapes, fmt)
-            elif tag == "t" and child.text:
+            elif tag == "t" and (text := _t_text(child)):
                 fmt = _run_fmt or CharShape()
                 runs.append(
                     Run(
-                        text=child.text,
+                        text=text,
                         bold=fmt.bold,
                         italic=fmt.italic,
                         underline=fmt.underline,
@@ -432,7 +435,7 @@ class HwpxParser(BaseParser):
                         font_face=fmt.font_face,
                     )
                 )
-                text_parts.append(child.text)
+                text_parts.append(text)
             elif tag == "lineBreak":
                 text_parts.append("\n")
             elif tag in _SPACE_TAGS:
@@ -577,8 +580,8 @@ class HwpxParser(BaseParser):
                 if shape.bold:
                     is_bold = True
             for t_elem in run_elem:
-                if _strip_ns(t_elem.tag) == "t" and t_elem.text:
-                    total_text_len += len(t_elem.text)
+                if _strip_ns(t_elem.tag) == "t":
+                    total_text_len += len(_t_text(t_elem))
 
         if not sizes or total_text_len > 120:
             return None

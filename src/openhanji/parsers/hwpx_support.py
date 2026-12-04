@@ -122,6 +122,29 @@ _BODY_FONT_FACES = frozenset(
 
 _SPACE_TAGS = frozenset({"tab", "nbSpace", "fwSpace"})
 
+
+def _t_text(t: ET.Element) -> str:
+    """Return the full text of an <hp:t> element.
+
+    Hancom Office writes soft line breaks (Shift+Enter) and tabs *inside*
+    <hp:t> as mixed content, e.g. ``<hp:t>first<hp:lineBreak/>second</hp:t>``.
+    The text after each inline element is that element's tail, so reading only
+    ``t.text`` drops everything after the first one. Line breaks become "\n"
+    and space-like elements become " ", matching how they are handled when
+    they appear outside <hp:t>; other inline markers are skipped but their
+    tails are kept.
+    """
+    parts = [t.text or ""]
+    for child in t:
+        tag = _strip_ns(child.tag)
+        if tag == "lineBreak":
+            parts.append("\n")
+        elif tag in _SPACE_TAGS:
+            parts.append(" ")
+        parts.append(child.tail or "")
+    return "".join(parts)
+
+
 _SKIP_TAGS = frozenset(
     {
         "linesegarray",
