@@ -3,10 +3,25 @@
 Issues and PRs are welcome at
 [github.com/sxa-lab/openhanji](https://github.com/sxa-lab/openhanji).
 
+## Branches and pull requests
+
+- `develop` is the integration branch for contributions and nightly verification.
+  Open feature and bug-fix PRs against `develop`.
+- `main` contains stable release code. Maintainers promote verified changes through
+  release PRs from this repository's `develop` branch into `main`.
+- Keep changes focused, preserve contributor authorship, and verify the affected
+  behavior before merging. Both branches run tests, lint, types and documentation
+  checks.
+- Publishing requires an explicitly authorized `v<version>` tag on a commit in
+  `main`, successful checks and approval in the `release` environment. Merging a PR
+  or updating `develop` does not publish a package.
+- The next release is `0.1.1`. Keep successive releases on `0.1.x` unless a different
+  release line is explicitly agreed. Do not bump versions for individual changes.
+
 ## Development setup
 
 ```bash
-git clone https://github.com/sxa-lab/openhanji.git
+git clone --branch develop https://github.com/sxa-lab/openhanji.git
 cd openhanji
 pip install -e ".[dev]"
 ```
@@ -50,8 +65,8 @@ pip install -r docs/requirements.txt
 mkdocs serve
 ```
 
-Read the Docs builds from `.readthedocs.yaml` on every push to `main`
-and on every PR (preview builds).
+CI builds the documentation for pushes and PRs on both branches. Read the Docs
+uses `.readthedocs.yaml` for its configured builds.
 
 ### Editing the API reference
 

@@ -27,6 +27,7 @@ classifiers = [
 requires-python = ">=3.10"
 dependencies = [
     "click>=8.3.3",
+    "tqdm>=4.64",
     "olefile>=0.47",
     "cryptography>=43",
 ]
@@ -69,6 +70,7 @@ only-include = [
     ".readthedocs.yaml",
     "LICENSE",
     "NOTICE",
+    "CHANGELOG.md",
     "README.md",
     "README.en.md",
     "README.zh.md",

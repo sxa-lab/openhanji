@@ -118,11 +118,20 @@ def test_cli_revision_view(tmp_path):
         )
     runner = CliRunner()
     result = runner.invoke(
-        main, ["extract", str(path), "--format", "text", "--revision-view", "original"]
+        main,
+        [
+            "extract",
+            "--stdout",
+            str(path),
+            "--format",
+            "text",
+            "--revision-view",
+            "original",
+        ],
     )
     assert result.exit_code == 0, result.output
     assert result.output.strip() == "base"
-    result = runner.invoke(main, ["extract", str(path), "--format", "text"])
+    result = runner.invoke(main, ["extract", "--stdout", str(path), "--format", "text"])
     assert result.exit_code == 0, result.output
     assert result.output.strip() == "basenew"
 

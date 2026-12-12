@@ -138,13 +138,23 @@ def test_cli_source_numbering_matches_api_and_rejects_json(tmp_path):
     doc = openhanji.open(path)
     for fmt in ["text", "markdown"]:
         result = CliRunner().invoke(
-            main, ["extract", str(path), "--format", fmt, "--numbering", "source"]
+            main,
+            [
+                "extract",
+                "--stdout",
+                str(path),
+                "--format",
+                fmt,
+                "--numbering",
+                "source",
+            ],
         )
         assert result.exit_code == 0, result.output
         assert result.output.strip() == getattr(doc, "to_" + fmt)(numbering="source")
         assert result.output.strip() == "7. stored"
     result = CliRunner().invoke(
-        main, ["extract", str(path), "--format", "json", "--numbering", "source"]
+        main,
+        ["extract", "--stdout", str(path), "--format", "json", "--numbering", "source"],
     )
     assert result.exit_code == 2
     assert "only to text and Markdown" in result.output

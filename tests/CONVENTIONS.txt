@@ -8,9 +8,9 @@ sxa_*.hwpx  — Synthetic documents
     requires (mimetype, META-INF/container.xml, secPr, fully resolved ID tables).
 
 lab_*.hwpx  — Lab (real) documents
-    Created ussing Hancom Office and committed as ground-truth regression files.
+    Created using Hancom Office and committed as ground-truth regression files.
     These reflect the full HWPX structure including proper package metadata, style tables, and numbering
-    definitions. 
+    definitions.
 
 
 Binary HWP fixtures

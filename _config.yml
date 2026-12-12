@@ -1,4 +1,4 @@
 theme: jekyll-theme-architect
-title: OpenHanji
-description: Open-source Python parser for Hancom Office HWPX documents.
+title: openhanji
+description: Open-source Python parser and converter for Hancom Office documents.
 show_downloads: true

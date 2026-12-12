@@ -26,7 +26,11 @@ per input.
 | Flag                   | Default     | Notes                                                                             |
 | ---------------------- | ----------- | --------------------------------------------------------------------------------- |
 | `--format`, `-f`       | `markdown`  | One of `markdown`, `json`, `text`. Case-insensitive.                              |
-| `--out`, `-o`          | stdout      | Output file (single-file mode) **or** output directory (directory mode, required) |
+| `--out`, `-o` | CWD / `./extracted/` | Output file or directory. Existing explicit files are not overwritten. |
+| `--stdout` | off | Single-file content on standard output; cannot be combined with `--out`. |
+| `--types` | all recognized formats | Comma-separated directory input extensions. |
+| `--verbose`, `-v` | off | Directory progress and completion summary. |
+| `--preserve-paths` | off | Preserve relative directory paths and replace input suffixes; preflight destination collisions. |
 | `--strict`             | off         | Raise on unknown XML content instead of skipping it.                              |
 | `--with-images`        | off         | Read and embed image binaries. Without this flag images render as placeholders and no binary reads are performed. Has no effect with `-f text`. |
 | `--heading-detection` | `structural` | Explicit heading metadata only; `auto` is a deprecated structural alias, `none` suppresses headings while preserving lists. |
@@ -42,8 +46,11 @@ per input.
 ### Examples
 
 ```bash
-# default markdown to stdout
+# default Markdown writes document_hwpx.md in CWD
 openhanji extract document.hwpx
+
+# Markdown on standard output
+openhanji extract document.hwpx --stdout
 
 # JSON to a file
 openhanji extract document.hwpx -f json -o document.json
@@ -68,9 +75,12 @@ openhanji extract document.hwpx --heading-detection none
 openhanji extract ./docs/ -o ./out/ -f markdown
 ```
 
-In directory mode, output filenames are derived from input stems with
-the format-specific extension (`.md`, `.json`, `.txt`). Existing files
-are overwritten.
+Without `--out`, single-file output uses `stem_ext.fmt` in CWD and directory
+output uses `./extracted/`. Batch output is flat for one input type and grouped
+by extension for mixed inputs. Existing automatic destinations receive a numeric
+suffix; existing explicit output files are rejected. `--preserve-paths` retains
+relative input directories with the selected output suffix instead. A nested
+output directory is excluded from input discovery.
 
 ### Exit codes
 
@@ -109,13 +119,13 @@ Example output:
 
 ## Mixed-format directory extraction
 
-Development source accepts `.hwp` and `.hwpx` (case-insensitive). Relative
-subdirectories are retained in the output directory. If distinct input files
-would produce the same output (for example `report.hwp` and `report.hwpx`),
+Development source accepts `.hwp` and `.hwpx` (case-insensitive). With
+`--preserve-paths`, relative subdirectories are retained in the output directory.
+In that mode, if distinct input files would produce the same output (for example `report.hwp` and `report.hwpx`),
 the batch fails before writing any files. Rename/separate the inputs or extract
 them individually with explicit `--out` paths. A nested output directory is
 excluded from input discovery. Parser warnings use stderr/logging; JSON remains
-on stdout when no output path is selected.
+on standard output when `--stdout` is selected.
 
 ### Stored ordered numbering
 

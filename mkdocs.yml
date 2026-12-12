@@ -3,7 +3,7 @@ site_description: Python HWP and HWPX document parsing.
 site_url: https://openhanji.readthedocs.io/
 repo_url: https://github.com/sxa-lab/openhanji
 repo_name: sxa-lab/openhanji
-edit_uri: edit/main/docs/
+edit_uri: edit/develop/docs/
 
 theme:
   name: material

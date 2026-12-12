@@ -295,14 +295,24 @@ def test_cli_paragraph_break_views_and_json_source(tmp_path):
         sep = "\n" if fmt == "text" else "\n\n"
         for view in ["final", "original", "all"]:
             result = runner.invoke(
-                main, ["extract", str(path), "--format", fmt, "--revision-view", view]
+                main,
+                [
+                    "extract",
+                    "--stdout",
+                    str(path),
+                    "--format",
+                    fmt,
+                    "--revision-view",
+                    view,
+                ],
             )
             assert result.exit_code == 0, result.output
             assert result.output.strip() == (
                 "firstlast" if view == "final" else "firstold" + sep + "last"
             )
     result = runner.invoke(
-        main, ["extract", str(path), "--format", "json", "--schema-version", "2"]
+        main,
+        ["extract", "--stdout", str(path), "--format", "json", "--schema-version", "2"],
     )
     assert result.exit_code == 0, result.output
     data = json.loads(result.output)

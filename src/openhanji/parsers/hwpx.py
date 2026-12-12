@@ -71,6 +71,7 @@ from openhanji.parsers.hwpx_support import (
     _extract_hyperlink_url,
     _resolve_part,
     _strip_ns,
+    _t_text,
     geometry_properties,
     local_properties,
 )
@@ -1866,7 +1867,7 @@ class HwpxParser(BaseParser):
                 elif tag == "t":
                     chunks = self._revision_chunks.get(id(child))
                     if chunks is None:
-                        append_text(self._text_content(child), fmt)
+                        append_text(_t_text(child), fmt)
                     else:
                         for text, revision in chunks:
                             append_text(text, fmt, revision)
@@ -1926,19 +1927,6 @@ class HwpxParser(BaseParser):
         flush_paragraph(preserve_empty=not blocks)
         return blocks
 
-    @staticmethod
-    def _text_content(elem: ET.Element) -> str:
-        """Read mixed text without losing inline separators or their tails."""
-        parts = [elem.text or ""]
-        for child in elem:
-            tag = _strip_ns(child.tag)
-            if tag == "lineBreak":
-                parts.append("\n")
-            elif tag in _SPACE_TAGS:
-                parts.append(" ")
-            parts.append(child.tail or "")
-        return "".join(parts)
-
     def _automatic_number(self, elem: ET.Element) -> str:
         number = elem.get("num", "")
         if not number.isdecimal():
@@ -1961,7 +1949,7 @@ class HwpxParser(BaseParser):
         eq_parts = [script for script in scripts if script]
         if not eq_parts:
             eq_parts = [
-                self._text_content(desc)
+                _t_text(desc)
                 for desc in elem.iter()
                 if _strip_ns(desc.tag) == "t"
             ]

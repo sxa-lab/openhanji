@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import pathlib
 import sys
+import time
 import warnings
 from typing import Literal, cast
 
 import click
+import tqdm as tqdm_mod
 
 import openhanji
 from openhanji.compatibility import LEGACY_JSON_POLICY
@@ -21,10 +23,44 @@ def main() -> None:
     """OpenHanji, a Hancom Office HWP and HWPX document parser."""
 
 
+_SUPPORTED_EXTENSIONS = {".hwpx", ".hwp", ".cell", ".show"}
 _EXT_MAP = {"markdown": ".md", "json": ".json", "text": ".txt"}
 
 
-@main.command()
+def _safe_path(candidate: pathlib.Path) -> pathlib.Path:
+    """Return candidate, or candidate with (N) suffix if it already exists."""
+    if not candidate.exists():
+        return candidate
+    stem, ext = candidate.name.rsplit(".", 1)
+    counter = 1
+    while True:
+        new = candidate.parent / f"{stem} ({counter}).{ext}"
+        if not new.exists():
+            return new
+        counter += 1
+
+
+def _resolve_single_out(
+    src: pathlib.Path, out: pathlib.Path | None, fmt: str
+) -> pathlib.Path:
+    """Return the output path for a single-file extraction."""
+    fmt_ext = _EXT_MAP[fmt]
+    base = src.stem + "_" + src.suffix.lstrip(".") + fmt_ext
+    if out is None:
+        return _safe_path(pathlib.Path.cwd() / base)
+    if out.is_dir():
+        return _safe_path(out / base)
+    # Explicit destinations must not overwrite existing files.
+    if out.exists():
+        raise click.ClickException(
+            f"output file already exists: {out}\n"
+            f"Hint: remove it first, or omit --out to use "
+            f"collision-safe naming ({base})."
+        )
+    return out
+
+
+@click.command()
 @click.argument(
     "path",
     type=click.Path(exists=True, file_okay=True, dir_okay=True, path_type=pathlib.Path),
@@ -42,20 +78,25 @@ _EXT_MAP = {"markdown": ".md", "json": ".json", "text": ".txt"}
     "-o",
     type=click.Path(path_type=pathlib.Path),
     default=None,
-    help="Output file (single-file mode) or output directory (directory mode).",
+    help=(
+        "Output file or directory. "
+        "Single-file default: write to CWD. "
+        "Directory-mode default: ./extracted/ in CWD."
+    ),
 )
 @click.option(
     "--strict",
     is_flag=True,
     default=False,
-    help="Raise errors on unknown content instead of skipping.",
+    help="Reject recognized unsupported content. Malformed required data fails "
+    "in either mode.",
 )
 @click.option(
     "--with-images",
     is_flag=True,
     default=False,
-    help="Read and embed image binaries. Default skips binary reads; "
-    "images render as placeholders.",
+    help="Load image payloads. Without this flag, retain image references "
+    "without embedding image bytes.",
 )
 @click.option(
     "--heading-detection",
@@ -99,6 +140,29 @@ _EXT_MAP = {"markdown": ".md", "json": ".json", "text": ".txt"}
     type=click.IntRange(min=0),
     help="Extract a zero-based section index; repeat for multiple sections.",
 )
+@click.option(
+    "--types",
+    default=None,
+    help=(
+        "Comma-separated extensions to process in directory mode, e.g. hwpx,hwp. "
+        "Default: all recognised document extensions; unsupported formats are skipped."
+    ),
+)
+@click.option(
+    "--verbose",
+    "-v",
+    is_flag=True,
+    default=False,
+    help="Print per-file progress in directory mode.",
+)
+@click.option(
+    "--stdout", is_flag=True, help="Write single-file output to standard output."
+)
+@click.option(
+    "--preserve-paths",
+    is_flag=True,
+    help="Preserve relative input paths and replace their suffix in directory mode.",
+)
 def extract(
     path: pathlib.Path,
     format: str,
@@ -106,16 +170,20 @@ def extract(
     strict: bool,
     with_images: bool,
     heading_detection: str,
+    types: str | None,
+    verbose: bool,
     schema_version: str,
     revision_view: str,
     numbering: Literal["generic", "source"],
     large_document: bool,
     sections: tuple[int, ...],
+    stdout: bool,
+    preserve_paths: bool,
 ) -> None:
     """Extract document content as markdown, json, or text.
 
-    PATH may be a single .hwp or .hwpx file or a directory. In directory mode --out
-    is required and must point to an (existing or new) directory.
+    PATH may be a single file or a directory. Without --out, single-file
+    mode writes to CWD; directory mode writes to ./extracted/.
     """
     options = openhanji.ParseOptions(
         sections=sections if sections else None,
@@ -125,6 +193,8 @@ def extract(
             else openhanji.ResourceLimits()
         ),
     )
+    if stdout and (path.is_dir() or out is not None):
+        raise click.UsageError("--stdout requires a single input file without --out")
     fmt = format.lower()
     if fmt == "json" and numbering != "generic":
         raise click.UsageError("--numbering source applies only to text and Markdown")
@@ -134,62 +204,12 @@ def extract(
             + " For CLI JSON output, use --schema-version 2.",
             err=True,
         )
+    hd = cast(HeadingDetection, heading_detection)
 
-    if path.is_dir():
-        if out is None:
-            click.echo("Error: --out is required when PATH is a directory.", err=True)
-            sys.exit(1)
-        output_root = out.resolve()
-        input_root = path.resolve()
-        nested_output = output_root != input_root and output_root.is_relative_to(
-            input_root
-        )
-        files = sorted(
-            source
-            for source in path.rglob("*")
-            if source.is_file()
-            and source.suffix.lower() in {".hwp", ".hwpx"}
-            and not (nested_output and source.resolve().is_relative_to(output_root))
-        )
-        if not files:
-            click.echo(f"No .hwp or .hwpx files found in {path}", err=True)
-            sys.exit(1)
-        destinations: dict[str, pathlib.Path] = {}
-        jobs: list[tuple[pathlib.Path, pathlib.Path]] = []
-        for source in files:
-            dest = out / source.relative_to(path).with_suffix(_EXT_MAP[fmt])
-            key = str(dest.resolve()).casefold()
-            if key in destinations:
-                click.echo(
-                    f"Error: output collision: {destinations[key]} and {source}",
-                    err=True,
-                )
-                sys.exit(1)
-            destinations[key] = source
-            jobs.append((source, dest))
-        hd = cast(HeadingDetection, heading_detection)
-        errors = 0
-        for source, dest in jobs:
-            try:
-                doc = openhanji.open(
-                    source,
-                    strict=strict,
-                    with_images=with_images,
-                    heading_detection=hd,
-                    options=options,
-                )
-            except (openhanji.OpenHanjiError, FileNotFoundError) as exc:
-                click.echo(f"Error [{source.name}]: {exc}", err=True)
-                errors += 1
-                continue
-            output = _render(doc, fmt, int(schema_version), revision_view, numbering)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_text(output, encoding="utf-8")
-            click.echo(f"Written to {dest}")
-        if errors:
-            sys.exit(1)
-    else:
-        hd = cast(HeadingDetection, heading_detection)
+    if path.is_file():
+        if not stdout:
+            click.echo(f"Parsing {path.name}...", nl=False)
+        t0 = time.monotonic()
         try:
             doc = openhanji.open(
                 path,
@@ -199,14 +219,117 @@ def extract(
                 options=options,
             )
         except (openhanji.OpenHanjiError, FileNotFoundError) as exc:
+            if not stdout:
+                click.echo("")
             click.echo(f"Error: {exc}", err=True)
             sys.exit(1)
         output = _render(doc, fmt, int(schema_version), revision_view, numbering)
-        if out:
-            out.write_text(output, encoding="utf-8")
-            click.echo(f"Written to {out}")
-        else:
+        if stdout:
             click.echo(output)
+            return
+        out_path = _resolve_single_out(path, out, fmt)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(output, encoding="utf-8")
+        elapsed = time.monotonic() - t0
+        click.echo(f" Written to {out_path} ({elapsed:.1f}s)")
+        return
+
+    out_root = out if out is not None else pathlib.Path.cwd() / "extracted"
+
+    if types:
+        exts = {"." + t.strip().lstrip(".").lower() for t in types.split(",")}
+        unknown = exts - _SUPPORTED_EXTENSIONS
+        if unknown:
+            click.echo(
+                f"Error: unknown type(s): {', '.join(sorted(unknown))}. "
+                f"Supported: {', '.join(sorted(_SUPPORTED_EXTENSIONS))}",
+                err=True,
+            )
+            sys.exit(1)
+    else:
+        exts = _SUPPORTED_EXTENSIONS
+
+    output_root = out_root.resolve()
+    input_root = path.resolve()
+    nested_output = output_root != input_root and output_root.is_relative_to(input_root)
+    files = sorted(
+        f
+        for f in path.rglob("*")
+        if f.is_file()
+        and f.suffix.lower() in exts
+        and not (nested_output and f.resolve().is_relative_to(output_root))
+    )
+    if not files:
+        click.echo(f"No supported files found in {path}", err=True)
+        sys.exit(1)
+
+    if preserve_paths:
+        destinations: dict[str, pathlib.Path] = {}
+        for source in files:
+            dest = out_root / source.relative_to(path).with_suffix(_EXT_MAP[fmt])
+            key = str(dest.resolve()).casefold()
+            if key in destinations:
+                raise click.ClickException(
+                    f"output collision: {destinations[key]} and {source}"
+                )
+            destinations[key] = source
+    out_root.mkdir(parents=True, exist_ok=True)
+
+    # Mixed-type: more than one distinct extension -> per-type subfolders
+    present_exts = {f.suffix.lower() for f in files}
+    use_subfolders = len(present_exts) > 1
+
+    succeeded = failed = skipped = 0
+    fmt_ext = _EXT_MAP[fmt]
+
+    disable_bar = verbose or not sys.stdout.isatty()
+    with tqdm_mod.tqdm(
+        files, unit="file", desc="Extracting", disable=disable_bar
+    ) as bar:
+        for file in bar:
+            if verbose:
+                click.echo(f"  {file.name}")
+            try:
+                doc = openhanji.open(
+                    file,
+                    strict=strict,
+                    with_images=with_images,
+                    heading_detection=hd,
+                    options=options,
+                )
+                output = _render(
+                    doc, fmt, int(schema_version), revision_view, numbering
+                )
+                base = file.stem + "_" + file.suffix.lstrip(".") + fmt_ext
+                if preserve_paths:
+                    out_path = _safe_path(
+                        out_root / file.relative_to(path).with_suffix(fmt_ext)
+                    )
+                    out_path.parent.mkdir(parents=True, exist_ok=True)
+                elif use_subfolders:
+                    sub = out_root / file.suffix.lstrip(".")
+                    sub.mkdir(exist_ok=True)
+                    out_path = _safe_path(sub / base)
+                else:
+                    out_path = _safe_path(out_root / base)
+                out_path.write_text(output, encoding="utf-8")
+                succeeded += 1
+                if verbose:
+                    click.echo(f"  [ok] → {out_path.name}")
+            except openhanji.NotSupportedError as exc:
+                skipped += 1
+                if verbose:
+                    click.echo(f"  [skip] {file.name} [{exc}]", err=True)
+            except (openhanji.OpenHanjiError, FileNotFoundError) as exc:
+                failed += 1
+                click.echo(f"  [error] {file.name} [{exc}]", err=True)
+
+    click.echo(f"Done: {succeeded} succeeded, {failed} failed, {skipped} skipped")
+    if failed:
+        sys.exit(1)
+
+
+main.add_command(extract)
 
 
 def _render(
@@ -228,7 +351,12 @@ def _render(
 
 
 @main.command()
-@click.argument("path", type=click.Path(exists=True, path_type=pathlib.Path))
+@click.argument(
+    "path",
+    type=click.Path(
+        exists=True, file_okay=True, dir_okay=False, path_type=pathlib.Path
+    ),
+)
 def info(path: pathlib.Path) -> None:
     """Print title, author, dates, and body counts."""
     try:

@@ -343,7 +343,16 @@ def test_cli_cross_element_revision_views_and_source_json(tmp_path):
             ("all", "baseoldtailnew"),
         ]:
             result = runner.invoke(
-                main, ["extract", str(path), "--format", fmt, "--revision-view", view]
+                main,
+                [
+                    "extract",
+                    "--stdout",
+                    str(path),
+                    "--format",
+                    fmt,
+                    "--revision-view",
+                    view,
+                ],
             )
             assert result.exit_code == 0, result.output
             assert result.output.strip() == expected
@@ -477,8 +486,8 @@ def test_supported_revision_inside_transparent_wrapper_keeps_existing_behavior()
 @pytest.mark.parametrize("kind", ["insert", "delete"])
 def test_whole_picture_revision_preserves_source_caption_and_filters_object(kind):
     pic = (
-        '<pic><caption><subList><p><run><t>stored caption</t></run></p>'
-        '</subList></caption></pic>'
+        "<pic><caption><subList><p><run><t>stored caption</t></run></p>"
+        "</subList></caption></pic>"
     )
     doc = load(
         f'<p><run><t>before<{kind}Begin Id="1" TcId="8"/></t>'
