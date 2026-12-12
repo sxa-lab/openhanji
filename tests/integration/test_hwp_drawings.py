@@ -52,7 +52,7 @@ def test_grouped_textbox_table_survives_all_exporters(tmp_path, compressed):
     )
     assert len(doc.tables) == 1 and len(doc.images) == 2
     assert [b.width for b in doc.images] == [3600, 3600]
-    assert doc.to_text() == "start\nbox before\nnested cell\nbox after\nend"
+    assert doc.to_text() == "startend\nbox before\nnested cell\nbox after"
     for mode, key in [("flat", "body"), ("structured", "sections")]:
         data = json.loads(doc.to_json(mode=mode))
         blocks = data["body"] if mode == "flat" else data["sections"][0]["blocks"]

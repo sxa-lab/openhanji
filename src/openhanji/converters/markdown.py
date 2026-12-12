@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import base64
 import html
+import re
 from collections.abc import Sequence
+from dataclasses import replace
 
 from openhanji.converters.projection import project_readable
 from openhanji.document import (
@@ -46,6 +48,7 @@ def to_markdown(doc: Document) -> str:
                 result.append(_table_to_md(item))
             elif isinstance(item, ImageRef):
                 result.append(_image_to_md(item))
+                result.extend(render(item.caption_blocks))
         return result
 
     def region(
@@ -81,9 +84,9 @@ def _paragraph_to_md(para: Paragraph) -> str:
         or (r.children and not _is_memo_field(r))
         for r in para.runs
     ):
-        text = "".join(_run_to_md(r) for r in para.runs).strip()
+        text = _runs_to_md(para.runs).strip()
     else:
-        text = para.text
+        text = _escape_md(para.text)
 
     if not text:
         return ""
@@ -103,12 +106,57 @@ def _is_memo_field(run: Run) -> bool:
     )
 
 
+def _runs_to_md(runs: Sequence[Run]) -> str:
+    parts: list[str] = []
+    chunks: list[str] = []
+    previous: Run | None = None
+    previous_format: tuple[object, ...] | None = None
+    for run in runs:
+        source_format = (
+            (
+                run.bold,
+                run.italic,
+                run.underline,
+                run.font_size,
+                run.color,
+                run.font_face,
+                run.href,
+                run.formatting,
+            )
+            if run.semantic is None and not run.children
+            else None
+        )
+        if source_format is not None and source_format == previous_format:
+            chunks.append(run.text)
+        else:
+            if previous is not None:
+                parts.append(
+                    _run_to_md(
+                        previous
+                        if len(chunks) == 1
+                        else replace(previous, text="".join(chunks))
+                    )
+                )
+            previous = run
+            previous_format = source_format
+            chunks = [run.text]
+    if previous is not None:
+        parts.append(
+            _run_to_md(
+                previous
+                if len(chunks) == 1
+                else replace(previous, text="".join(chunks))
+            )
+        )
+    return "".join(parts)
+
+
 def _run_to_md(run: Run) -> str:
     if _is_memo_field(run):
-        return run.text
+        return _escape_md(run.text)
     if run.children:
         return _owned_content_html(run)
-    text = run.text
+    text = _escape_md(run.text)
     if run.bold and run.italic:
         text = f"***{text}***"
     elif run.bold:
@@ -116,7 +164,13 @@ def _run_to_md(run: Run) -> str:
     elif run.italic:
         text = f"_{text}_"
     if run.href:
-        return f"[{text}]({run.href})"
+        destination = (
+            run.href.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+        )
+        destination = (
+            destination.replace(" ", "%20").replace("\n", "%0A").replace("\r", "%0D")
+        )
+        return f"[{text}]({destination})"
     return text
 
 
@@ -150,7 +204,7 @@ def _is_simple_table(table: Table) -> bool:
 def _simple_table_to_md(table: Table) -> str:
     lines: list[str] = []
     if table.caption:
-        lines.append(f"*{table.caption}*\n")
+        lines.append(f"*{_escape_md(table.caption)}*\n")
 
     header_cells = [_plain_cell_md(cell.text) for cell in table.rows[0].cells]
     lines.append("| " + " | ".join(header_cells) + " |")
@@ -166,7 +220,11 @@ def _simple_table_to_md(table: Table) -> str:
 
 
 def _plain_cell_md(text: str) -> str:
-    return text.replace("\n", " ").replace("|", "\\|")
+    return _escape_md(text.replace("\n", " ")).replace("|", "\\|")
+
+
+def _escape_md(text: str) -> str:
+    return re.sub(r"([\\`*_\[\]~#])", r"\\\1", html.escape(text, quote=False))
 
 
 def _complex_table_to_html(table: Table) -> str:
@@ -209,6 +267,7 @@ def _blocks_to_html(
             parts.append(_complex_table_to_html(block))
         elif isinstance(block, ImageRef):
             parts.append(_image_to_html(block))
+            parts.append(_blocks_to_html(block.caption_blocks))
     return "".join(parts)
 
 
@@ -248,7 +307,11 @@ def _run_to_html(run: Run) -> str:
 
 
 def _image_to_md(image: ImageRef) -> str:
-    caption = image.caption or f"image_{image.image_seq}"
+    caption = (
+        _escape_md(image.caption)
+        if image.caption and not image.caption_blocks
+        else f"image_{image.image_seq}"
+    )
     if image.data and image.format:
         mime = f"image/{image.format}"
         b64 = base64.b64encode(image.data).decode()
@@ -257,7 +320,8 @@ def _image_to_md(image: ImageRef) -> str:
 
 
 def _image_to_html(image: ImageRef) -> str:
-    caption = image.caption or f"image_{image.image_seq}"
+    caption = image.caption if not image.caption_blocks else None
+    caption = caption or f"image_{image.image_seq}"
     alt = html.escape(caption)
     if image.data and image.format:
         mime = f"image/{image.format}"

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import math
 import struct
 from collections.abc import Callable
 
 from openhanji.exceptions import CorruptedFileError, NotSupportedError
-from openhanji.parsers.hwpx_charts import ChartData, ChartSeries
+from openhanji.parsers.hwpx_charts import ChartData, ChartSeries, StoredGridCell
 
 
 class _UnsupportedGrid(Exception):
@@ -15,10 +16,12 @@ class _UnsupportedGrid(Exception):
 
 
 class _Archive:
-    def __init__(self, data: bytes, offset: int) -> None:
+    def __init__(
+        self, data: bytes, offset: int, classes: dict[int, str] | None = None
+    ) -> None:
         self.data = data
         self.offset = offset
-        self.classes = {1: "VtDataGrid"}
+        self.classes = {1: "VtDataGrid"} if classes is None else classes
 
     def take(self, count: int) -> bytes:
         if count > len(self.data) - self.offset:
@@ -37,7 +40,7 @@ class _Archive:
             if size > 64 or len(self.classes) >= 8:
                 raise _UnsupportedGrid
             raw = self.take(size)
-            if not raw.endswith(b"\0") or self.number("H") != 1:
+            if not raw.endswith(b"\0"):
                 raise _UnsupportedGrid
             try:
                 name = raw[:-1].decode("ascii")
@@ -46,6 +49,8 @@ class _Archive:
             if (
                 name
                 not in {
+                    "VtChart",
+                    "VtDataGrid",
                     "VtMatrix",
                     "VtCollection",
                     "VtObject",
@@ -55,6 +60,8 @@ class _Archive:
                 }
                 or name in self.classes.values()
             ):
+                raise _UnsupportedGrid
+            if self.number("H") != (6 if name == "VtChart" else 1):
                 raise _UnsupportedGrid
             self.classes[ref] = name
         name = self.classes[ref]
@@ -85,6 +92,7 @@ def read_legacy_grid(
     *,
     max_points: int,
     checkpoint: Callable[[], None],
+    max_metadata_bytes: int | None = None,
 ) -> ChartData | None:
     checkpoint()
     marker = b"VtDataGrid\0"
@@ -101,8 +109,26 @@ def read_legacy_grid(
             return None
         reader.cls("VtMatrix")
         reader.cls("VtCollection")
-        if reader.number("H") != 0:
-            return None
+        collection_header = reader.number("H")
+        if collection_header:
+            if (
+                len(payload) < 36
+                or struct.unpack_from("<I", payload, 32)[0] != len(payload) - 36
+            ):
+                return None
+            prelude = _Archive(payload, 36, {})
+            prelude.number("I")
+            prelude.cls("VtChart")
+            prelude.number("I")
+            prelude.cls("VtDataGrid")
+            prelude.cls("VtMatrix")
+            prelude.cls("VtCollection")
+            if (
+                prelude.number("H") != collection_header
+                or prelude.offset != reader.offset
+            ):
+                return None
+            reader = prelude
         reader.cls("VtObject")
         rows, columns = reader.number("H"), reader.number("H")
         if rows < 2 or columns < 2:
@@ -110,31 +136,85 @@ def read_legacy_grid(
         if rows * columns > max_points:
             raise NotSupportedError("Legacy chart grid point limit")
         cells: list[str | None] = []
+        stored_cells: list[StoredGridCell] = []
+        metadata_bytes = 0
+        grid_offset = reader.offset
         identities: set[int] = set()
-        for _ in range(rows * columns):
+        for slot in range(rows * columns):
             checkpoint()
+            start = reader.offset
+            stored_value: str | float | None
             identity = reader.number("I")
             if identity == 0xFFFFFFFF:
-                cells.append(None)
-                continue
-            if identity in identities:
-                raise _UnsupportedGrid
-            identities.add(identity)
-            kind = reader.cls()
-            if kind == "VtString":
-                value = reader.string()
-            elif kind == "VtDouble":
-                number = struct.unpack("<d", reader.take(8))[0]
-                if not math.isfinite(number):
-                    raise CorruptedFileError("Nonfinite legacy chart value")
-                if reader.take(2) != b"\xff\xff":
-                    raise _UnsupportedGrid
-                value = str(int(number)) if number.is_integer() else repr(number)
+                kind, stored_value = "null", None
             else:
-                raise _UnsupportedGrid
-            reader.cls("VtValue")
-            reader.cls("VtObject")
-            cells.append(value)
+                if identity in identities:
+                    raise _UnsupportedGrid
+                identities.add(identity)
+                kind = reader.cls()
+                if kind == "VtString":
+                    stored_value = reader.string()
+                elif kind == "VtDouble":
+                    number = struct.unpack("<d", reader.take(8))[0]
+                    if not math.isfinite(number):
+                        raise CorruptedFileError("Nonfinite legacy chart value")
+                    if reader.take(2) != b"\xff\xff":
+                        raise _UnsupportedGrid
+                    stored_value = number
+                else:
+                    raise _UnsupportedGrid
+                reader.cls("VtValue")
+                reader.cls("VtObject")
+            if collection_header:
+                cell: StoredGridCell = {
+                    "row": slot // columns,
+                    "column": slot % columns,
+                    "object_id": None if identity == 0xFFFFFFFF else identity,
+                    "storage_type": kind,
+                    "value": stored_value,
+                    "offset": start,
+                    "end_offset": reader.offset,
+                    "payload_hex": "",
+                }
+                if max_metadata_bytes is not None:
+                    metadata_bytes += len(
+                        json.dumps(cell, ensure_ascii=False).encode("utf-8")
+                    ) + 2 * (reader.offset - start)
+                    if metadata_bytes > max_metadata_bytes:
+                        raise NotSupportedError("Legacy chart metadata byte limit")
+                cell["payload_hex"] = payload[start : reader.offset].hex()
+                stored_cells.append(cell)
+            else:
+                if isinstance(stored_value, float):
+                    cells.append(
+                        str(int(stored_value))
+                        if stored_value.is_integer()
+                        else repr(stored_value)
+                    )
+                else:
+                    cells.append(stored_value)
+        if collection_header:
+            return {
+                "type": "chart",
+                "chart_type": "",
+                "chart_types": [],
+                "storage_format": "legacyDataGrid",
+                "title": "",
+                "series": [],
+                "supported": False,
+                "unsupported_reasons": ["Legacy grid series orientation is unresolved"],
+                "source_part": "Contents",
+                "source_object": {},
+                "workbooks": [],
+                "stored_grid": {
+                    "rows": rows,
+                    "columns": columns,
+                    "collection_header": collection_header,
+                    "offset": grid_offset,
+                    "end_offset": reader.offset,
+                    "cells": stored_cells,
+                },
+            }
         series: list[ChartSeries] = []
         for column in range(1, columns):
             item: ChartSeries = {

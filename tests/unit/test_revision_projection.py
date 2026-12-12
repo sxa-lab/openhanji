@@ -1,7 +1,7 @@
 """Revision views preserve source content and recursive ownership."""
 
 import json
-from pathlib import Path
+from importlib.resources import files
 
 import jsonschema
 import pytest
@@ -89,7 +89,7 @@ def test_json_keeps_revisions_and_validates():
     doc = Document(body=[paragraph()])
     data = json.loads(doc.to_json(schema_version=2))
     schema = json.loads(
-        Path("src/openhanji/schemas/document-v2.schema.json").read_text()
+        files("openhanji").joinpath("schemas/document-v2.schema.json").read_text()
     )
     jsonschema.validate(data, schema)
     assert data["nodes"][0]["runs"][1]["revision"]["ranges"][0]["kind"] == "delete"
@@ -125,3 +125,21 @@ def test_cli_revision_view(tmp_path):
     result = runner.invoke(main, ["extract", str(path), "--format", "text"])
     assert result.exit_code == 0, result.output
     assert result.output.strip() == "basenew"
+
+
+def test_readable_revision_chunks_share_identical_markdown_decoration():
+    runs = [
+        Run("prefix", bold=True),
+        Run(
+            "old",
+            bold=True,
+            revision={"ranges": [{"kind": "delete", "id": "1", "change_id": "2"}]},
+        ),
+        Run("suffix", bold=True),
+    ]
+    doc = Document(body=[Paragraph(text="prefixoldsuffix", runs=runs)])
+    before = doc.to_json(schema_version=2)
+    assert doc.to_markdown() == "**prefixsuffix**"
+    assert doc.to_markdown(revision_view="original") == "**prefixoldsuffix**"
+    assert doc.to_markdown(revision_view="all") == "**prefixoldsuffix**"
+    assert doc.to_json(schema_version=2) == before

@@ -55,7 +55,6 @@ class HeaderIndex:
     ambiguous_fonts: set[tuple[str, str]] = field(default_factory=set)
     ambiguous_char_shapes: set[str] = field(default_factory=set)
     ambiguous_para_shapes: set[str] = field(default_factory=set)
-    ambiguous_styles: set[str] = field(default_factory=set)
 
 
 def _strip_ns(tag: str) -> str:

@@ -25,8 +25,29 @@ class ChartSeries(TypedDict):
     formulas: dict[str, list[str]]
 
 
+class StoredGridCell(TypedDict):
+    row: int
+    column: int
+    object_id: int | None
+    storage_type: str
+    value: str | float | None
+    offset: int
+    end_offset: int
+    payload_hex: str
+
+
+class StoredGrid(TypedDict):
+    rows: int
+    columns: int
+    collection_header: int
+    offset: int
+    end_offset: int
+    cells: list[StoredGridCell]
+
+
 class ChartStorage(TypedDict, total=False):
     storage_format: str
+    stored_grid: StoredGrid
 
 
 class ChartData(ChartStorage):
@@ -59,6 +80,16 @@ def validate_chart_cache(
         checkpoint()
         if len(value.encode("utf-16le")) // 2 > text_units:
             raise NotSupportedError("Chart cache text unit limit")
+    grid = data.get("stored_grid")
+    if grid is not None:
+        for cell in grid["cells"]:
+            checkpoint()
+            stored_value = cell["value"]
+            if (
+                isinstance(stored_value, str)
+                and len(stored_value.encode("utf-16le")) // 2 > text_units
+            ):
+                raise NotSupportedError("Chart cache text unit limit")
 
 
 MAX_CHART_POINTS = 50_000

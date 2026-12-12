@@ -16,3 +16,10 @@ based on the publicly available OWPML specification. It is not
 affiliated with, endorsed by, or sponsored by Hancom Inc. in any
 way.
 ────────────────────────────────────────────────────────
+
+KTUG Hanyang PUA mapping data
+
+The data in src/openhanji/data/hanyang-pua.txt comes from the Korean TeX Users
+Group Hanyang PUA Table Project and declares itself Public Domain.
+Source: https://github.com/mete0r/hypua2jamo/blob/cf030e6997529a49d67234e2f611f5b9a0af2b34/data/hypua2jamocomposed.txt
+SHA-256: 118d90e18d53877ea8ee0034936ffcffd8d4fc0e88e8f7a27cd53fff6ff46585

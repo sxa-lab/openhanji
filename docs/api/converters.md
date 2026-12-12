@@ -18,6 +18,8 @@ JSON output is implemented directly on the model
 
 ## `to_markdown()`
 
+Literal Markdown characters and hyperlink destinations are escaped. Stored picture captions are exported as separate content; image placeholders do not duplicate their text. Native drawing descriptions remain metadata and do not create caption paragraphs.
+
 ::: openhanji.converters.markdown.to_markdown
 
 Renders the document as GitHub Flavoured Markdown. Top-level blocks
@@ -39,6 +41,10 @@ source diffs stable when items are inserted, removed, or reordered —
 no cascade of digit changes for a one-line edit.
 
 ### Run-level formatting
+
+Adjacent text chunks with identical stored formatting share Markdown emphasis/link
+decoration, including chunks split by revisions. Semantic/owned-content boundaries
+and distinct source formatting remain separate; source runs are unchanged.
 
 A paragraph's runs are walked with `_run_to_md` only if **at least
 one** run has `bold`, `italic`, or `underline`. Otherwise the
@@ -118,6 +124,8 @@ and rewrite the references).
 
 ## `to_text()`
 
+Readable exports keep the text of one source paragraph together around explicitly floating objects, then emit the anchored content. Inline objects, different paragraphs and unknown anchors retain their source order. This projection does not change source nodes or schema-v2 JSON. Native anchors retain `paragraph_source_ref` so a floating object can be associated with its owning source paragraph without inferring page coordinates.
+
 ::: openhanji.converters.text.to_text
 
 Plain-text rendering. One line per paragraph. Tables become
@@ -147,3 +155,21 @@ Table cells use [`Cell.text`](document.md#table-row-cell)
 which recursively flattens nested tables. So a cell containing a
 nested 2×2 table renders as four tab-separated values across two
 lines within the cell, joined back into the outer cell's text.
+
+## Explicit Hanyang PUA decoding
+
+`openhanji.decode_hanyang_pua(text)` converts explicitly identified Hanyang PUA
+text to Unicode Hangul Jamo using the KTUG mapping table. It retains unmapped and
+undefined entries and preserves the supplied string. Font names and glyph
+appearance do not select this conversion automatically; document parsing, JSON
+and default exports retain source Unicode.
+
+```python
+from openhanji import decode_hanyang_pua
+
+unicode_text = decode_hanyang_pua(run.text)
+```
+
+The packaged data is the Public Domain table identified in `NOTICE`. This
+operation decodes that named encoding; arbitrary symbol fonts and other
+private-use encodings remain unsupported.

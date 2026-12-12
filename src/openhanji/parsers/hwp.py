@@ -39,8 +39,11 @@ from openhanji.exceptions import (
     UnknownRecordError,
 )
 from openhanji.parsers.base import BaseParser
+from openhanji.parsers.comments import resolve_threads
 from openhanji.parsers.hwp_charts import read_chart
+from openhanji.parsers.hwp_comments import NativeComments, memo_number
 from openhanji.parsers.hwp_distribution import decode_distribution
+from openhanji.parsers.hwp_drawing_text import ellipse_text_list
 from openhanji.parsers.hwp_numbering import HwpNumberingState
 from openhanji.parsers.hwp_records import (
     Limits,
@@ -53,6 +56,7 @@ from openhanji.parsers.hwp_records import (
     records,
     text_tokens,
 )
+from openhanji.parsers.hwp_revisions import History, UnsupportedHistory, section_history
 from openhanji.parsers.hwp_support import Asset, DocInfo
 from openhanji.parsers.hwpx_charts import validate_chart_cache
 
@@ -65,6 +69,7 @@ Block = Paragraph | Table | ImageRef | Drawing | Chart
 class FieldState:
     semantic: dict[str, object]
     href: str | None = None
+    comment: dict[str, object] | None = None
 
 
 @dataclass
@@ -161,7 +166,9 @@ class HwpParser(BaseParser):
                 ctx.compressed = bool(flags & 1)
                 ctx.version = version
                 if flags & (1 << 14):
-                    ctx.unsupported("FileHeader", "revision tracking is not applied")
+                    ctx.unsupported(
+                        "FileHeader", "native revision history is partially supported"
+                    )
                 ctx.docinfo = ctx.read("DocInfo", ctx.compressed)
                 # Validate even currently uninterpreted DocInfo records.
                 ctx.info = DocInfo(
@@ -169,6 +176,7 @@ class HwpParser(BaseParser):
                     ctx.unsupported,
                     ctx.version,
                     max_metadata_bytes=self.limits.document_bytes - ctx.total_bytes,
+                    checkpoint=lambda: check_cancelled(self._poll_cancellation),
                 )
                 ctx.total_bytes += ctx.info.retained_bytes
                 numbering_state = HwpNumberingState(
@@ -177,6 +185,46 @@ class HwpParser(BaseParser):
                     self.limits.text_units,
                 )
                 ctx.assets = ctx.info.assets
+                memo_annotations: list[dict[str, object]] = []
+                memo_relations: list[dict[str, object]] = []
+                if ole.exists("MemoExtended"):
+                    memo_data = ctx.read("MemoExtended", ctx.compressed)
+                    for item in ctx.record_list(memo_data, "MemoExtended"):
+                        annotation: dict[str, object] = {
+                            "type": "comment",
+                            "element_type": "memo_relationships",
+                            "source": "MemoExtended",
+                            "source_ref": item.context,
+                            "record_tag": item.tag,
+                            "level": item.level,
+                            "payload_hex": item.payload.hex(),
+                        }
+                        ctx.total_bytes += len(json.dumps(annotation).encode("utf-8"))
+                        if ctx.total_bytes > self.limits.document_bytes:
+                            raise NotSupportedError("HWP comment metadata byte limit")
+                        memo_annotations.append(annotation)
+                        if item.tag != 101 or item.level != 0:
+                            ctx.comments.complete = False
+                            ctx.unsupported(
+                                item.context, "unsupported memo relationship record"
+                            )
+                            continue
+                        reader = Reader(item.payload, item.context)
+                        count = reader.number("I")
+                        if len(item.payload) != 4 + 8 * count:
+                            raise CorruptedFileError(
+                                "Invalid MemoExtended relationship count"
+                            )
+                        for _ in range(count):
+                            check_cancelled(self._poll_cancellation)
+                            memo_relations.append(
+                                {
+                                    "id": str(reader.number("I")),
+                                    "parent_id": str(reader.number("I")),
+                                    "source": "MemoExtended",
+                                    "source_ref": item.context,
+                                }
+                            )
                 section_storage = "ViewText" if flags & 4 else "BodyText"
                 self.metadata = ctx.metadata()
                 image_sequence = 0
@@ -196,19 +244,53 @@ class HwpParser(BaseParser):
                         f"Duplicate {section_storage} section numbers"
                     )
                 definitions_emitted = False
+                memos_emitted = False
+                document_comments: list[dict[str, object]] = []
                 for index, (_, name) in enumerate(sorted(paths)):
                     if section_indices is not None and index not in section_indices:
                         continue
-                    roots = tree(
-                        ctx.record_list(
-                            ctx.read(
-                                name, ctx.compressed, distribution=bool(flags & 4)
-                            ),
-                            name,
-                        ),
-                        cancelled=self._poll_cancellation,
-                    )
+                    roots = None
                     section = Section(index=index, source_path=name)
+
+                    ctx.history = History()
+                    history_name = f"ViewText/{name.rsplit('/', 1)[-1]}"
+                    if flags & (1 << 14) and not flags & 4 and ole.exists(history_name):
+                        history_roots = tree(
+                            ctx.record_list(
+                                ctx.read(history_name, ctx.compressed), history_name
+                            ),
+                            cancelled=self._poll_cancellation,
+                        )
+                        history_metadata_start = ctx.total_bytes
+                        try:
+                            ctx.history = section_history(
+                                history_roots,
+                                ctx.info.annotations,
+                                self.limits,
+                                lambda: check_cancelled(self._poll_cancellation),
+                                ctx.reserve_history,
+                            )
+                        except UnsupportedHistory as exc:
+                            ctx.total_bytes = history_metadata_start
+                            ctx.unsupported(
+                                history_name,
+                                f"unsupported native history: {exc}; BodyText retained",
+                            )
+                        else:
+                            roots = history_roots
+                            name = history_name
+                            section.source_path = name
+                            section.annotations.extend(ctx.history.annotations)
+                    if roots is None:
+                        roots = tree(
+                            ctx.record_list(
+                                ctx.read(
+                                    name, ctx.compressed, distribution=bool(flags & 4)
+                                ),
+                                name,
+                            ),
+                            cancelled=self._poll_cancellation,
+                        )
 
                     def reserve_numbering(item: dict[str, object]) -> None:
                         ctx.total_bytes += len(json.dumps(item).encode("utf-8"))
@@ -233,6 +315,10 @@ class HwpParser(BaseParser):
                     if not definitions_emitted:
                         section.annotations.extend(ctx.info.annotations)
                         definitions_emitted = True
+                    if not memos_emitted:
+                        section.annotations.extend(memo_annotations)
+                        memos_emitted = True
+                    ctx.comments.index(roots)
                     section_fields: list[FieldState] = []
                     for node in roots:
                         if node.record.tag != 66:
@@ -251,10 +337,35 @@ class HwpParser(BaseParser):
                         ctx.unsupported(
                             name, "unterminated field span at section boundary"
                         )
+                    ctx.comments.finish(section, memo_relations)
+                    document_comments.extend(ctx.comments.annotations)
                     image_sequence = ctx.reindex_images(
                         Document(sections=[section]), image_sequence
                     )
                     yield section
+                resolve_threads(
+                    document_comments,
+                    memo_relations,
+                    lambda: check_cancelled(self._poll_cancellation),
+                    self.limits.depth,
+                    complete=ctx.comments.complete,
+                )
+                resolved = {
+                    c["comment_id"]
+                    for c in document_comments
+                    if c["thread_status"] == "resolved"
+                }
+                for comment in document_comments:
+                    if comment["thread_status"] not in {"root", "resolved"}:
+                        ctx.unsupported(
+                            str(comment["source_ref"]),
+                            "unresolved document memo identity or reply relationship",
+                        )
+                if any(relation["id"] not in resolved for relation in memo_relations):
+                    ctx.unsupported(
+                        "MemoExtended",
+                        "unresolved memo relationship in selected sections",
+                    )
         except _CancellationCallbackFailure as exc:
             raise exc.error
         except OpenHanjiError:
@@ -280,6 +391,25 @@ class Context:
         self.asset_cache: dict[str, bytes] = {}
         self.info = DocInfo([], self.unsupported)
         self.reported: set[str] = set()
+        self.history = History()
+        self.comments = NativeComments(
+            lambda: check_cancelled(self.parser._poll_cancellation),
+            self.unsupported,
+            self.reserve_comment_metadata,
+            self.raw_records,
+            self.parser.limits.depth,
+            max_text_units=self.parser.limits.text_units,
+        )
+
+    def reserve_history(self, size: int) -> None:
+        self.total_bytes += size
+        if self.total_bytes > self.parser.limits.document_bytes:
+            raise NotSupportedError("HWP revision metadata byte limit")
+
+    def reserve_comment_metadata(self, size: int) -> None:
+        self.total_bytes += size
+        if self.total_bytes > self.parser.limits.document_bytes:
+            raise NotSupportedError("HWP comment metadata byte limit")
 
     def unsupported(self, context: str, message: str) -> None:
         if self.parser.strict:
@@ -342,6 +472,8 @@ class Context:
         source_position = 0
         controls: dict[str, list[Node]] = {}
         for child in node.children:
+            if id(child) in self.comments.nodes:
+                continue
             tag = child.record.tag
             if tag == 67:
                 fragment = text_tokens(
@@ -351,7 +483,12 @@ class Context:
                     cancelled=self.parser._poll_cancellation,
                 )
                 tokens.extend(
-                    replace(t, position=t.position + source_position) for t in fragment
+                    fragment
+                    if source_position == 0
+                    else (
+                        replace(t, position=t.position + source_position)
+                        for t in fragment
+                    )
                 )
                 source_position += len(child.record.payload) // 2
             elif tag == 68:
@@ -362,7 +499,17 @@ class Context:
                 spans.extend(struct.iter_unpack("<II", child.record.payload))
             elif tag == 71:
                 Reader(child.record.payload, child.record.context).take(4)
-                controls.setdefault(control_id(child.record.payload), []).append(child)
+                name = control_id(child.record.payload)
+                if name == "%unk":
+                    reader = Reader(child.record.payload, child.record.context)
+                    reader.take(9)
+                    command = reader.string()
+                    reader.take(4)
+                    if memo_number(command, reader.data[reader.pos :]) is not None:
+                        name = "%%me"
+                controls.setdefault(name, []).append(child)
+            elif tag == 70 and node.record.context in self.history.paragraphs:
+                continue
             elif tag not in (68, 69):
                 self.unsupported(
                     child.record.context,
@@ -378,6 +525,7 @@ class Context:
         blocks: list[Block] = []
         buffer: list[Run] = []
         chunks: list[str] = []
+        last_run_key: tuple[object, ...] | None = None
         field_stack: list[FieldState] = fields if fields is not None else []
         forbidden_positions = {
             t.position + 1 for t in tokens if t.units == 2 and t.code is None
@@ -403,7 +551,7 @@ class Context:
         ].kind in (1, 2)
 
         def flush() -> None:
-            nonlocal buffer, chunks
+            nonlocal buffer, chunks, last_run_key
             if buffer or (numbered_parent and not blocks):
                 if buffer:
                     buffer[-1].text = "".join(chunks)
@@ -417,23 +565,38 @@ class Context:
                 blocks.append(para)
                 buffer = []
                 chunks = []
+                last_run_key = None
 
         def append_run(run: Run) -> None:
-            nonlocal chunks
-            if (
-                buffer
-                and run.semantic is None
-                and buffer[-1].semantic is None
-                and replace(buffer[-1], text="") == replace(run, text="")
-            ):
+            nonlocal chunks, last_run_key
+            key = (
+                (
+                    run.bold,
+                    run.italic,
+                    run.underline,
+                    run.font_size,
+                    run.color,
+                    run.font_face,
+                    run.href,
+                    run.children,
+                    run.revision,
+                    run.formatting,
+                )
+                if run.semantic is None
+                else None
+            )
+            if buffer and key is not None and key == last_run_key:
                 chunks.append(run.text)
             else:
                 if buffer:
                     buffer[-1].text = "".join(chunks)
                 buffer.append(run)
                 chunks = [run.text]
+                last_run_key = key
 
         span_index = -1
+        history = self.history.paragraphs.get(node.record.context, [])
+        history_index = 0
         for token_index, token in enumerate(tokens):
             if token_index % 1024 == 0:
                 check_cancelled(self.parser._poll_cancellation)
@@ -445,6 +608,16 @@ class Context:
             if token.text:
                 shape_ref = spans[span_index][1] if span_index >= 0 else None
                 run = self.formatted_run(token.text, shape_ref, node.record.context)
+                while (
+                    history_index < len(history)
+                    and history[history_index][1] <= token.position
+                ):
+                    history_index += 1
+                if (
+                    history_index < len(history)
+                    and history[history_index][0] <= token.position
+                ):
+                    run.revision = history[history_index][2]
                 run.href = field_stack[-1].href if field_stack else None
                 append_run(run)
             if token.code == 4:
@@ -452,7 +625,29 @@ class Context:
                     raise CorruptedFileError(
                         f"{node.record.context}: field end without start"
                     )
-                ended = field_stack.pop()
+                if token.comment_number is not None:
+                    matching = [
+                        i
+                        for i, field in enumerate(field_stack)
+                        if field.semantic.get("field_type") == "MEMO"
+                        and field.semantic.get("memo_number") == token.comment_number
+                    ]
+                    if len(matching) != 1:
+                        self.unsupported(
+                            node.record.context, "unresolved memo endpoint"
+                        )
+                        continue
+                    ended = field_stack.pop(matching[0])
+                else:
+                    ended = field_stack.pop()
+                if ended.comment is not None:
+                    ended.comment.update(
+                        anchor_status="resolved",
+                        anchor_end_source=section.source_path,
+                        anchor_end_ref=(
+                            f"{node.record.context}, text offset {token.position}"
+                        ),
+                    )
                 append_run(
                     Run(
                         text="",
@@ -507,10 +702,19 @@ class Context:
                     )
                 if name == "tbl ":
                     flush()
-                    blocks.append(self.table(ctrl, section))
+                    table = self.table(ctrl, section)
+                    self.revision_objects(ctrl, [table], section)
+                    blocks.append(table)
                 elif name == "gso ":
                     flush()
-                    blocks.extend(self.drawing(ctrl, section))
+                    objects = self.drawing(ctrl, section)
+                    for item in objects:
+                        if isinstance(item, (Drawing, ImageRef, Chart)):
+                            anchor = item.geometry.get("anchor")
+                            if isinstance(anchor, dict):
+                                anchor["paragraph_source_ref"] = node.record.context
+                    self.revision_objects(ctrl, objects, section)
+                    blocks.extend(objects)
                 elif name in {"head", "foot"}:
                     destination = section.headers if name == "head" else section.footers
                     destination.extend(self.control_paragraphs(ctrl, section))
@@ -528,7 +732,11 @@ class Context:
                     append_run(self.equation(ctrl))
                 elif name.startswith("%"):
                     field_stack[-1] = self.field_start(ctrl)
-                    append_run(Run(text="", semantic=field_stack[-1].semantic))
+                    append_run(
+                        self.comments.run(
+                            field_stack[-1], ctrl, section, self.paragraph
+                        )
+                    )
                 elif name == "atno":
                     number = self.automatic_number(ctrl)
                     if number:
@@ -565,6 +773,20 @@ class Context:
                 )
         if fields is None and field_stack:
             self.unsupported(node.record.context, "unterminated field span")
+        end_revision = self.history.ends.get(node.record.context)
+        if end_revision is not None:
+            append_run(
+                Run(
+                    text="",
+                    semantic={
+                        "type": "paragraph_end",
+                        "next_source_ref": self.history.next_paragraph.get(
+                            node.record.context
+                        ),
+                    },
+                    revision=end_revision,
+                )
+            )
         flush()
         for name, remaining in controls.items():
             for ctrl in remaining:
@@ -594,6 +816,28 @@ class Context:
             self.paragraph_style(empty, para_ref, style_ref, node.record.context)
             blocks.append(empty)
         return blocks
+
+    def revision_objects(
+        self, control: Node, objects: list[Block], section: Section
+    ) -> None:
+        metadata = self.history.objects.get(control.record.context)
+        if metadata is None:
+            return
+        for item in objects:
+            if not isinstance(item, (Table, Chart, Drawing, ImageRef)):
+                raise CorruptedFileError(
+                    f"{control.record.context}: unsupported revision object"
+                )
+            annotation: dict[str, object] = {
+                "type": "revision",
+                "element_type": "object_range",
+                "source": section.source_path,
+                "source_ref": item.source_ref,
+                "control_ref": control.record.context,
+                "ranges": metadata["ranges"],
+            }
+            self.reserve_history(len(json.dumps(annotation).encode("utf-8")))
+            section.annotations.append(annotation)
 
     @staticmethod
     def raw_records(node: Node) -> list[dict[str, object]]:
@@ -697,6 +941,20 @@ class Context:
             ],
             "source": node.record.context,
         }
+        number = memo_number(command, r.data[r.pos :]) if name == "%unk" else None
+        if number is not None:
+            semantic.update(
+                field_type="MEMO",
+                control_id=name,
+                memo_number=number,
+                raw_payload_hex=r.data.hex(),
+            )
+            if node.children:
+                semantic["records"] = self.raw_records(node)
+                self.unsupported(
+                    node.record.context, "unsupported memo field child records"
+                )
+            return FieldState(semantic)
         if r.pos < len(r.data):
             semantic["raw_payload_hex"] = r.data.hex()
             self.unsupported(node.record.context, "unknown trailing field properties")
@@ -1050,19 +1308,6 @@ class Context:
                 )
         if fields:
             self.unsupported(node.record.context, "unterminated field span in caption")
-        if (
-            description
-            and not captions
-            and any(isinstance(block, Drawing) for block in blocks)
-        ):
-            captions = [
-                Paragraph(
-                    text=description,
-                    runs=[Run(text=description)],
-                    source_ref=node.record.context,
-                    index=self.next_index(),
-                )
-            ]
         # A single picture's caption remains attached to that picture. Group
         # text belongs to its own member and never becomes an image caption.
         if len(blocks) == 1 and isinstance(blocks[0], ImageRef):
@@ -1111,7 +1356,12 @@ class Context:
         return blocks
 
     def unknown_drawing_component(
-        self, node: Node, name: str, geometry: dict[str, object] | None = None
+        self,
+        node: Node,
+        name: str,
+        geometry: dict[str, object] | None = None,
+        *,
+        children: list[Block] | None = None,
     ) -> list[Block]:
         self.unsupported(
             node.record.context,
@@ -1120,6 +1370,7 @@ class Context:
         return [
             Drawing(
                 kind="unknown",
+                children=children if children is not None else [],
                 source_ref=node.record.context,
                 geometry=geometry if geometry is not None else {},
                 source_properties={
@@ -1220,7 +1471,23 @@ class Context:
                 if chart is not None:
                     return [chart]
         if name not in content_types:
-            return self.unknown_drawing_component(node, name, geometry)
+            children: list[Block] = []
+            if name == "$ell":
+                paragraphs = ellipse_text_list(
+                    node, lambda: check_cancelled(self.parser._poll_cancellation)
+                )
+                if paragraphs is not None:
+                    text_fields: list[FieldState] = []
+                    for paragraph in paragraphs:
+                        children.extend(self.paragraph(paragraph, section, text_fields))
+                    if text_fields:
+                        self.unsupported(
+                            node.record.context,
+                            "unterminated field span in drawing text",
+                        )
+            return self.unknown_drawing_component(
+                node, name, geometry, children=children
+            )
         size = fallback_size if root else (width, height)
         blocks: list[Block] = []
         fields: list[FieldState] = []

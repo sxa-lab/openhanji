@@ -15,7 +15,8 @@ style: openhanji.ParagraphStyle
 ```
 
 Re-exported names: `open`, `Document`, `Section`, `Paragraph`, `Run`, `Table`, `Row`,
-`Cell`, `ImageRef`, `Drawing`, `Metadata`, `ParagraphStyle`, `ParseOptions`,
+`Cell`, `ImageRef`, `Drawing`, `Chart`, `Metadata`, `ParagraphStyle`, `DocumentProtocol`, `MetadataProtocol`,
+`decode_hanyang_pua`, `ParseOptions`,
 `ResourceLimits`, `SectionProgress`, `SectionEvent`, `SectionStream`,
 `iter_sections`, `inspect_document`, `Resource`, `ResourceReference`, `load_resources`,
 `OpenHanjiError`, `NotSupportedError`, `CorruptedFileError`, `UnknownRecordError`,
@@ -42,8 +43,7 @@ returned document retains sections, metadata and the extraction report.
 
 ### `with_images=True` — opt in to image binaries
 
-By default, `openhanji.open()` **skips all binary reads** from the
-HWPX zip. `ImageRef` nodes are still present in the document at their
+By default, `openhanji.open()` does not load image payloads. `ImageRef` nodes are still present in the document at their
 correct positions, but `img.data` is `None` and `img.format` is `None`.
 Markdown output renders `![caption](image_N)` placeholders; JSON
 emits `"data": null`.
@@ -55,8 +55,7 @@ doc = openhanji.open("document.hwpx", with_images=True)
 # img.data is bytes, img.format is "png" / "jpg" / etc.
 ```
 
-For image-heavy documents the default path is significantly faster —
-no zip decompression happens for any `BinData/` entry.
+Chart and metadata extraction may still read binary parts.
 
 ### `heading_detection` — source heading metadata
 
@@ -66,14 +65,13 @@ no zip decompression happens for any `BinData/` entry.
 | `"auto"` | Deprecated alias of `structural`; emits `DeprecationWarning`. No font or style-name inference. |
 | `"none"` | Suppress heading classification; explicit lists remain lists. |
 
-Formatting and stored style names are preserved in every mode. Previously inferred
-headings now remain body text unless explicit heading metadata exists.
+Formatting and stored style names are preserved in every mode.
 
 An invalid value raises `ValueError` immediately, before the file is opened.
 
 ### When to use `strict=True`
 
-Default mode retains supported content and logs recognized unsupported objects
+Default mode retains supported content and diagnoses recognized unsupported objects
 or fields. Strict mode raises `UnknownRecordError` for those cases. Unknown
 wrappers can still be traversed; strict mode is not a lossless-layout guarantee.
 
@@ -98,7 +96,10 @@ OpenHanjiError                   # base for everything below
 ### Examples
 
 ```python
+import logging
 import openhanji
+
+log = logging.getLogger(__name__)
 
 # default: retain supported content and inspect doc.report
 doc = openhanji.open("document.hwpx")
@@ -112,6 +113,23 @@ except openhanji.OpenHanjiError as e:
     log.error("parse failed: %s", e)
 ```
 
+## Options and section iteration
+
+::: openhanji.options.ParseOptions
+
+::: openhanji.options.ResourceLimits
+
+::: openhanji.streaming.iter_sections
+
+Use the stream as a context manager so parser resources close after early exit.
+Events contain one selected source section at a time; sections still materialize.
+
+```python
+with openhanji.iter_sections("document.hwp") as stream:
+    for event in stream:
+        print(event.section.index, len(event.section.blocks))
+```
+
 ## `__version__`
 
 The installed package version, as a string. Mirrors the
@@ -119,9 +137,8 @@ The installed package version, as a string. Mirrors the
 to gate version-specific behaviour in downstream code.
 
 ```python
->>> import openhanji
->>> openhanji.__version__
-'0.1.0'
+import openhanji
+print(openhanji.__version__)
 ```
 
 ## Embedded resources
@@ -144,19 +161,18 @@ The default `with_references=False` reads payloads without scanning body content
 Reference scanning rejects missing or ambiguous embedded targets and applies the
 same resource limits. Use `source_ref` to match parsed nodes where available.
 
-## Package naming compatibility
-
-The development distribution is named `openhanji`. Existing `openhanji` imports
-and the `openhanji` command remain compatibility entry points. Both import
-paths resolve to the same module and class objects, including submodules.
-`OpenHanjiError` is the base exception; `OpenHanjiError` remains an alias.
-The JSON schema identifier and existing repository/documentation URLs remain
-unchanged. Installing `openhanji` does not upgrade or uninstall a separately
-installed `openhanji` distribution; use a fresh environment to avoid overlapping
-files. The current implementation is unpublished; the next release will be `0.1.1` when ready.
+## Diagnostic limits
 
 `ResourceLimits.diagnostics` bounds distinct parser diagnostics: 10,000 by
 default and 40,000 in the large-document profile. Duplicate diagnostics do not
 consume additional entries. Exceeding the budget raises `NotSupportedError`;
 diagnostics are not silently truncated. Set this field explicitly through
 `ParseOptions(limits=ResourceLimits(diagnostics=...))` when needed.
+
+## Deprecated protocol names
+
+Use `DocumentProtocol` and `MetadataProtocol` for structural typing; `Document`
+is the concrete document model. The published `HancomDocument` import paths and
+`openhanji.parsers.base.HancomMetadata` remain aliases of the same protocols and
+emit `DeprecationWarning`. Their support period ends one calendar month after
+`0.1.1` is published. No release or retirement date is set.

@@ -575,6 +575,34 @@ class Document:
                         "source_part": visit.source_path,
                     }
 
+    def iter_comments(self) -> Iterator[dict[str, object]]:
+        """Yield stored comment metadata and readable text from its owned body."""
+        for section in self.sections:
+            fields: dict[str, list[Run]] = {}
+            for visit in Document(sections=[section]).walk():
+                if isinstance(visit.node, Paragraph):
+                    for run in visit.node.runs:
+                        semantic = run.semantic or {}
+                        if (
+                            semantic.get("type") == "field_start"
+                            and semantic.get("field_type") == "MEMO"
+                        ):
+                            identifier = semantic.get("field_id")
+                            if isinstance(identifier, str):
+                                fields.setdefault(identifier, []).append(run)
+            for annotation in section.annotations:
+                identifier = annotation.get("comment_id")
+                if annotation.get("type") != "comment" or not isinstance(
+                    identifier, str
+                ):
+                    continue
+                candidates = fields.get(identifier, [])
+                value = dict(annotation)
+                if len(candidates) == 1:
+                    value["blocks"] = candidates[0].children
+                    value["text"] = Document(body=candidates[0].children).to_text()
+                yield value
+
     def _rich_dict(self, asset_policy: str = "reference") -> dict[str, object]:
         resources: dict[str, object] = {}
         nodes: list[dict[str, object]] = []
@@ -814,7 +842,13 @@ class Document:
         has_revisions = False
         for visit in self.walk():
             if isinstance(visit.node, Paragraph) and any(
-                run.revision for run in visit.node.runs
+                run.revision
+                or (
+                    run.semantic is not None
+                    and run.semantic.get("type") == "paragraph_end"
+                    and run.semantic.get("next_merged") is True
+                )
+                for run in visit.node.runs
             ):
                 has_revisions = True
         if view == "all" or (not has_object_ranges and not has_revisions):
@@ -841,7 +875,7 @@ class Document:
 
             excluded = "delete" if view == "final" else "insert"
             for item in items:
-                if isinstance(item, (Table, Chart)) and any(
+                if isinstance(item, (Table, Chart, Drawing, ImageRef)) and any(
                     isinstance(r, dict) and r.get("kind") == excluded
                     for r in object_ranges.get(item.source_ref or "", [])
                 ):
@@ -868,7 +902,11 @@ class Document:
                         )
                         if (run.semantic or {}).get("type") == "paragraph_end":
                             reference = (run.semantic or {}).get("next_source_ref")
-                            if hidden and isinstance(reference, str):
+                            merged = (
+                                view == "final"
+                                and (run.semantic or {}).get("next_merged") is True
+                            )
+                            if (hidden or merged) and isinstance(reference, str):
                                 join_reference = reference
                             continue
                         if hidden:

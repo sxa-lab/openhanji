@@ -8,6 +8,10 @@ from dataclasses import dataclass, replace
 
 from openhanji.exceptions import CorruptedFileError, NotSupportedError
 from openhanji.parsers.hwp_records import Reader, Record, decode_utf16
+from openhanji.parsers.hwp_revision_metadata import (
+    link_revision_metadata,
+    revision_metadata,
+)
 
 
 @dataclass(frozen=True)
@@ -106,9 +110,8 @@ class DocInfo:
         version: int = 0x05000302,
         *,
         max_metadata_bytes: int = 256 * 1024 * 1024,
+        checkpoint: Callable[[], None] = lambda: None,
     ) -> None:
-        self.formatting_definitions: list[dict[str, object]] = []
-        self.source_records: list[dict[str, object]] = []
         self.annotations: list[dict[str, object]] = []
         definition_counts: dict[int, int] = {}
         self.retained_bytes = 0
@@ -122,7 +125,23 @@ class DocInfo:
         counts: list[int] = []
         faces: list[str] = []
         skipped_level: int | None = None
+        ancestors: list[Record] = []
+
+        def reserve(size: int) -> None:
+            self.retained_bytes += size
+            if self.retained_bytes > max_metadata_bytes:
+                raise NotSupportedError("HWP DocInfo metadata byte limit")
+
         for record in items:
+            checkpoint()
+            while ancestors and ancestors[-1].level >= record.level:
+                ancestors.pop()
+            revision_scope = record.level == 0 or (
+                bool(ancestors)
+                and ancestors[-1].tag == 17
+                and record.level == ancestors[-1].level + 1
+            )
+            ancestors.append(record)
             formatting = record.tag in {17, 19, 21, 23, 24, 25, 26} and not (
                 skipped_level is not None and record.level > skipped_level
             )
@@ -134,17 +153,23 @@ class DocInfo:
                 "level": record.level,
                 "payload_hex": record.payload.hex(),
             }
+            if (
+                version >= 0x05000302
+                and revision_scope
+                and record.tag in {96, 97}
+                and not (skipped_level is not None and record.level > skipped_level)
+            ):
+                index = definition_counts.get(record.tag, 0) + 1
+                definition_counts[record.tag] = index
+                definition["revision_id"] = str(index)
+                metadata = revision_metadata(record)
+                if metadata is not None:
+                    definition["revision_metadata"] = metadata
             if formatting:
                 definition["definition_id"] = str(definition_counts.get(record.tag, 0))
                 definition_counts[record.tag] = definition_counts.get(record.tag, 0) + 1
-            self.retained_bytes += len(json.dumps(definition).encode("utf-8"))
-            if self.retained_bytes > max_metadata_bytes:
-                raise NotSupportedError("HWP DocInfo metadata byte limit")
+            reserve(len(json.dumps(definition).encode("utf-8")))
             self.annotations.append(definition)
-            if formatting:
-                self.formatting_definitions.append(definition)
-            else:
-                self.source_records.append(definition)
             if skipped_level is not None:
                 if record.level > skipped_level:
                     continue
@@ -199,6 +224,12 @@ class DocInfo:
                     r.take(4)
                 if version >= 0x05000205:
                     r.take(8)
+                level = (flags >> 25) & 7
+                # Observed HWP 5.1 extended levels saturate the legacy field at six.
+                if version >= 0x05010000 and len(record.payload) == 58:
+                    extended = r.number("I")
+                    if level == 6 and 7 <= extended <= 9:
+                        level = extended
                 align = {
                     0: "justify",
                     1: "left",
@@ -208,9 +239,7 @@ class DocInfo:
                     5: "distribute",
                 }.get((flags >> 2) & 7)
                 self.paras.append(
-                    ParaFormat(
-                        align, (flags >> 23) & 3, (flags >> 25) & 7, numbering_ref
-                    )
+                    ParaFormat(align, (flags >> 23) & 3, level, numbering_ref)
                 )
             elif record.tag == 26:
                 name = r.string()
@@ -221,8 +250,11 @@ class DocInfo:
                 skipped_level = record.level
                 unknown(
                     record.context,
-                    "unsupported DocInfo record; extraction may be partial",
+                    "partially decoded HWP revision record; raw fields retained"
+                    if "revision_metadata" in definition
+                    else "unsupported DocInfo record; extraction may be partial",
                 )
+        link_revision_metadata(self.annotations, counts, checkpoint, reserve)
         if counts:
             for index, actual in (
                 (0, len(self.assets)),

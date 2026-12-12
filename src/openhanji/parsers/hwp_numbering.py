@@ -7,7 +7,11 @@ from typing import TYPE_CHECKING
 
 from openhanji.parsers.hwp_records import Reader, control_id
 from openhanji.parsers.hwp_support import DocInfo
-from openhanji.parsers.numbering import NumberingCounters, NumberingLevel
+from openhanji.parsers.numbering import (
+    NUMBER_FORMATS,
+    NumberingCounters,
+    NumberingLevel,
+)
 
 if TYPE_CHECKING:
     from openhanji.parsers.hwp import Node
@@ -104,9 +108,9 @@ class HwpNumberingState(NumberingCounters):
                             levels: dict[int, NumberingLevel | None] = {
                                 i: NumberingLevel(
                                     head.format,
-                                    {0: "DIGIT", 8: "HANGUL_SYLLABLE"}.get(
-                                        (head.flags >> 5) & 255, "UNSUPPORTED"
-                                    ),
+                                    NUMBER_FORMATS[(head.flags >> 5) & 255]
+                                    if ((head.flags >> 5) & 255) < len(NUMBER_FORMATS)
+                                    else "UNSUPPORTED",
                                     head.start,
                                 )
                                 for i, head in enumerate(definition.levels)

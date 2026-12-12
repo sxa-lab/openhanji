@@ -23,6 +23,27 @@ def tag(element: ET.Element) -> str:
     return element.tag.rsplit("}", 1)[-1]
 
 
+def paragraph_heading(element: ET.Element) -> ET.Element | None:
+    """Select direct headings or the demonstrated HWPML 2016 heading branch."""
+    headings = []
+    namespace = "http://www.hancom.co.kr/hwpml/2011/paragraph"
+    for child in element:
+        if tag(child) == "heading":
+            headings.append(child)
+        elif child.tag == "{" + namespace + "}switch":
+            cases = [
+                case
+                for case in child
+                if case.tag == "{" + namespace + "}case"
+                and case.get("{" + namespace + "}required-namespace")
+                == "http://www.hancom.co.kr/hwpml/2016/paragraph"
+            ]
+            if len(cases) != 1:
+                continue
+            headings.extend(item for item in cases[0] if tag(item) == "heading")
+    return headings[0] if len(headings) == 1 else None
+
+
 @dataclass
 class NumberingIndex:
     definitions: dict[str, ET.Element | None] = field(default_factory=dict)
@@ -44,18 +65,11 @@ class NumberingIndex:
             target = result.definitions if kind == "numbering" else result.shapes
             value: ET.Element | None = element
             if kind == "paraPr":
-                headings = []
-                for child in element:
-                    checkpoint()
-                    if tag(child) == "heading":
-                        headings.append(child)
-                value = (
-                    headings[0]
-                    if len(headings) == 1
-                    else ET.Element("heading", {"type": "NONE"})
-                    if not headings
-                    else None
-                )
+                value = paragraph_heading(element)
+                if value is None and not any(
+                    tag(c) in {"heading", "switch"} for c in element
+                ):
+                    value = ET.Element("heading", {"type": "NONE"})
             target[key] = None if key in target else value
         return result
 

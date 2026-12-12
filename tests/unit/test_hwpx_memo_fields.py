@@ -140,8 +140,11 @@ def test_cancellation_during_extended_memo_parse_closes_archive(tmp_path, monkey
     assert len(doc.sections[0].annotations) == 1
 
 
-@pytest.mark.parametrize("anchor", ["anchor", "  literal *text*  "])
-def test_memo_body_is_owned_by_field_without_changing_body_projection(anchor):
+@pytest.mark.parametrize(
+    "anchor, markdown",
+    [("anchor", "anchor"), ("  literal *text*  ", r"  literal \*text\*  ")],
+)
+def test_memo_body_is_owned_by_field_without_changing_body_projection(anchor, markdown):
     data = io.BytesIO()
     with zipfile.ZipFile(data, "w") as archive:
         archive.writestr(
@@ -156,12 +159,12 @@ def test_memo_body_is_owned_by_field_without_changing_body_projection(anchor):
     assert field.children[0].text == "comment text"
     assert field.semantic["field_type"] == "MEMO"
     assert doc.to_text() == anchor
-    assert doc.to_markdown() == anchor
+    assert doc.to_markdown() == markdown
     assert doc.to_text(revision_view="original") == anchor
     visits = list(doc.walk())
     assert sum(getattr(v.node, "text", None) == "comment text" for v in visits) == 1
     jsonschema.validate(json.loads(doc.to_json(schema_version=2)), SCHEMA)
-    assert doc.report.status == "partial"
+    assert doc.report.status == "complete"
 
 
 def test_comment_inside_table_cell_is_owned_without_rendering_as_cell_text():

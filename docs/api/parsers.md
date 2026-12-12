@@ -5,8 +5,8 @@ The parser layer turns a file on disk into a [`Document`](document.md#document).
 For most users, [`openhanji.open()`](openhanji.md#open) is all you need —
 it dispatches to the correct parser and returns the document. The
 classes here are documented for contributors and embedders who need
-to drive parsing directly (e.g. running multiple parsers in parallel
-threads, or providing a pre-opened file handle).
+to drive format-specific parsing directly. Use the public input pipeline for
+bytes and borrowed streams.
 
 ## `BaseParser`
 
@@ -20,8 +20,7 @@ narrow:
 - `parse(self, path: pathlib.Path) -> Document` — parses the file at
   `path` and returns a `Document`. Must raise an
   [`OpenHanjiError`](exceptions.md#openhanjierror) subclass on
-  recoverable failure; system-level errors (e.g. `OSError`, broken
-  zip) may propagate unwrapped.
+  parsing failure. See [exceptions](exceptions.md) for public error handling.
 
 `strict`, `with_images`, and `heading_detection` are stored on `self`
 and read by subclasses. `with_images=False` (the default) avoids loading
@@ -37,7 +36,7 @@ image payloads. `heading_detection` is typed as
 3. Add signature detection in `inputs.py` and parser construction in
    `streaming.py:_make_parser`, including resource limits and cancellation.
 
-The binary `.hwp` parser follows exactly this shape.
+The native `.hwp` parser implements the same interface.
 
 ---
 
@@ -90,7 +89,8 @@ Two named skip sets control what the walker ignores:
 - **`_SKIP_TAGS`** — layout-only elements that contribute no
   extractable text or structure (line segments, char/para shape
   references, page numbers, cell geometry, drawing transforms, …).
-  Recursive descent stops at these.
+  Recursive descent stops at these in the text walker; dedicated decoders can
+  retain their source metadata.
 - **`_SPACE_TAGS`** — elements that contribute a single space when
   flattening cell text (`tab`, `nbSpace`, `fwSpace`).
 `ctrl` elements handle headers, footers, hyperlink fields, notes and stored
@@ -101,7 +101,7 @@ as table cells, with independent hyperlink scope.
 
 HWP and HWPX section annotations with `type="numbering"` retain the owning source
 paragraph (XML location or native record context), definition ID, zero-based source level and `label_basis="source"`.
-For verified digit and Hangul-syllable patterns, `status="resolved"` includes
+For supported source-numbering patterns, `status="resolved"` includes
 `counter`, `format`, `num_format` and `label`. Counters are per definition;
 outline counters continue across sections unless the source requests a restart.
 Empty numbered paragraphs count before their table cells.
@@ -109,8 +109,8 @@ Empty numbered paragraphs count before their table cells.
 These annotations describe source order, not renumbered final/original revision
 views. Missing preceding sections, ambiguous definitions, revisions, unverified
 owners and unsupported formats produce explicit unresolved statuses without a
-label. Existing text, Markdown and legacy JSON output remains unchanged; JSON v2
-includes the annotations. Label generation obeys text limits and cancellation.
+label. Schema 2 includes these annotations; readable exports use resolved labels
+when `numbering="source"`. Label generation obeys text limits and cancellation.
 
 ### Strict mode behaviour
 
@@ -120,6 +120,26 @@ Malformed section XML raises `CorruptedFileError` in both modes. Resource limits
 modes. See [format support](../formats.md) for exact coverage and limits.
 
 ---
+
+## `HwpParser`
+
+::: openhanji.parsers.hwp.HwpParser
+
+Reads HWP 5.x OLE streams, including supported distribution-document streams.
+`DocInfo` supplies formatting and source definitions; section streams supply
+paragraphs, tables, controls and owned content. Validated tracked sections can
+use `ViewText`; unsupported history retains `BodyText` with diagnostics.
+
+Embedded images are optional. Revisions, comments, numbering, drawings and legacy
+charts have format-specific limits; see [format support](../formats.md).
+HWP 3.x and recognized unsupported protection modes are rejected.
+
+HWP compressed streams use raw DEFLATE, optionally followed by an eight-byte
+CRC32/uncompressed-size footer. A nonzero CRC32 must match the decoded data.
+The [hwplib footer](https://github.com/neolord0/hwplib/blob/f59018d8e31acb285e180f00f5637ae36532df16/src/main/java/kr/dogfoot/hwplib/util/binary/Compressor.java)
+stores zero instead of a checksum; the decoded size must still match.
+Nonzero checksums, stream termination, byte limits and trailing-data checks remain
+enforced for document records and extracted binary resources.
 
 ## Internal helpers
 
@@ -146,8 +166,7 @@ and `<hp:run>`. Building it once up-front avoids repeated XML scans.
 ::: openhanji.parsers.hwpx.CharShape
 
 The denormalised character formatting record indexed by `charPrID`.
-Mirrors the [`Run`](document.md#run) formatting fields exactly —
-copying `CharShape` attributes onto a `Run` is the parser's hot path.
+Supplies character properties for [`Run`](document.md#run) instances.
 Carries both `font_face` (Hangul) and `font_face_latin` (Latin/ASCII),
 resolved from the `refList` font face table in `header.xml`.
 
@@ -156,7 +175,7 @@ resolved from the `refList` font face table in `header.xml`.
 ::: openhanji.parsers.hwpx.ParaShape
 
 The denormalised paragraph formatting record indexed by `paraPrID`.
-Holds the three fields the walker needs per paragraph: `outline_level`
+Includes paragraph classification fields: `outline_level`
 (maps to heading depth), `list_kind` (`"ordered"` / `"unordered"` /
 `""`), and `align` (`"left"` / `"center"` / `"right"` / `"justify"` /
 `""`).
@@ -166,12 +185,3 @@ Holds the three fields the walker needs per paragraph: `outline_level`
 takes precedence over the `outlineLevel` attribute. The child element
 is the more explicit structural signal; the attribute is the fallback
 for older documents that don't include it.
-
-## `HwpParser`
-
-::: openhanji.parsers.hwp.HwpParser
-
-Reads native OLE/DEFLATE binary records into the same `Document` model,
-using the same constructor options. See [HWP coverage](../formats.md#capabilities)
-for implemented features, errors, and outstanding validation. It is independent
-of the HWPX XML parser and does not invoke a converter.

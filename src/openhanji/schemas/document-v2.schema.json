@@ -144,14 +144,40 @@
                   },
                   "change_id": {
                     "type": "string"
+                  },
+                  "source_ref": {
+                    "type": "string"
+                  },
+                  "start": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "end": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
                   }
                 },
                 "required": [
                   "kind",
-                  "id",
                   "change_id"
                 ],
-                "additionalProperties": false
+                "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "required": [
+                      "id"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "source_ref",
+                      "start",
+                      "end"
+                    ]
+                  }
+                ]
               }
             }
           },
@@ -971,6 +997,9 @@
             },
             "inline": {
               "type": "boolean"
+            },
+            "paragraph_source_ref": {
+              "type": "string"
             },
             "flow_with_text": {
               "type": "boolean"

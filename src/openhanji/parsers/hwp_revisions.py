@@ -1,0 +1,312 @@
+"""Native ViewText ranges on the HWP UTF-16 source axis."""
+
+from __future__ import annotations
+
+import json
+import struct
+from bisect import bisect_left
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, cast
+
+from openhanji.exceptions import NotSupportedError
+from openhanji.parsers.hwp_records import TextToken, control_id, text_tokens
+
+if TYPE_CHECKING:
+    from openhanji.parsers.hwp import Node
+    from openhanji.parsers.hwp_records import Limits
+
+
+@dataclass
+class History:
+    paragraphs: dict[str, list[tuple[int, int, dict[str, object]]]] = field(
+        default_factory=dict
+    )
+    objects: dict[str, dict[str, object]] = field(default_factory=dict)
+    ends: dict[str, dict[str, object]] = field(default_factory=dict)
+    next_paragraph: dict[str, str] = field(default_factory=dict)
+    annotations: list[dict[str, object]] = field(default_factory=list)
+
+
+class UnsupportedHistory(NotSupportedError):
+    """The history section exceeds the independently verified source contract."""
+
+
+def _owned_paragraphs(
+    roots: list[Node], checkpoint: Callable[[], None], reserve: Callable[[int], None]
+) -> tuple[list[Node], dict[str, str]]:
+    paragraphs: list[Node] = []
+    following: dict[str, str] = {}
+    pending: list[tuple[list[Node], Node | None]] = [(roots, None)]
+    if any(node.record.tag != 66 for node in roots):
+        raise UnsupportedHistory("non-paragraph history root")
+    while pending:
+        siblings, parent = pending.pop()
+        previous: Node | None = None
+        memo_body = False
+        for node in siblings:
+            checkpoint()
+            if parent is not None and parent.record.tag == 66:
+                if node.record.tag == 93:
+                    if len(node.record.payload) != 4:
+                        raise UnsupportedHistory("invalid memo paragraph owner")
+                    memo_body = True
+                elif node.record.tag not in {66, 72}:
+                    memo_body = False
+            if node.record.tag == 66:
+                if parent is not None and parent.record.tag not in {66, 71, 76}:
+                    raise UnsupportedHistory(
+                        f"{node.record.context}: unknown paragraph owner"
+                    )
+                if (
+                    parent is not None
+                    and parent.record.tag == 71
+                    and control_id(parent.record.payload)
+                    not in {"tbl ", "gso ", "head", "foot", "fn  ", "en  "}
+                ):
+                    raise UnsupportedHistory(
+                        f"{node.record.context}: unknown control paragraph owner"
+                    )
+                if (
+                    parent is not None
+                    and parent.record.tag == 76
+                    and control_id(parent.record.payload) != "$rec"
+                ):
+                    raise UnsupportedHistory(
+                        f"{node.record.context}: unknown drawing paragraph owner"
+                    )
+                if parent is not None and parent.record.tag == 66 and not memo_body:
+                    raise UnsupportedHistory(
+                        f"{node.record.context}: unknown nested paragraph owner"
+                    )
+                paragraphs.append(node)
+                if previous is not None:
+                    reference = previous.record.context
+                    next_reference = node.record.context
+                    reserve(
+                        len(json.dumps({reference: next_reference}).encode("utf-8"))
+                    )
+                    following[reference] = next_reference
+                previous = node
+            else:
+                # List headers and memo markers start distinct source owners.
+                previous = None
+            if node.children:
+                pending.append((node.children, node))
+    return sorted(paragraphs, key=lambda node: node.record.offset), following
+
+
+def section_history(
+    roots: list[Node],
+    definitions: list[dict[str, object]],
+    limits: Limits,
+    checkpoint: Callable[[], None],
+    reserve: Callable[[int], None],
+) -> History:
+    changes = {
+        str(item["revision_id"]): item.get("revision_metadata")
+        for item in definitions
+        if item.get("record_tag") == 96 and "revision_id" in item
+    }
+    result = History()
+    merged_paragraphs: set[str] = set()
+    paragraphs, result.next_paragraph = _owned_paragraphs(roots, checkpoint, reserve)
+
+    def poll() -> bool:
+        checkpoint()
+        return False
+
+    for node in paragraphs:
+        checkpoint()
+        if len(node.record.payload) < 24:
+            raise UnsupportedHistory("truncated history paragraph header")
+        merged = struct.unpack_from("<H", node.record.payload, 22)[0]
+        if merged not in {0, 1}:
+            raise UnsupportedHistory(
+                f"{node.record.context}: unsupported merged paragraph flag"
+            )
+        if merged:
+            merged_paragraphs.add(node.record.context)
+        tokens: list[tuple[int, TextToken]] = []
+        position = 0
+        range_records = []
+        controls: dict[str, list[Node]] = {}
+        for child in node.children:
+            checkpoint()
+            tag = child.record.tag
+            if tag == 67:
+                fragment = text_tokens(
+                    child.record.payload,
+                    child.record.context,
+                    limits.text_units - position,
+                    cancelled=poll,
+                )
+                tokens.extend((position + t.position, t) for t in fragment)
+                position += len(child.record.payload) // 2
+            elif tag == 70:
+                range_records.append(child.record)
+            elif tag == 71:
+                controls.setdefault(control_id(child.record.payload), []).append(child)
+            elif tag not in {66, 68, 69, 72, 93}:
+                raise UnsupportedHistory("unknown history paragraph record")
+        declared_units = struct.unpack_from("<I", node.record.payload)[0] & 0x7FFFFFFF
+        if position == 0 and declared_units == 1:
+            # Empty native paragraphs may omit PARA_TEXT but still own a terminator.
+            tokens.append((0, TextToken("", 0, 1, 13)))
+            position = 1
+        boundaries = {p for p, _ in tokens} | {position}
+        if position != declared_units and not (position == 0 and declared_units <= 1):
+            raise UnsupportedHistory("history paragraph text count mismatch")
+        excluded_positions = [
+            p
+            for p, t in tokens
+            if not t.text
+            and t.code != 13
+            and not (t.code == 11 and t.control in {"tbl ", "gso "})
+        ]
+        if any(t.code == 13 and p + t.units != position for p, t in tokens):
+            raise UnsupportedHistory("nonterminal paragraph terminator")
+        events: dict[int, list[tuple[int, bool]]] = {}
+        ranges: list[dict[str, object]] = []
+        total_ranges = 0
+        for record in range_records:
+            checkpoint()
+            if len(record.payload) % 12:
+                raise UnsupportedHistory("invalid range-tag length")
+            decoded: list[dict[str, object]] = []
+            annotation: dict[str, object] = {
+                "type": "revision",
+                "element_type": "native_range_record",
+                "record_offset": record.offset,
+                "source": record.stream,
+                "source_ref": record.context,
+                "record_tag": record.tag,
+                "payload_hex": "",
+                "ranges": decoded,
+            }
+            reserve(
+                len(json.dumps(annotation).encode("utf-8")) + 2 * len(record.payload)
+            )
+            annotation["payload_hex"] = record.payload.hex()
+            for start, end, tag in struct.iter_unpack("<III", record.payload):
+                checkpoint()
+                kind, identifier = tag >> 24, str(tag & 0xFFFFFF)
+                change = changes.get(identifier)
+                if (
+                    kind not in {16, 17, 18, 19}
+                    or not isinstance(change, dict)
+                    or change.get("kind_raw") != kind
+                    or (kind in {16, 17} and change.get("hide_raw") not in {0, 1})
+                    or change.get("author_status") == "unavailable"
+                ):
+                    raise UnsupportedHistory(
+                        f"{record.context}: "
+                        "unresolved range kind, identity or visibility"
+                    )
+                excluded = bisect_left(excluded_positions, start)
+                if (
+                    start not in boundaries
+                    or end not in boundaries
+                    or start >= end
+                    or (
+                        kind in {16, 17}
+                        and excluded < len(excluded_positions)
+                        and excluded_positions[excluded] < end
+                    )
+                ):
+                    raise UnsupportedHistory(
+                        f"{record.context}: "
+                        "unsupported range boundary or control coverage"
+                    )
+                total_ranges += 1
+                decoded_range: dict[str, object] = {
+                    "start": start,
+                    "end": end,
+                    "kind_raw": kind,
+                    "change_id": identifier,
+                }
+                reserve(
+                    len(json.dumps(decoded_range).encode("utf-8"))
+                    + (2 if decoded else 0)
+                )
+                decoded.append(decoded_range)
+                if kind in {18, 19}:
+                    continue
+                value: dict[str, object] = {
+                    "kind": "insert" if kind == 16 else "delete",
+                    "change_id": identifier,
+                    "source_ref": record.context,
+                    "start": start,
+                    "end": end,
+                }
+                index = len(ranges)
+                ranges.append(value)
+                events.setdefault(start, []).append((index, True))
+                events.setdefault(end, []).append((index, False))
+            result.annotations.append(annotation)
+        declared = struct.unpack_from("<H", node.record.payload, 14)[0]
+        if declared != total_ranges:
+            raise UnsupportedHistory("range-tag count mismatch")
+        active: dict[int, dict[str, object]] = {}
+        segments: list[tuple[int, int, dict[str, object]]] = []
+        previous_position = 0
+        for position, changes_at_position in sorted(events.items()):
+            checkpoint()
+            if active and previous_position < position:
+                metadata: dict[str, object] = {"ranges": list(active.values())}
+                reserve(len(json.dumps(metadata).encode("utf-8")))
+                segments.append((previous_position, position, metadata))
+            for index, beginning in changes_at_position:
+                if not beginning:
+                    active.pop(index)
+            for index, beginning in changes_at_position:
+                if beginning:
+                    active[index] = ranges[index]
+            if len(active) > limits.depth:
+                raise NotSupportedError("HWP revision range depth limit")
+            previous_position = position
+        result.paragraphs[node.record.context] = segments
+        segment_index = 0
+        control_counts: dict[str, int] = {}
+        for token_index, (position, token) in enumerate(tokens):
+            if token_index % 1024 == 0:
+                checkpoint()
+            while (
+                segment_index < len(segments) and segments[segment_index][1] <= position
+            ):
+                segment_index += 1
+            token_revision = (
+                segments[segment_index][2]
+                if segment_index < len(segments)
+                and segments[segment_index][0] <= position
+                else None
+            )
+            if token.code == 13 and token_revision is not None:
+                result.ends[node.record.context] = token_revision
+            elif token.code == 11 and token.control in {"tbl ", "gso "}:
+                name = token.control
+                ordinal = control_counts.get(name, 0)
+                candidates = controls.get(name, [])
+                if ordinal >= len(candidates):
+                    raise UnsupportedHistory("missing object control")
+                control_counts[name] = ordinal + 1
+                if token_revision is not None:
+                    result.objects[candidates[ordinal].record.context] = token_revision
+    if not any(item["ranges"] for item in result.annotations):
+        raise UnsupportedHistory("no verified revision ranges")
+    expected_merged: set[str] = set()
+    for reference, revision in result.ends.items():
+        checkpoint()
+        following = result.next_paragraph.get(reference)
+        if following is not None and any(
+            entry["kind"] == "delete"
+            for entry in cast(list[dict[str, object]], revision["ranges"])
+        ):
+            expected_merged.add(following)
+    if expected_merged != merged_paragraphs:
+        mismatch = min(expected_merged ^ merged_paragraphs)
+        raise UnsupportedHistory(
+            f"{mismatch}: inconsistent merged paragraph ownership or boundary"
+        )
+    result.annotations.sort(key=lambda item: int(str(item["record_offset"])))
+    return result

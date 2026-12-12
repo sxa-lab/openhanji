@@ -45,6 +45,7 @@ class TextToken:
     units: int
     code: int | None = None
     control: str | None = None
+    comment_number: int | None = None
 
 
 def check_cancelled(cancelled: Callable[[], bool] | None) -> None:
@@ -115,11 +116,13 @@ def decompress(
             break
     check_cancelled(cancelled)
     result = b"".join(chunks)
-    # Accept only the verified optional gzip CRC32/ISIZE trailer.
-    valid_trailer = len(trailing) == 8 and struct.unpack("<II", trailing) == (
-        zlib.crc32(result),
-        len(result) & 0xFFFFFFFF,
-    )
+    # hwplib writes a zero checksum and size; other supplied CRCs must match.
+    valid_trailer = False
+    if len(trailing) == 8:
+        checksum, size = struct.unpack("<II", trailing)
+        valid_trailer = size == (len(result) & 0xFFFFFFFF) and (
+            checksum == 0 or checksum == zlib.crc32(result)
+        )
     if not decoder.eof or (trailing and not valid_trailer):
         raise CorruptedFileError(f"{context}: incomplete or trailing DEFLATE data")
     return result
@@ -187,7 +190,12 @@ def text_tokens(
                 code, ""
             )
             ctrl = control_id(data[offset + 2 : offset + 6]) if units == 8 else None
-            result.append(TextToken(text, position, units, code, ctrl))
+            comment_number = (
+                struct.unpack_from("<I", data, offset + 10)[0]
+                if code == 4 and ctrl == "\x00%me"
+                else None
+            )
+            result.append(TextToken(text, position, units, code, ctrl, comment_number))
         else:
             units = 2 if 0xD800 <= code <= 0xDBFF else 1
             text = decode_utf16(data[offset : offset + units * 2], context)

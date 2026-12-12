@@ -1,97 +1,72 @@
 # Exceptions
 
-All user-facing exceptions raised by `openhanji` inherit from
-`OpenHanjiError`, so a single catch handles every parser-level
-failure:
+Catch `OpenHanjiError` for parser failures. Missing filesystem paths can raise
+`FileNotFoundError`; invalid API options can raise `ValueError`. User progress
+and cancellation callbacks propagate their own exceptions.
 
 ```python
 import openhanji
 
 try:
-    doc = openhanji.open("document.hwpx", strict=True)
-except openhanji.OpenHanjiError as e:
-    log.error("openhanji failed: %s", e)
+    doc = openhanji.open("document.hwp")
+except FileNotFoundError:
+    print("Input file not found")
+except openhanji.OpenHanjiError as exc:
+    print(f"Extraction failed: {exc}")
 ```
-
-Note that `FileNotFoundError` (raised by `openhanji.open()` when the
-path doesn't exist) is a **standard library** exception and is **not**
-an `OpenHanjiError` subclass. Catch it separately if you need to
-distinguish "file missing" from "file present but unparseable".
 
 ## Hierarchy
 
+```text
+OpenHanjiError
+├── NotSupportedError
+│   └── ProtectedDocumentError
+├── CorruptedFileError
+├── UnknownRecordError
+└── ExtractionCancelledError
 ```
-Exception
-└── OpenHanjiError
-    ├── NotSupportedError
-    ├── CorruptedFileError
-    └── UnknownRecordError
-```
-
----
 
 ## `OpenHanjiError`
 
 ::: openhanji.exceptions.OpenHanjiError
 
-The base class. Catch this to handle every parser-level failure with
-one `except` clause. Direct instances are not raised by the library —
-only the subclasses below are.
-
----
+Base class for parser errors.
 
 ## `NotSupportedError`
 
 ::: openhanji.exceptions.NotSupportedError
 
-Raised for unsupported extensions such as `.cell`, `.show`, `.doc`, `.docx`,
-and `.pdf`. The HWP parser also uses this error for recognized unsupported
-versions, protection modes, and documented resource limits. A malformed `.hwp`
-is a `CorruptedFileError`, rather than an unsupported-extension error.
+Unsupported formats/versions, resource-limit violations and unsupported security
+modes. Container signatures select the parser; an unrecognized container cannot
+be made readable by changing its extension.
 
----
+## `ProtectedDocumentError`
+
+::: openhanji.exceptions.ProtectedDocumentError
+
+Recognized encrypted, DRM or other unsupported document protection.
+Recognized distribution-document decoding is a separate supported path.
 
 ## `CorruptedFileError`
 
 ::: openhanji.exceptions.CorruptedFileError
 
-Raised when required file structure cannot be interpreted safely. HWP cases
-include invalid OLE/FileHeader, missing required streams, corrupt DEFLATE,
-truncated records, and contradictory cell spans. Existing HWPX cases include:
-
-- The HWPX file is not a valid zip.
-- Required XML parts (`content.hpf`, `header.xml`, at least one
-  `section*.xml`) are missing.
-- An XML part is not well-formed.
-
-For HWP required data, raised in **both** strict and non-strict modes — corruption is never
-recoverable by skipping content, since the corruption affects the
-overall document structure rather than a specific element.
-
----
+Malformed required structures, including invalid containers, truncated records,
+invalid compressed data, malformed section XML and contradictory table spans.
+Required-data failures apply in default and strict mode. Malformed optional fields that can be skipped produce diagnostics in default
+mode and errors in strict mode.
 
 ## `UnknownRecordError`
 
 ::: openhanji.exceptions.UnknownRecordError
 
-Raised in **strict mode only** for unsupported records, controls, unresolved
-references, field semantics, number formats, or complex caption structures.
-Default mode logs contextual warnings and preserves available supported content.
-Unknown HWPX wrappers are traversed; this is not complete schema validation.
+Strict-mode rejection of recognized unsupported records, objects or semantics.
+Default mode retains available supported content and records diagnostics.
+Unknown HWPX wrappers can still be traversed; strict mode is not complete schema
+validation.
 
+## `ExtractionCancelledError`
 
-The message identifies the unsupported feature and, where available, its
-source part.
+::: openhanji.exceptions.ExtractionCancelledError
 
-```python
-try:
-    doc = openhanji.open("weird.hwpx", strict=True)
-except openhanji.UnknownRecordError as e:
-    log.error("strict-mode parse failed: %s", e)
-    # fall back to lossy parse
-    doc = openhanji.open("weird.hwpx", strict=False)
-```
-
-The "fall back to non-strict" pattern is common in pipelines that
-want to know about unknown content but don't want it to fail the
-batch.
+Cooperative cancellation requested through `ParseOptions.cancelled`.

@@ -36,8 +36,11 @@ def _blocks_to_lines(
                 lines.append(block.text)
         elif isinstance(block, Table):
             lines.extend(_table_to_lines(block))
-        elif isinstance(block, ImageRef) and block.caption:
-            lines.append(f"[Image: {block.caption}]")
+        elif isinstance(block, ImageRef):
+            if block.caption_blocks:
+                lines.extend(_blocks_to_lines(block.caption_blocks))
+            elif block.caption:
+                lines.append(f"[Image: {block.caption}]")
     return lines
 
 

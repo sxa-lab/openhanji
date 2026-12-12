@@ -74,7 +74,7 @@ def split_revision_scope(
 
     ``None`` denotes a structural interruption that an active range cannot span.
     Marker pairs may cross text elements, but the caller owns paragraph and
-    nested-content boundaries. ``object_ranges`` opts into whole-table and
+    nested-content boundaries. ``object_ranges`` opts into whole-table, picture and
     recognized chart ranges; cells remain separate text scopes. Unknown children
     invalidate the scope.
     ``allow_overlapping_kinds`` permits crossing insert/delete history when the
@@ -109,7 +109,7 @@ def split_revision_scope(
                 raise NotSupportedError("Revision range spans a structural object")
             continue
         tag = element.tag.rsplit("}", 1)[-1]
-        if tag in {"tbl", "chart", "ole"} and object_ranges is not None:
+        if tag in {"tbl", "pic", "chart", "ole"} and object_ranges is not None:
             if boundary:
                 raise NotSupportedError("Object follows a paragraph-end revision")
             if stack:

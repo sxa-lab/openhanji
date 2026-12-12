@@ -1,144 +1,48 @@
 # FAQ
 
-## 1. Who is this for?
+## Does OpenHanji support HWP?
 
-`openhanji` is for any Python developer or team that needs to read
-`.hwp` and `.hwpx` files — no Hancom Office installed, no conversion to PDF or
-DOCX required.
+Yes, HWP 5.x. HWP 3.x is unsupported. Check [version availability](index.md#install)
+and [format support](formats.md) for release and feature limits.
 
-Typical users:
+## Why is metadata missing?
 
-- **AI / LLM engineers** building RAG pipelines that need to ingest
-  legal filings, academic papers, business reports, or any document
-  authored in Hancom Office. `to_text()` gives you clean plain text
-  for chunking; `to_json()` gives you the full structured tree for
-  metadata-aware retrieval.
-- **NLP researchers** working with documents in which a significant
-  share of the source material is in HWPX format.
-- **Data engineers** building document ingestion pipelines for
-  organisations that use Hancom Office as their primary office suite —
-  common in public sector, education, legal, and enterprise environments.
-- **Backend developers** adding HWPX export or preview support to a
-  web application or document management system.
-- **AI agents and autonomous pipelines** that need to read, extract, or
-  reason over HWPX documents as part of a tool call or workflow step.
-  `openhanji` has no interactive dependencies — no GUI, no Office
-  installation, no subprocess calls to external tools.
-- **Open-source contributors** who want a well-typed, well-tested
-  foundation to build higher-level HWPX tooling on top of.
+The field may be absent from the file or use an unsupported metadata layout.
+Filenames and visible headings are not used as substitutes for stored metadata.
+See [metadata fields](api/document.md#field-provenance).
 
-`openhanji` is pure Python, Apache 2.0.
+## Why are images placeholders?
 
----
+Image payloads are not loaded by default. Use
+`openhanji.open(path, with_images=True)` or the CLI's `--with-images` option.
+If an image is still missing, check `doc.report.diagnostics`.
 
-## 2. Does it support `.hwp`?
+## Why are nested tables absent from doc.tables?
 
-The development source includes a native binary HWP 5.x parser. The published
-v0.1.0 release remains HWPX-only. Read [format coverage](formats.md) for
-supported structure, protected-file restrictions, and validation limits.
-No converter or Hancom installation is required.
+`doc.tables` excludes tables inside cells and notes.
+Use `doc.iter_tables()` to include them.
 
----
+## Which output should I use?
 
-## 3. Why is `metadata.title` always `None`?
+- `to_json(schema_version=2)` for document structure, metadata and diagnostics.
+- `to_markdown()` for readable text with headings, formatting and tables.
+- `to_text()` for plain text with tab-separated table rows.
 
-The `<dc:title>` field in `header.xml` is rarely populated by Hancom
-Office when saving a document. The title you see in the document window
-is typically just the filename — it is not written into the XML metadata
-unless the author explicitly filled in the document properties panel.
+## Why does source order differ from page order?
 
-`metadata.created_at`, `metadata.modified_at`, and `metadata.keywords`
-come from `content.hpf` OPF metadata and are reliably present. Use
-those for document identification in pipelines.
+Floating objects can be stored separately from where they appear on a page.
+OpenHanji follows the stored document structure and does not compute page layout.
 
----
+## Can I use it in an ingestion pipeline?
 
-## 4. Why are images placeholders by default?
+Yes. `openhanji.open()` returns a document; `iter_sections()` yields section events.
+Check the extraction report for unsupported content. See
+[resource limits and section iteration](api/openhanji.md#options-and-section-iteration).
 
-Image payloads are optional to reduce decoding work and output size. Use
-`openhanji.open("document.hwpx", with_images=True)` when you need the bytes.
-See [image extraction](api/document.md#binary-extraction) for payload behavior.
+## Does it create or edit documents?
 
----
+No. OpenHanji provides read-only parsing and extraction.
 
-## 5. Why doesn't `doc.tables` include nested tables?
+## Is OpenHanji affiliated with Hancom?
 
-`doc.tables` contains top-level body tables. Use `doc.iter_tables()` to include
-nested tables and other ownership regions, or `cell.tables` for a specific cell.
-See [body ordering](api/document.md#body-ordering) and
-[cell storage](api/document.md#cellblocks-is-the-canonical-storage).
-
----
-
-## 6. What is the difference between `to_markdown()` and `to_text()` for RAG?
-
-Use `to_text()` when you want the cleanest possible input for a text
-splitter or embedding model. It strips all Markdown syntax, flattens
-tables to tab-separated rows, and drops image data entirely. No `#`,
-no `**`, no `|` — just text.
-
-Use `to_markdown()` when structure matters — heading hierarchy, table
-layout, bold emphasis. GFM renders well in most LLM context windows
-and gives the model more to work with than a flat text dump.
-
-Use `to_json(schema_version=2)` for the supported owned structure, run formatting,
-paragraph styles, source annotations and resource references. Schema 1 JSON omits some of that information. Neither export reconstructs full page layout.
-
----
-
-## 7. Why does a table sometimes appear before its heading in `doc.blocks`?
-
-This reflects the order elements appear in the source XML, not a parser
-bug. HWPX documents are sometimes authored with a section heading
-`<hp:p>` placed after the table it introduces in the XML stream. The
-parser faithfully preserves source order.
-
-If your pipeline needs heading-before-content order, walk `doc.blocks` and
-reorder heading/table pairs:
-
-```python
-reordered = []
-i = 0
-while i < len(doc.blocks):
-    block = doc.blocks[i]
-    if (
-        isinstance(block, openhanji.Table)
-        and i + 1 < len(doc.blocks)
-        and isinstance(doc.blocks[i + 1], openhanji.Paragraph)
-        and doc.blocks[i + 1].style.value.startswith("HEADING")
-    ):
-        reordered.append(doc.blocks[i + 1])
-        reordered.append(block)
-        i += 2
-    else:
-        reordered.append(block)
-        i += 1
-```
-
----
-
-## 8. Can I use `openhanji` inside a LangChain or LlamaIndex pipeline?
-
-Yes. The typical integration pattern is a document loader that calls
-`openhanji.open()` and returns chunks from `to_text()` or structured
-nodes from `to_json()`. Neither LangChain nor LlamaIndex has a built-in
-HWPX loader.
-
-A minimal LangChain-style loader:
-
-```python
-import openhanji
-
-def load_hwpx(path: str) -> list[str]:
-    doc = openhanji.open(path)
-    return [p.text.strip() for p in doc.paragraphs if p.text.strip()]
-```
-
----
-
-## 9. Is `openhanji` affiliated with Hancom Inc.?
-
-No. `openhanji` is an independent open-source project developed by **SxA Lab**. "HWP" and
-"HWPX" are file formats developed by Hancom Inc. This project
-interoperates with those formats but is not endorsed by, affiliated
-with, or supported by Hancom Inc.
+No. OpenHanji is an independent project by SxA Lab.

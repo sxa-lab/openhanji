@@ -1,8 +1,6 @@
 # Document model
 
-Plain dataclasses, no ORM, no magic. Everything in
-`openhanji.document` is a simple value object you can pickle, copy,
-or serialise. All composite nodes have a `to_dict()` method used by
+The document model uses dataclasses. Composite nodes expose `to_dict()` for
 [`Document.to_json()`](#to_json).
 
 ## `Document`
@@ -58,6 +56,49 @@ partial results; strict mode rejects them. Header context accompanies the first
 selected section. These links do not reconstruct or apply historical formatting.
 The stored shape identifiers follow [Hancom's change model](https://github.com/hancom-io/hwpx-owpml-model/blob/1453388472c703a4b299a0834f425cdac16644b9/OWPML/Class/Head/trackchange.cpp).
 
+HWP `native_record` annotations keep exact `DocInfo` payloads. Decoded
+change/author record prefixes additionally expose `revision_id` and `revision_metadata`:
+change kind, calendar components, stored author ID and available author/formatting
+source references. Paragraph-shape revision references are normalized from the
+stored one-based value; `shape_reference_raw` preserves that value. Unknown fields
+remain raw. Calendar components have no inferred time zone, and these links do
+not establish author history or historical formatting snapshots.
+
+For demonstrated tracked native sections, the adapter reads validated `ViewText`
+and retains source text, tables, pictures, comment bodies and formatting ranges.
+Schema 2 preserves source ownership and annotations. Schema 1 omits rich metadata
+and projects notes and supported chart caches into readable content.
+`to_text(revision_view="final" |
+"original" | "all")` and `to_markdown()` project insertion/deletion ranges without
+changing source nodes. The default remains `"final"`. Stored formatting history is
+retained without reconstructing or applying historical snapshots.
+
+Native run ranges carry `kind`, `change_id`, `source_ref` and half-open UTF-16
+`start`/`end` positions. Whole-object annotations refer to their owned source nodes;
+paragraph terminators support joins only within the same source owner. Empty native
+paragraphs may store an implicit terminator through their declared character count.
+Exact `PARA_RANGE_TAG` payloads and decoded coordinates remain in
+`native_range_record` annotations, including formatting-only ranges. HWPX marker
+IDs and time zones are never invented. The native `hide` flag is retained separately;
+readable final/original projections follow insertion/deletion kind.
+
+A native history section is selected after its ranges and paragraph owners validate.
+Unknown kinds/owners, conflicting merged flags, unresolved references, control coverage beyond recognized
+whole-object slots and invalid endpoints keep `BodyText` with a specific diagnostic.
+Range metadata is charged incrementally before hexadecimal payloads and decoded
+range lists grow. Discarded unsupported-history metadata does not consume the
+`BodyText` fallback budget; already-read source bytes remain charged.
+Resource-limit and cancellation failures propagate. Native tracking remains partial;
+strict parsing rejects its unimplemented fields. Revision-dependent numbering remains
+unresolved.
+
+Matched HWPX ranges also cover whole pictures. A following paragraph's stored
+`merged` flag confirms deletion of the preceding break when that preceding paragraph
+has a validated deletion scope. The boundary retains `next_merged` and its source
+reference without assigning an invented change ID. Standalone flags, invalid scopes,
+other owners and structural barriers do not enable joins. Historical paragraph-boundary
+encodings remain format-specific; no historical layout is reconstructed.
+
 ### Source geometry
 
 `Drawing.geometry` and `ImageRef.geometry` expose available local sizes, offsets,
@@ -66,10 +107,19 @@ coefficients. Lengths use HWPUNIT (100 units per point). Group offsets are local
 these fields do not establish page coordinates or reproduce rendered placement.
 Matrices retain source order and six row-major coefficients; they are not composed.
 
-Schema 2 includes geometry; schema 1 remains unchanged. HWPX unsigned coordinate
+Schema 2 includes geometry; schema 1 omits these geometry fields. HWPX unsigned coordinate
 spellings are retained and identified by `unsigned_coordinates`, without guessing
 negative placement. Invalid fields remain under `unparsed` with partial/strict
 diagnostics. Missing fields do not inherit guessed values from a parent group.
+
+Native ellipse members with one verified text-list header, a matching signed
+32-bit paragraph count and paragraphs before the ellipse definition expose those
+stored paragraphs in `Drawing.children`. Paragraph APIs, schema 2 and readable
+exports include them in the existing drawing projection. Geometry stays opaque,
+raw records remain available and strict mode still rejects the unsupported member.
+Missing, duplicate, truncated or inconsistent list boundaries keep the text raw.
+The same eligibility rule governs memo-number checks; this does not establish
+comment-body associations inside ellipses.
 
 ### Body ordering
 
@@ -86,14 +136,15 @@ and source references remain available through resource extraction.
 `Chart` and `ImageRef` nodes across all sections, in document order. This is
 the public property converters use to iterate the document.
 
-`blocks` only holds **top-level** items. Tables and images nested
+The view traverses drawing wrappers but does not descend into table cells.
+`blocks` holds document-level items. Tables and images nested
 inside table cells are stored on `Cell.blocks` and do **not** appear
 in `doc.blocks`, `doc.tables`, or `doc.images`. Use `cell.blocks` (or
 `cell.tables` / `cell.images`) for nested traversal.
 
 ### Headers and footers
 
-`doc.headers` and `doc.footers` are `list[Paragraph | Table | ImageRef | Drawing | Chart]`
+`doc.headers` and `doc.footers` are `list[Paragraph | Table | ImageRef | Chart]`
 flattened across all sections. Most page headers/footers contain only
 paragraphs, but HWP/HWPX documents can include tables and images in
 header/footer regions — those are preserved here too.
@@ -143,7 +194,7 @@ Validate output against `openhanji/schemas/document-v2.schema.json`.
 Ownership IDs are not persistent document identifiers; neither schema
 reconstructs page layout.
 
-Schema 1 remains available and emits `DeprecationWarning`. Its six-calendar-month
+Schema 1 emits `DeprecationWarning`. Its six-calendar-month
 compatibility window starts with the first replacement release; that release
 date has not been set, so there is no retirement date.
 
@@ -157,11 +208,24 @@ before serialisation begins.
 
 ```json
 {
-  "metadata": { "title": null, "author": null, ... },
+  "metadata": {
+    "title": null,
+    "author": null,
+    "created_at": null,
+    "modified_at": null,
+    "page_count": null,
+    "subject": null,
+    "keywords": []
+  },
   "body": [
-    {"type": "paragraph", "index": 0, "style": "HEADING1", "level": 0, "text": "...", "runs": [...]},
-    {"type": "table", "index": 0, "rows": [...], "caption": null},
-    {"type": "image", "index": 0, "format": null, "data": null}
+    {
+      "type": "paragraph",
+      "index": 0,
+      "style": "BODY",
+      "level": 0,
+      "text": "Example",
+      "runs": []
+    }
   ]
 }
 ```
@@ -171,26 +235,40 @@ boundaries and per-section headers/footers:
 
 ```json
 {
-  "metadata": { ... },
+  "metadata": {
+    "title": null,
+    "author": null,
+    "created_at": null,
+    "modified_at": null,
+    "page_count": null,
+    "subject": null,
+    "keywords": []
+  },
   "sections": [
     {
       "index": 0,
-      "source_path": "Contents/section0.xml",
-      "blocks": [...],
-      "headers": [...],
-      "footers": [...]
+      "source_path": null,
+      "blocks": [
+        {
+          "type": "paragraph",
+          "index": 0,
+          "style": "BODY",
+          "level": 0,
+          "text": "Example",
+          "runs": []
+        }
+      ]
     }
   ]
 }
 ```
 
-By default `"data"` on image nodes is `null` — binaries are not read
-from the zip. Pass `with_images=True` to `openhanji.open()` to get
+In schema 1, unloaded image payloads are represented as `"data": null`. Pass `with_images=True` to `openhanji.open()` to get
 base64-inlined binaries instead.
 
 ### `to_markdown()` / `to_text()`
 
-Thin shims over [`openhanji.converters.markdown.to_markdown`](converters.md#to_markdown)
+Revision-aware document methods using [`openhanji.converters.markdown.to_markdown`](converters.md#to_markdown)
 and [`openhanji.converters.text.to_text`](converters.md#to_text).
 See the [converters page](converters.md) for the full rendering rules.
 
@@ -200,9 +278,8 @@ See the [converters page](converters.md) for the full rendering rules.
 
 ::: openhanji.document.Section
 
-A `Section` maps 1:1 to one `section*.xml` file in the HWPX zip.
-It holds all blocks from that file, plus the page-level headers and
-footers extracted from its `ctrl > header` / `ctrl > footer` elements.
+A `Section` represents one HWPX section part or HWP section stream.
+It stores body blocks and the source header/footer regions, not rendered pages.
 
 ```python
 for section in doc.sections:
@@ -217,7 +294,8 @@ single section. `section.headers` / `section.footers` are
 `list[Paragraph | Table | ImageRef | Drawing | Chart]` holding all blocks extracted from
 the header/footer regions of **this** section's pages.
 
-`source_path` is a string like `"Contents/section0.xml"`. It is `None`
+`source_path` identifies the source part, such as `"Contents/section0.xml"`
+or `"BodyText/Section0"`. It is `None`
 when the `Section` was constructed directly (e.g. in tests via
 `Document(body=[...])`).
 
@@ -231,7 +309,7 @@ when the `Section` was constructed directly (e.g. in tests via
 
 - **`text`** — the exact concatenation of all run texts, including any
   leading or trailing whitespace the source encodes as indentation.
-  `para.text == "".join(r.text for r in para.runs)` always holds.
+  When runs are present, `para.text == "".join(r.text for r in para.runs)`.
   For RAG chunking use `para.text.strip()`; for character-level
   formatting use `runs`.
 - **`style`** — a [`ParagraphStyle`](#paragraphstyle) enum value.
@@ -242,8 +320,8 @@ when the `Section` was constructed directly (e.g. in tests via
 - **`runs`** — list of [`Run`](#run) objects in source order. May be
   empty for purely structural paragraphs (e.g. an empty paragraph
   used as vertical spacing).
-- **`index`** — zero-based position in `Document.blocks` filtered to
-  paragraphs. Stable across runs of the parser.
+- **`index`** — source block occurrence index. Values can have gaps and are
+  not persistent identifiers.
 - **`align`** — alignment string from `paraPr` when resolvable
   (`"left"`, `"center"`, `"right"`, `"justify"`). `None` when the
   paragraph inherits or no `paraPr` reference resolves.
@@ -274,10 +352,9 @@ text nodes pointing to the same `charPrIDRef` into one `Run`.
 - **`bold`**, **`italic`**, **`underline`** — character flags. Defaults
   to `False`. Underline is preserved in the model and JSON but only
   rendered in HTML output (Markdown has no native underline syntax).
-- **`font_size`** — points, as a float. `None` means "inherit
-  paragraph default."
-- **`color`** — hex string, e.g. `"#FF0000"`. `None` means the run
-  inherits the default color. The parser does not normalise to
+- **`font_size`** — points, as a float; `None` when unavailable or unresolved.
+- **`color`** — source color string, e.g. `"#FF0000"`; `None` when unavailable
+  or unresolved. The parser does not normalise to
   lowercase or validate the hex.
 - **`font_face`** — Hangul font face resolved from the `header.xml`
   `refList` font face table via the run's `charPrIDRef`. `None` when
@@ -291,10 +368,7 @@ text nodes pointing to the same `charPrIDRef` into one `Run`.
 ### JSON serialisation is sparse
 
 Default-valued fields are dropped from `to_dict()` output. A run with
-no formatting serialises as just `{"text": "..."}`. This is
-intentional — most runs in a typical document have no formatting, so
-omitting defaults keeps the JSON 3–5× smaller without losing
-information.
+no formatting serialises as just `{"text": "..."}`. Unset formatting values are omitted.
 
 ```python
 >>> Run(text="hello").to_dict()
@@ -305,7 +379,7 @@ information.
 
 ### Markdown rendering
 
-The Markdown converter handles four cases per run:
+Markdown formatting uses these run fields:
 
 | State                | Output                    |
 | -------------------- | ------------------------- |
@@ -318,37 +392,62 @@ The Markdown converter handles four cases per run:
 Underline is **never** rendered in Markdown output (no GFM syntax for
 it). The HTML fallback path used for complex tables does emit `<u>`.
 
-A paragraph's runs are only rendered with this formatting if at
-**least one** run has `bold`, `italic`, or `underline`. Otherwise the
-converter falls back to the flat `paragraph.text`. This avoids
-emitting the same characters twice when run boundaries don't carry
-useful information.
+Run rendering preserves formatting, hyperlinks, semantic markers and owned
+content. Plain paragraphs use escaped `paragraph.text`.
+
+Source numbering exports support decimal, Latin, circled, Hangul, Roman and
+Chinese numeral forms from the documented HWP/HWPX number-shape enumeration.
+Cyclic alphabets and symbols wrap according to independently recorded Hancom
+labels. Roman forms repeat after 999; Korean/Chinese spoken forms repeat after
+99, as specified in [Hancom's paragraph-numbering help](https://help.hancom.com/hoffice130/ko-KR/Hwp/format/numberbullet/numberbullet(format).htm).
+The stored counter remains unchanged by display rollover. A nonempty format
+without a caret repeats its literal text. [Caret references](https://help.hancom.com/hoffice130_assistant/ko-KR/Hwp/format/numberbullet/numberbullet(form).htm) consume one code:
+`^10` means level one followed by literal `0`; `^:` references level ten.
+Unknown caret codes remain unresolved.
+Stored levels 8–10 are recognized in the demonstrated HWP 5.1 paragraph tail
+and HWPX HWPML 2016 heading cases, including the native `^:` level-ten placeholder.
+Empty source formats produce no invented label.
+Revision-dependent counters
+and additional restart relationships remain unsupported.
 
 ### Special run content
 
-HWPX `MEMO` field starts retain comment blocks in `Run.children`. Recursive
-traversal and schema 2 JSON expose them; text and Markdown omit comment bodies.
-Comment annotations link unique numeric endpoints within the same source region
-through `anchor_status`, `anchor_end_source` and `anchor_end_ref`. Missing,
-duplicate or reversed endpoints are unresolved. These are source references;
-comment-thread interpretation and visual anchor ranges remain unsupported.
+HWP/HWPX memo field starts retain comment blocks in `Run.children`. Recursive
+traversal and schema 2 JSON expose them; body text and Markdown omit comment bodies.
+`Document.iter_comments()` yields source annotations with `comment_id`, available
+`author`, optional `parent_id`, `thread_status`, owned `blocks` and a readable
+`text` projection. Raw field parameters/instructions remain available through
+`iter_fields()` and semantic runs.
 
-Some paragraph content is not authored text but is inlined by the
-parser as synthetic runs:
+Unique endpoints within one source region link through `anchor_status`,
+`anchor_end_source` and `anchor_end_ref`. Explicit HWP `MemoExtended` records and
+HWPX `memoExtended.xml` entries establish region-local parent links. Root comments
+have `thread_status="root"`; resolved replies include `parent_source` and
+`parent_ref`. Missing, duplicate, cyclic, excessively deep or cross-owner links
+remain unresolved and produce partial/strict diagnostics. An unsupported extended
+part makes thread status `unavailable`; no roots are inferred from incomplete data.
+Global duplicate IDs are checked when section iteration is exhausted. Reply depth counts parent links to a root, using the configured depth budget in both formats. Resolution is independent of stored comment order; over-budget replies retain their explicit parent IDs without claiming resolved parent references.
 
-| Source                   | Inlined as                          |
-| ------------------------ | ----------------------------------- |
-| HWPX equation            | `[수식]` placeholder — equation content is not extractable |
-| Footnote                 | `[footnote: text]` at the reference point |
-| Endnote                  | `[endnote: text]` at the reference point |
-| Text box (`gso`)         | raw text, inlined at the anchor position |
+The native adapter currently recognizes the demonstrated `MEMO` command, matching
+memo body numbers and explicit numbered endpoints in section paragraphs and
+table cells. Cell anchors retain distinct source owners even when bodies are
+stored alongside section paragraphs. Verified command authors, including empty
+names, are retained. Duplicate-number checks include parsed notes, captions,
+text boxes, verified ellipse text lists, headers and footers. Headers/footers parsed without inline anchors
+still compete for bodies; unparsed unanchored notes/drawings remain opaque.
+Other nested native anchors have unresolved ownership and
+cannot claim those bodies or establish cross-region replies. Unclaimed native memo bodies
+retain their records with a diagnostic. Other native field variants remain
+unsupported. These are stored source relationships, not visual anchor ranges or
+historical author reconstruction. Native comment metadata is charged when fields
+are created, with a final adjustment for resolved anchors and reply metadata.
+Metadata-limit failures propagate and do not preserve state across parser reuse.
 
-These appear as `Run` instances in `paragraph.runs` with no special
-formatting flags. They are also reflected in `paragraph.text`.
-
-Equation content is stored in Hancom's proprietary `<hp:script>` notation,
-not MathML — the parser emits `[수식]` and does not attempt to parse the
-formula.
+Notes retain their bodies in semantic `Run.children`; the source run's text is
+empty. Readable exports insert note labels at the reference point. Equations
+retain stored HWP/HWPX equation expressions and their semantic language without evaluating
+or converting them. Drawing text belongs to `Drawing.children`. Source paragraph
+text does not acquire synthetic note labels or drawing text.
 
 ---
 
@@ -387,9 +486,9 @@ rendering that needs to see the nested tables.
 HTML `<table>` output in the Markdown converter instead of GFM pipe syntax, because GFM
 has no syntax for cell spans.
 
-A table is "simple" (eligible for GFM rendering) only when **every**
-cell satisfies all of:
-
+A table uses GFM pipe syntax only when its first row has cells,
+`header_rows` is `None` or `(0,)`, and all caption blocks are paragraphs.
+Every cell must also satisfy all of:
 - `col_span == 1` and `row_span == 1`
 - exactly one block in `cell.blocks`
 - that block is a `Paragraph` (no nested tables or inline images)
@@ -416,9 +515,20 @@ titles and chart types are not replaced with generated labels. Legacy
 `VtDataGrid` is a `storage_format`, not an inferred visual chart type.
 `source_ref`, `geometry` and `caption_blocks` retain the owning source occurrence.
 
+Recognized version-6 legacy archives with nonzero collection headers retain
+`stored_grid`: `rows`, `columns`, opaque `collection_header`, a half-open byte
+`offset`/`end_offset` in the `Contents` stream, and row-major `cells`. Each cell
+retains zero-based `row`/`column`, `object_id` (`None` for a null slot),
+`storage_type`, decoded `value`, its byte span and exact `payload_hex`.
+The header's meaning and series orientation are unresolved: these charts keep
+`series=[]`, `supported=False` and a partial diagnostic. Text/Markdown do not
+turn raw cells into guessed series or tables. Strict mode rejects the incomplete
+cache. Preferred `OOXMLChartContents` remains authoritative when present;
+other archive versions, duplicate object references and unknown typed cells
+remain unsupported. Raw formatting/presentation is not inferred from this grid.
+
 Charts appear in `doc.charts`, `doc.iter_charts()` and rich JSON as `type="chart"`.
-`doc.tables` / `iter_tables()` contain document tables only. This changes previous
-API counts and JSON v2 node kinds, which exposed chart caches as tables.
+`doc.tables` / `iter_tables()` contain document tables only.
 Text/Markdown exports and legacy JSON deliberately project supported chart caches
 through `converters/charts.py`; their labels and generated rows are export
 content, never source-model nodes. Exporting does not mutate the source model.
@@ -431,17 +541,17 @@ no missing values or formula results are invented.
 
 ### Binary extraction
 
-By default, `openhanji.open()` **skips all binary reads** from `BinData/`.
+By default, `openhanji.open()` does not load image payloads.
 Every `ImageRef` in the document has `data=None` and `format=None` in
 the default path — the structural position, caption, and dimensions are
-preserved, but no zip decompression happens.
+retained where available. Chart or metadata extraction may still read binary parts.
 
 Pass `with_images=True` to read and attach the binaries:
 
 ```python
 doc = openhanji.open("document.hwpx", with_images=True)
 for img in doc.images:
-    print(img.format, len(img.data))   # e.g. "png", 42318
+    print(img.format, len(img.data) if img.data is not None else None)
 ```
 
 When `with_images=True`:
@@ -488,21 +598,11 @@ anchors.
 
 ### Field provenance
 
-Metadata is sourced from two places inside the HWPX zip, with
-different reliability:
-
-- **`title`** — `<opf:title>` in `content.hpf`; falls back to
-  `<dc:title>` in `header.xml`.
-- **`author`** — `<opf:meta name="creator">` in `content.hpf`; falls
-  back to `<dc:creator>` in `header.xml`. Often the OS username rather
-  than a display name when the user never configured one.
-- **`subject`** — `<opf:meta name="subject">` in `content.hpf`; falls
-  back to `<dc:subject>` in `header.xml`.
-- **`created_at`, `modified_at`** — `<opf:meta name="CreatedDate/ModifiedDate">`
-  in `content.hpf`. Reliably present in HWPX files.
-- **`keywords`** — `<opf:meta name="keyword">` in `content.hpf`, split
-  on commas and newlines. Both separators appear in HWPX files.
-- **`page_count`** — populated from `content.hpf` when present; `None` otherwise.
+HWPX metadata is read from `header.xml` first. OPF metadata in `content.hpf`
+fills missing title, author and subject values and supplies available dates,
+keywords and page count. Keywords are split on commas and newlines. Fields can
+be absent; author values are stored source strings, not verified identities.
+HWP metadata comes from supported summary-information properties.
 
 ---
 
@@ -518,11 +618,9 @@ output:
 | `HEADING1`–`HEADING6` | `"HEADING1"` … | `#` … `######`      | `level` mirrors the depth.     |
 | `BODY`            | `"BODY"`           | (paragraph as-is)   | The default.                   |
 | `LIST_UNORDERED`  | `"LIST_UNORDERED"` | `- text`            | `level` controls indentation.  |
-| `LIST_ORDERED`    | `"LIST_ORDERED"`   | `1. text`           | All ordered items emit `1.`.   |
+| `LIST_ORDERED`    | `"LIST_ORDERED"`   | `1. text`           | Generic numbering mode.   |
 
-The "all ordered items emit `1.`" behaviour is deliberate — Markdown
-auto-numbers regardless of the literal digit, and using `1.` for
-every line keeps source diffs stable when items are reordered.
+Use `numbering="source"` to export resolved stored labels instead of generic list markers.
 
 ### Heading detection
 
@@ -531,9 +629,8 @@ size, boldness, style names and style-ID substrings do not classify content.
 Stored formatting and `style_name` remain available independently.
 
 `auto` remains accepted as a deprecated alias of `structural` and emits a
-`DeprecationWarning`; it no longer applies heuristics. `none` suppresses heading
-classification while preserving explicit list metadata. This changes previously
-inferred headings and their Markdown prefixes; source text and formatting remain.
+`DeprecationWarning`. `none` suppresses heading classification while preserving
+explicit list metadata. Neither mode infers headings from typography.
 
 ### Source formatting references
 
@@ -549,11 +646,11 @@ formatting subset. They do not reconstruct historical formatting or rendered
 appearance. Missing/conflicting HWPX references are diagnosed; strict parsing
 rejects them. Schema 1 exports retain their existing formatting subset.
 
-Other native HWP `DocInfo` records retain their source tag, nesting level,
+Other HWP `DocInfo` records retain their source tag, nesting level,
 location and payload hex in `native_record` section annotations. Unknown
-subtrees retain each record in source order. This is opaque record retention,
-including any unimplemented history records, without assigning undocumented
-author or revision semantics. The retained representations consume the same
+subtrees retain each record in source order. Decoded revision-record prefixes and
+source references are described under [revision source annotations](#revision-source-annotations);
+remaining fields and unknown history records stay opaque. The retained representations consume the same
 finite metadata budget as formatting definitions.
 
 ### Source numbering in readable exports

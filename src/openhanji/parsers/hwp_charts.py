@@ -69,6 +69,7 @@ def read_chart(
                     b"".join(chunks),
                     max_points=min(MAX_CHART_POINTS, max_elements),
                     checkpoint=checkpoint,
+                    max_metadata_bytes=max_document_bytes - total,
                 )
                 return (data, total, 0) if data is not None else None
             size = embedded.get_size(part)

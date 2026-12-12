@@ -380,3 +380,55 @@ def test_long_chain_preserves_all_text_and_source_paragraphs():
     assert doc.to_text() == "x" * count + "last"
     assert len(doc.sections[0].blocks) == count + 1
     assert doc.to_text(revision_view="original") == "x\n" * count + "last"
+
+
+@pytest.mark.parametrize("deleted_text", ["old", ""])
+def test_next_merged_paragraph_confirms_deleted_break_without_paraend_flag(
+    deleted_text,
+):
+    doc = load(
+        f'<p><run><t>before<deleteBegin Id="1" TcId="2"/>{deleted_text}'
+        '<deleteEnd Id="1" TcId="2" paraend="0"/></t></run></p>'
+        '<p merged="1"><run><t>after</t></run></p>',
+        strict=True,
+    )
+    before = doc.to_json(schema_version=2)
+    assert doc.to_text() == "beforeafter"
+    assert doc.to_text(revision_view="original") == f"before{deleted_text}\nafter"
+    assert doc.to_text(revision_view="all") == f"before{deleted_text}\nafter"
+    boundary = doc.sections[0].blocks[0].runs[-1]
+    assert boundary.semantic["next_merged"] is True
+    assert boundary.revision is None
+    assert doc.to_json(schema_version=2) == before
+
+
+def test_next_merged_flag_does_not_cross_cell_owners():
+    doc = load(
+        '<p><run><tbl rowCnt="1" colCnt="2"><tr>'
+        '<tc><subList><p><run><t>before<deleteBegin Id="1" TcId="2"/>old'
+        '<deleteEnd Id="1" TcId="2" paraend="0"/></t></run></p></subList></tc>'
+        '<tc><subList><p merged="1"><run><t>after</t></run></p></subList></tc>'
+        "</tr></tbl></run></p>",
+        strict=True,
+    )
+    assert doc.to_text() == "before\tafter"
+    assert not any(
+        (r.semantic or {}).get("next_merged")
+        for v in doc.walk()
+        for r in getattr(v.node, "runs", [])
+    )
+
+
+def test_next_merged_flag_does_not_enable_partial_malformed_revision_filtering():
+    doc = load(
+        '<p><run><t>before<deleteBegin Id="1" TcId="2"/>old'
+        '<deleteEnd Id="9" TcId="2" paraend="0"/></t></run></p>'
+        '<p merged="1"><run><t>after</t></run></p>'
+    )
+    assert doc.report.status == "partial"
+    assert doc.to_text() == "beforeold\nafter"
+    assert not any(
+        (r.semantic or {}).get("next_merged")
+        for v in doc.walk()
+        for r in getattr(v.node, "runs", [])
+    )

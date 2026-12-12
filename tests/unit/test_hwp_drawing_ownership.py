@@ -87,7 +87,7 @@ def test_unknown_child_inside_known_member_is_owned_once(tmp_path, kind):
         parse_drawing(tmp_path, component, strict=True)
 
 
-def test_group_description_and_child_caption_both_readable_once(tmp_path, monkeypatch):
+def test_group_description_stays_metadata_and_child_caption_is_readable(tmp_path, monkeypatch):
     from openhanji.parsers.hwp import Context
     from tests.helpers.hwp_fixtures import control, record, string
 
@@ -110,10 +110,10 @@ def test_group_description_and_child_caption_both_readable_once(tmp_path, monkey
     )
     doc = HwpParser(strict=True).parse(path)
     group = next(b for b in doc.sections[0].blocks if isinstance(b, Drawing))
-    assert group.caption_blocks[0].text == "owner description"
-    assert "tag 71" in group.caption_blocks[0].source_ref
+    assert group.caption_blocks == []
+    assert group.source_properties["control_description"] == "owner description"
     assert group.children[0].caption == "child description"
-    assert doc.to_text().count("owner description") == 1
+    assert "owner description" not in doc.to_text()
     assert doc.to_text().count("child description") == 1
 
 
@@ -222,6 +222,7 @@ def test_hwp_picture_anchor_retains_reference_frames_and_signed_offsets(tmp_path
         "horizontal_reference": "PAGE",
         "vertical_alignment": "TOP",
         "horizontal_alignment": "LEFT",
+        "paragraph_source_ref": "BodyText/Section0, offset 0, tag 66",
     }
     assert image.geometry["size"] == {
         "width": 7200,
@@ -264,3 +265,119 @@ def test_unsupported_shape_preserves_common_geometry_and_raw_content(tmp_path):
     assert doc.report.status == "partial"
     with pytest.raises(UnknownRecordError):
         parse_drawing(tmp_path, component, strict=True)
+
+
+def ellipse_component(text="owned ellipse text\r", *, change=None):
+    import struct
+
+    from tests.helpers.hwp_fixtures import record
+
+    header = record(72, struct.pack("<iI", 1, 0) + bytes(25), 3)
+    content = paragraph(text, 3)
+    definition = record(80, bytes(60), 3)
+    if change == "missing_header":
+        header = b""
+    elif change == "count":
+        header = record(72, struct.pack("<iI", 2, 0) + bytes(25), 3)
+    elif change == "duplicate_header":
+        header += header
+    elif change == "truncated_header":
+        header = record(72, b"\1\0", 3)
+    elif change == "definition_first":
+        return shape_component("$ell", definition + header + content, root=True)
+    elif change == "missing_definition":
+        definition = b""
+    elif change == "duplicate_definition":
+        definition += definition
+    elif change == "outside_before":
+        header = record(72, struct.pack("<iI", 2, 0) + bytes(25), 3)
+        return shape_component(
+            "$ell", content + header + content + definition, root=True
+        )
+    elif change == "outside_after":
+        header = record(72, struct.pack("<iI", 2, 0) + bytes(25), 3)
+        return shape_component(
+            "$ell", header + content + definition + content, root=True
+        )
+    return shape_component("$ell", header + content + definition, root=True)
+
+
+def test_native_ellipse_retains_known_text_children_with_opaque_geometry(tmp_path):
+    import json
+    from importlib.resources import files
+
+    import jsonschema
+
+    doc = parse_drawing(tmp_path, ellipse_component(), caption=True, strict=False)
+    (owner,) = [v.node for v in doc.walk() if isinstance(v.node, Drawing)]
+    assert owner.kind == "unknown" and owner.source_properties["control_id"] == "$ell"
+    assert [p.text for p in owner.children] == ["owned ellipse text"]
+    child = owner.children[0]
+    assert child in doc.paragraphs and child in doc.sections[0].paragraphs
+    assert "tag 66" in child.source_ref
+    visits = {v.node_id: v for v in doc.walk()}
+    owned = next(v for v in visits.values() if v.node is child)
+    assert visits[owned.parent_id].node is owner
+    before = doc.to_json(schema_version=2)
+    schema = json.loads(
+        files("openhanji").joinpath("schemas/document-v2.schema.json").read_text()
+    )
+    jsonschema.validate(json.loads(before), schema)
+    assert doc.to_text().count("owned ellipse text") == 1
+    assert doc.to_markdown().count("owned ellipse text") == 1
+    assert doc.to_text().count("group caption") == 1
+    assert doc.to_json(schema_version=2) == before and doc.report.status == "partial"
+    with pytest.raises(UnknownRecordError):
+        parse_drawing(tmp_path, ellipse_component(), strict=True)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "missing_header",
+        "count",
+        "duplicate_header",
+        "truncated_header",
+        "definition_first",
+        "missing_definition",
+        "duplicate_definition",
+        "outside_before",
+        "outside_after",
+    ],
+)
+def test_native_ellipse_ambiguous_text_lists_stay_opaque(tmp_path, change):
+    doc = parse_drawing(tmp_path, ellipse_component(change=change), strict=False)
+    (owner,) = [v.node for v in doc.walk() if isinstance(v.node, Drawing)]
+    assert owner.children == []
+    assert "owned ellipse text" not in doc.to_text()
+    assert any(record["tag"] == 67 for record in owner.source_properties["raw_records"])
+
+
+@pytest.mark.parametrize("text", ["\r", " \r"])
+def test_native_ellipse_retains_empty_and_whitespace_source_paragraphs(tmp_path, text):
+    doc = parse_drawing(tmp_path, ellipse_component(text), strict=False)
+    (owner,) = [v.node for v in doc.walk() if isinstance(v.node, Drawing)]
+    assert len(owner.children) == 1 and owner.children[0].text == text[:-1]
+
+
+def test_native_ellipse_text_list_checkpoint_error_retains_identity(tmp_path):
+    from openhanji.parsers.hwp import tree
+    from openhanji.parsers.hwp_drawing_text import ellipse_text_list
+    from openhanji.parsers.hwp_records import records
+
+    raw = paragraph(anchor("gso ") + b"\r\0") + drawing(ellipse_component())
+    (root,) = tree(list(records(raw, "BodyText/Section0")))
+    (node,) = [
+        member
+        for child in root.children
+        for member in child.children
+        if member.record.tag == 76
+    ]
+    failure = RuntimeError("cancel while indexing drawing text")
+
+    def stop():
+        raise failure
+
+    with pytest.raises(RuntimeError) as caught:
+        ellipse_text_list(node, stop)
+    assert caught.value is failure

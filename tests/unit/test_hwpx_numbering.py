@@ -44,7 +44,9 @@ def annotations(state, shapes, outline="1", **kwargs):
 
 def test_definition_counters_skipped_levels_and_section_outline_continuation():
     state = NumberingState(index())
-    assert [a["label"] for a in annotations(state, ["10", "11", "12", "13", "14", "12"])] == [
+    assert [
+        a["label"] for a in annotations(state, ["10", "11", "12", "13", "14", "12"])
+    ] == [
         "1.",
         "가.",
         "1.",
@@ -52,7 +54,9 @@ def test_definition_counters_skipped_levels_and_section_outline_continuation():
         "나.",
         "2.",
     ]
-    assert [a["label"] for a in annotations(state, ["11", "10", "12"], outline="2")] == [
+    assert [
+        a["label"] for a in annotations(state, ["11", "10", "12"], outline="2")
+    ] == [
         "나.",
         "2.",
         "3.",
@@ -268,3 +272,17 @@ def test_parser_source_walk_keeps_owned_numbering_out_of_body_counters(tmp_path,
     ]
     assert [a["status"] for a in items] == ["unsupported_owner", "missing_context"]
     assert all("label" not in a for a in items)
+
+
+def test_extended_heading_uses_the_explicit_supported_namespace_case():
+    import xml.etree.ElementTree as ET
+    from openhanji.parsers.hwpx_numbering import NumberingIndex
+
+    root = ET.fromstring("""<head xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph">
+    <paraPr id="3"><hp:switch><hp:case hp:required-namespace="http://www.hancom.co.kr/hwpml/2016/paragraph">
+    <heading type="NUMBER" idRef="2" level="9"/></hp:case><hp:default>
+    <heading type="NONE" idRef="0" level="0"/></hp:default></hp:switch></paraPr></head>""")
+    heading = NumberingIndex.from_header(root, lambda: None).shapes["3"]
+    assert heading is not None
+    assert heading.get("level") == "9"
+    assert heading.get("type") == "NUMBER"

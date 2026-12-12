@@ -472,3 +472,28 @@ def test_supported_revision_inside_transparent_wrapper_keeps_existing_behavior()
     )
     assert doc.to_text() == "basetail"
     assert doc.report.status == "complete"
+
+
+@pytest.mark.parametrize("kind", ["insert", "delete"])
+def test_whole_picture_revision_preserves_source_caption_and_filters_object(kind):
+    pic = (
+        '<pic><caption><subList><p><run><t>stored caption</t></run></p>'
+        '</subList></caption></pic>'
+    )
+    doc = load(
+        f'<p><run><t>before<{kind}Begin Id="1" TcId="8"/></t>'
+        + pic
+        + f'<t><{kind}End Id="1" TcId="8" paraend="false"/>after</t></run></p>',
+        strict=True,
+    )
+    before = doc.to_json(schema_version=2)
+    hidden = "final" if kind == "delete" else "original"
+    visible = "original" if kind == "delete" else "final"
+    assert len(doc.images) == 1
+    assert len(doc._revision_projection(hidden).images) == 0
+    assert len(doc._revision_projection(visible).images) == 1
+    assert "stored caption" not in doc.to_text(revision_view=hidden)
+    assert "stored caption" in doc.to_text(revision_view=visible)
+    assert "stored caption" not in doc.to_markdown(revision_view=hidden)
+    assert doc.to_json(schema_version=2) == before
+    jsonschema.validate(json.loads(before), SCHEMA)

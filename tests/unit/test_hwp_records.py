@@ -91,3 +91,28 @@ def test_broken_control_terminator():
     data = struct.pack("<H", 9) + bytes(12) + struct.pack("<H", 11)
     with pytest.raises(CorruptedFileError):
         text_tokens(data, "stream")
+
+
+def test_documented_hwplib_zero_checksum_footer_retains_length_validation():
+    from tests.helpers.hwp_fixtures import raw_deflate
+
+    raw = b"original native record bytes" * 20
+    packed = raw_deflate(raw)
+    assert decompress(packed + struct.pack("<II", 0, len(raw)), "stream", 1000) == raw
+    with pytest.raises(CorruptedFileError, match="trailing DEFLATE"):
+        decompress(packed + struct.pack("<II", 0, len(raw) + 1), "stream", 1000)
+    with pytest.raises(CorruptedFileError, match="trailing DEFLATE"):
+        decompress(packed + struct.pack("<II", 1, len(raw)), "stream", 1000)
+    with pytest.raises(CorruptedFileError, match="trailing DEFLATE"):
+        decompress(packed + struct.pack("<II", 0, len(raw)) + b"\0", "stream", 1000)
+    with pytest.raises(NotSupportedError, match="decompressed byte limit"):
+        decompress(packed + struct.pack("<II", 0, len(raw)), "stream", 100)
+
+
+def test_zero_checksum_footer_can_cross_the_decoder_input_chunk_boundary():
+    raw = b"x" * 65528
+    packed = b"\x01" + struct.pack("<HH", len(raw), len(raw) ^ 0xFFFF) + raw
+    assert len(packed) == 65533
+    assert (
+        decompress(packed + struct.pack("<II", 0, len(raw)), "stream", len(raw)) == raw
+    )

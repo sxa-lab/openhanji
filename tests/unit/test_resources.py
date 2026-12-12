@@ -356,3 +356,38 @@ def test_hwp_resource_references_reject_duplicate_numeric_sections(tmp_path):
         CorruptedFileError, match="Duplicate HWP resource section numbers"
     ):
         load_resources(path, with_references=True)
+
+
+def test_hwplib_length_footer_preserves_document_image_bytes_and_references(tmp_path):
+    import struct
+    import zlib
+
+    import olefile
+    import openhanji
+    from tests.helpers.hwp_fixtures import anchor, picture, write_ole
+
+    path = make_hwp(
+        tmp_path / "length-footer.hwp",
+        body={0: paragraph(anchor("gso ") + b"\r\0") + picture()},
+        docinfo=bindata(),
+        assets={"BinData/BIN0001.png": raw_deflate(PNG)},
+    )
+    with olefile.OleFileIO(path) as original:
+        streams = {
+            "/".join(parts): original.openstream(parts).read()
+            for parts in original.listdir()
+        }
+    for name in ["DocInfo", "BodyText/Section0", "BinData/BIN0001.png"]:
+        data = zlib.decompress(streams[name], -15)
+        streams[name] += struct.pack("<II", 0, len(data))
+    write_ole(path, streams)
+    original_bytes = path.read_bytes()
+    doc = openhanji.open(path, with_images=True)
+    (image,) = list(doc.iter_images())
+    assert image.data == PNG
+    (resource,) = load_resources(path, with_references=True)
+    assert (
+        resource.payload == PNG
+        and resource.references[0].source_ref == image.source_ref
+    )
+    assert doc.to_json(schema_version=2) and path.read_bytes() == original_bytes

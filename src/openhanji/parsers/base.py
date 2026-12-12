@@ -5,12 +5,60 @@ from __future__ import annotations
 import abc
 import pathlib
 import warnings
-from typing import Literal
+from collections.abc import Sequence
+from datetime import datetime
+from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 
 from openhanji.diagnostics import ExtractionReport
 from openhanji.document import Document
 
 HeadingDetection = Literal["auto", "structural", "none"]
+
+
+@runtime_checkable
+class MetadataProtocol(Protocol):
+    """Metadata required by the document interface."""
+
+    @property
+    def title(self) -> str | None: ...
+
+    @property
+    def author(self) -> str | None: ...
+
+    @property
+    def created_at(self) -> datetime | None: ...
+
+    @property
+    def modified_at(self) -> datetime | None: ...
+
+    @property
+    def page_count(self) -> int | None: ...
+
+    @property
+    def subject(self) -> str | None: ...
+
+    @property
+    def keywords(self) -> Sequence[str]: ...
+
+
+@runtime_checkable
+class DocumentProtocol(Protocol):
+    """Structural protocol satisfied by all openhanji document model types."""
+
+    @property
+    def metadata(self) -> MetadataProtocol: ...
+
+    @property
+    def paragraphs(self) -> Sequence[object]: ...
+
+    @property
+    def tables(self) -> Sequence[object]: ...
+
+    @property
+    def images(self) -> Sequence[object]: ...
+
+    def to_markdown(self) -> str: ...
+    def to_text(self) -> str: ...
 
 
 class BaseParser(abc.ABC):
@@ -36,3 +84,25 @@ class BaseParser(abc.ABC):
 
     @abc.abstractmethod
     def parse(self, path: pathlib.Path) -> Document: ...
+
+
+if TYPE_CHECKING:
+    HancomDocument = DocumentProtocol
+    HancomMetadata = MetadataProtocol
+
+
+def _deprecated_protocol(name: str) -> object:
+    aliases = {"HancomDocument": DocumentProtocol, "HancomMetadata": MetadataProtocol}
+    if name not in aliases:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    replacement = aliases[name]
+    warnings.warn(
+        f"{name} is deprecated in OpenHanji 0.1.1. Use {replacement.__name__}.",
+        DeprecationWarning,
+        stacklevel=3,
+    )
+    return replacement
+
+
+def __getattr__(name: str) -> object:
+    return _deprecated_protocol(name)

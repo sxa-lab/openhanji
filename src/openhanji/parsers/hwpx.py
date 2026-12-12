@@ -39,6 +39,7 @@ from openhanji.exceptions import (
     UnknownRecordError,
 )
 from openhanji.parsers.base import BaseParser, HeadingDetection
+from openhanji.parsers.comments import index_hwpx_comments, resolve_threads
 from openhanji.parsers.hwp_charts import read_chart
 from openhanji.parsers.hwpx_charts import (
     ChartData,
@@ -50,6 +51,7 @@ from openhanji.parsers.hwpx_numbering import (
     NUMBERING_CONTAINERS,
     NumberingIndex,
     NumberingState,
+    paragraph_heading,
 )
 from openhanji.parsers.hwpx_resources import ResourceIndex
 from openhanji.parsers.hwpx_revision_metadata import RevisionMetadata, revision_key
@@ -443,78 +445,12 @@ class HwpxParser(BaseParser):
                 yield None
             elif tag == "t":
                 yield child
-            elif tag == "tbl" or id(child) in self._chart_data:
+            elif tag in {"tbl", "pic"} or id(child) in self._chart_data:
                 yield child
             elif tag in _REVISION_BOUNDARY_TAGS:
                 yield None
             else:
                 yield from self._revision_text_elements(child)
-
-    def _comment_anchor_links(
-        self, root: ET.Element, source: str
-    ) -> dict[int, dict[str, object]]:
-        for element in root.iter():
-            self._checkpoint()
-            if _strip_ns(element.tag) == "fieldBegin" and element.get("type") == "MEMO":
-                break
-        else:
-            return {}
-        starts: dict[tuple[int, int], list[tuple[int, ET.Element]]] = {}
-        ends: dict[tuple[int, int], list[tuple[int, ET.Element]]] = {}
-        memos: list[tuple[int, int, ET.Element]] = []
-        regions = _DRAWING_TAGS | {
-            "subList",
-            "tc",
-            "header",
-            "footer",
-            "footNote",
-            "endNote",
-            "caption",
-        }
-        pending = [(root, id(root))]
-        position = 0
-        while pending:
-            element, owner = pending.pop()
-            self._checkpoint()
-            tag = _strip_ns(element.tag)
-            if tag in regions:
-                owner = id(element)
-            if tag == "fieldBegin":
-                key = revision_key(element.get("id"))
-                if key is not None:
-                    starts.setdefault((owner, key), []).append((position, element))
-                if element.get("type") == "MEMO":
-                    memos.append((owner, position, element))
-            elif tag == "fieldEnd":
-                key = revision_key(element.get("beginIDRef"))
-                if key is not None:
-                    ends.setdefault((owner, key), []).append((position, element))
-            pending.extend((child, owner) for child in reversed(element))
-            position += 1
-        links: dict[int, dict[str, object]] = {}
-        for owner, position, element in memos:
-            self._checkpoint()
-            key = revision_key(element.get("id"))
-            begins = starts.get((owner, key), []) if key is not None else []
-            targets = ends.get((owner, key), []) if key is not None else []
-            link: dict[str, object] = {}
-            if key is None:
-                status = "invalid"
-            elif len(begins) > 1 or len(targets) > 1:
-                status = "ambiguous"
-                link["anchor_begin_candidate_count"] = len(begins)
-                link["anchor_end_candidate_count"] = len(targets)
-            elif not targets:
-                status = "missing"
-            elif targets[0][0] < position:
-                status = "conflicting"
-            else:
-                status = "resolved"
-                link["anchor_end_ref"] = self._source_locations[id(targets[0][1])]
-                link["anchor_end_source"] = source
-            link["anchor_status"] = status
-            links[id(element)] = link
-        return links
 
     def _check_content(
         self,
@@ -523,10 +459,68 @@ class HwpxParser(BaseParser):
         revision_paragraphs: set[int],
         paragraph_next: dict[int, str],
         header_index: HeaderIndex,
+        memo_annotations: list[dict[str, object]],
     ) -> list[dict[str, object]]:
         """Retain source annotations and diagnose unsupported content semantics."""
         annotations: list[dict[str, object]] = []
-        comment_links = self._comment_anchor_links(root, source)
+        merged_paragraphs: set[str] = set()
+        if revision_paragraphs:
+            for paragraph in root.iter():
+                self._checkpoint()
+                if _strip_ns(paragraph.tag) == "p" and paragraph.get("merged") in {
+                    "1",
+                    "true",
+                }:
+                    merged_paragraphs.add(self._source_locations[id(paragraph)])
+        comment_links = index_hwpx_comments(
+            root,
+            source,
+            self._source_locations,
+            self._checkpoint,
+            _DRAWING_TAGS
+            | {"subList", "tc", "header", "footer", "footNote", "endNote", "caption"},
+        )
+        comments = list(comment_links.values())
+        relationships = [
+            relation
+            for annotation in memo_annotations
+            for relation in cast(
+                list[dict[str, object]], annotation.get("relationships", [])
+            )
+        ]
+        resolve_threads(
+            comments,
+            relationships,
+            self._checkpoint,
+            self.max_xml_depth,
+            complete=all(
+                a.get("relationship_status") == "decoded" for a in memo_annotations
+            ),
+        )
+        resolved_replies = {
+            revision_key(cast(str | None, comment.get("comment_id")))
+            for comment in comments
+            if comment.get("thread_status") == "resolved"
+        }
+        known_ids = {
+            revision_key(cast(str | None, comment.get("comment_id")))
+            for comment in comments
+        }
+        for annotation in memo_annotations:
+            for relation in cast(
+                list[dict[str, object]], annotation.get("relationships", [])
+            ):
+                if (
+                    revision_key(cast(str | None, relation.get("id"))) in known_ids
+                    and revision_key(cast(str | None, relation.get("id")))
+                    not in resolved_replies
+                ):
+                    self._unsupported(
+                        "Unresolved extended memo relationship",
+                        feature="comment",
+                        source=str(annotation["source"]),
+                        xml_path=str(annotation["source_ref"]),
+                    )
         comment_tags = {"memo", "comment"}
         object_tags = {"ole", "chart", "video"}
         supported_markers: set[int] = set()
@@ -587,16 +581,33 @@ class HwpxParser(BaseParser):
                                     "Revision object metadata byte limit"
                                 )
                             annotations.append(annotation)
-                        if end_ranges:
-                            self._paragraph_end_runs[id(elem)] = Run(
+                        next_merged = paragraph_next.get(
+                            id(elem)
+                        ) in merged_paragraphs and any(
+                            _strip_ns(child.tag) == "deleteBegin"
+                            for text in elements
+                            if text is not None
+                            for child in text
+                        )
+                        if end_ranges or next_merged:
+                            boundary = Run(
                                 text="",
                                 semantic={
                                     "type": "paragraph_end",
                                     "next_source_ref": paragraph_next.get(id(elem)),
                                     "merged": elem.get("merged"),
+                                    **({"next_merged": True} if next_merged else {}),
                                 },
-                                revision={"ranges": end_ranges},
+                                revision={"ranges": end_ranges} if end_ranges else None,
                             )
+                            self._metadata_expansion_bytes += len(
+                                json.dumps(boundary.to_dict()).encode("utf-8")
+                            )
+                            if self._metadata_expansion_bytes > self.max_document_bytes:
+                                raise NotSupportedError(
+                                    "Revision paragraph-end metadata byte limit"
+                                )
+                            self._paragraph_end_runs[id(elem)] = boundary
                         supported_markers.update(
                             id(child)
                             for text in elements
@@ -637,6 +648,18 @@ class HwpxParser(BaseParser):
                     annotations[-1]["chart_data"] = deepcopy(self._chart_data[id(elem)])
                 if memo_field:
                     annotations[-1].update(comment_links[id(elem)])
+                    link = comment_links[id(elem)]
+                    if (
+                        link.get("anchor_status") == "resolved"
+                        and link.get("body_status") == "resolved"
+                        and link.get("thread_status") in {"root", "resolved"}
+                    ):
+                        supported_markers.add(id(elem))
+                self._metadata_expansion_bytes += len(
+                    json.dumps(annotations[-1]).encode("utf-8")
+                )
+                if self._metadata_expansion_bytes > self.max_document_bytes:
+                    raise NotSupportedError("HWPX annotation metadata byte limit")
                 metadata = header_index.revision_metadata
                 reference = formatting_id if formatting else elem.get("TcId")
                 metadata_valid = True
@@ -827,12 +850,15 @@ class HwpxParser(BaseParser):
 
         body_index = 0
         context_annotations: list[dict[str, object]] | None = None
+        memo_annotations: list[dict[str, object]] = []
+        document_comments: list[dict[str, object]] = []
         for sec_idx, section_path in enumerate(section_files):
             if section_indices is not None and sec_idx not in section_indices:
                 continue
             include_formatting = context_annotations is None
             if context_annotations is None:
                 context_annotations = self._extended_memo_annotations(zf, names)
+                memo_annotations = context_annotations.copy()
                 for annotation in header_index.revision_metadata.annotations:
                     self._checkpoint()
                     context_annotations.append(deepcopy(annotation))
@@ -937,7 +963,9 @@ class HwpxParser(BaseParser):
                     revision_paragraphs,
                     paragraph_next,
                     header_index,
+                    memo_annotations,
                 )
+                document_comments.extend(a for a in annotations if "comment_id" in a)
                 annotations = context_annotations + annotations + numbering_annotations
                 if include_formatting:
                     annotations.extend(header_index.formatting_definitions)
@@ -966,6 +994,47 @@ class HwpxParser(BaseParser):
                 annotations=annotations,
             )
 
+        relationships = [
+            relation
+            for annotation in memo_annotations
+            for relation in cast(
+                list[dict[str, object]], annotation.get("relationships", [])
+            )
+        ]
+        resolve_threads(
+            document_comments,
+            relationships,
+            self._checkpoint,
+            self.max_xml_depth,
+            complete=all(
+                a.get("relationship_status") == "decoded" for a in memo_annotations
+            ),
+        )
+        resolved = {
+            revision_key(cast(str | None, comment.get("comment_id")))
+            for comment in document_comments
+            if comment["thread_status"] == "resolved"
+        }
+        for comment in document_comments:
+            if comment["thread_status"] not in {"root", "resolved"}:
+                self._unsupported(
+                    "Unresolved document comment identity or reply relationship",
+                    feature="comment",
+                    source=str(comment["source"]),
+                    xml_path=str(comment["source_ref"]),
+                )
+        for annotation in memo_annotations:
+            for relation in cast(
+                list[dict[str, object]], annotation.get("relationships", [])
+            ):
+                if revision_key(cast(str | None, relation.get("id"))) not in resolved:
+                    self._unsupported(
+                        "Unresolved extended memo relationship in selected sections",
+                        feature="comment",
+                        source=str(annotation["source"]),
+                        xml_path=str(annotation["source_ref"]),
+                    )
+
     def _extended_memo_annotations(
         self, zf: zipfile.ZipFile, names: list[str]
     ) -> list[dict[str, object]]:
@@ -980,12 +1049,36 @@ class HwpxParser(BaseParser):
                 self.report.add(
                     "malformed_comment", "Could not parse extended memos", source=name
                 )
+                annotations.append(
+                    {
+                        "type": "comment",
+                        "element_type": "unparsed_memos",
+                        "source": name,
+                        "source_ref": "/",
+                        "relationship_status": "malformed",
+                    }
+                )
                 if self.strict:
                     raise CorruptedFileError(f"Could not parse {name}") from exc
                 continue
-            if not len(root) and not (root.text or "").strip():
+            if (
+                _strip_ns(root.tag) == "memosEx"
+                and not len(root)
+                and not (root.text or "").strip()
+            ):
                 continue
             location = f"/{_strip_ns(root.tag)}"
+            supported = (
+                _strip_ns(root.tag) == "memosEx"
+                and not (root.text or "").strip()
+                and all(
+                    _strip_ns(child.tag) == "memo"
+                    and not len(child)
+                    and not (child.text or "").strip()
+                    and not (child.tail or "").strip()
+                    for child in root
+                )
+            )
             annotations.append(
                 {
                     "type": "comment",
@@ -994,15 +1087,31 @@ class HwpxParser(BaseParser):
                     "xml": ET.canonicalize(ET.tostring(root, encoding="unicode")),
                     "source": name,
                     "source_ref": location,
+                    "relationship_status": "decoded" if supported else "unsupported",
+                    "relationships": [
+                        {
+                            "id": child.get("id"),
+                            "parent_id": child.get("parentId"),
+                            "source": name,
+                            "source_ref": f"{location}/memo[{index}]",
+                        }
+                        for index, child in enumerate(root)
+                        if _strip_ns(child.tag) == "memo" and not len(child)
+                    ],
                 }
             )
-            self._unsupported(
-                f"{name}: extended memo associations are unsupported; "
-                "source XML retained",
-                feature="comment",
-                source=name,
-                xml_path=location,
+            self._metadata_expansion_bytes += len(
+                json.dumps(annotations[-1]).encode("utf-8")
             )
+            if self._metadata_expansion_bytes > self.max_document_bytes:
+                raise NotSupportedError("HWPX comment metadata byte limit")
+            if not supported:
+                self._unsupported(
+                    "Unsupported extended memo structure; source XML retained",
+                    feature="comment",
+                    source=name,
+                    xml_path=location,
+                )
         return annotations
 
     def _parse_package(
@@ -1245,7 +1354,13 @@ class HwpxParser(BaseParser):
                         continue
                     list_kind = ""
                     native_level = None
-                    for desc in elem.iter():
+                    heading_child = paragraph_heading(elem)
+                    candidates = (
+                        [heading_child]
+                        if heading_child is not None
+                        else [d for d in elem.iter() if _strip_ns(d.tag) != "heading"]
+                    )
+                    for desc in candidates:
                         dtag = _strip_ns(desc.tag)
                         if dtag == "heading":
                             htype = desc.get("type", "")
@@ -1275,7 +1390,6 @@ class HwpxParser(BaseParser):
                     if align_elem is not None:
                         align = align_elem.get("horizontal", "")
                     outline_level = elem.get("outlineLevel", "")
-                    heading_child = elem.find(".//{*}heading")
                     if heading_child is not None:
                         if heading_child.get("type") == "OUTLINE":
                             outline_level = (
@@ -1297,7 +1411,6 @@ class HwpxParser(BaseParser):
                     sid = str(sid_key)
                     if sid in seen_style_ids:
                         index.styles.pop(sid, None)
-                        index.ambiguous_styles.add(sid)
                         continue
                     seen_style_ids.add(sid)
                     name = (
