@@ -275,7 +275,6 @@ def extract(
             destinations[key] = source
     out_root.mkdir(parents=True, exist_ok=True)
 
-    # Mixed-type: more than one distinct extension -> per-type subfolders
     present_exts = {f.suffix.lower() for f in files}
     use_subfolders = len(present_exts) > 1
 
@@ -289,6 +288,11 @@ def extract(
         for file in bar:
             if verbose:
                 click.echo(f"  {file.name}")
+            if file.suffix.lower() in {".cell", ".show"}:
+                skipped += 1
+                if verbose:
+                    click.echo(f"  [skip] {file.name} [unsupported format]", err=True)
+                continue
             try:
                 doc = openhanji.open(
                     file,
@@ -316,10 +320,6 @@ def extract(
                 succeeded += 1
                 if verbose:
                     click.echo(f"  [ok] → {out_path.name}")
-            except openhanji.NotSupportedError as exc:
-                skipped += 1
-                if verbose:
-                    click.echo(f"  [skip] {file.name} [{exc}]", err=True)
             except (openhanji.OpenHanjiError, FileNotFoundError) as exc:
                 failed += 1
                 click.echo(f"  [error] {file.name} [{exc}]", err=True)

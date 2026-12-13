@@ -36,10 +36,10 @@ pytest --cov=openhanji --cov-report=term-missing    # with coverage
 
 The test suite is split into:
 
-- **`tests/unit/`** — exercises the in-memory document model and
-  converters. No HWPX parser, no test documents.
-- **`tests/integration/`** — runs `HwpxParser` and the CLI against
-  real HWPX test files in `tests/test_files/hwpx/`.
+- **`tests/unit/`** — document models, converters, record decoders and synthetic
+  HWP/HWPX parser cases.
+- **`tests/integration/`** — HWP/HWPX parsing, exports and CLI workflows using
+  synthetic inputs and repository fixtures.
 
 Any parser change must keep the integration tests passing. Files
 that surface new bugs become regression test files.
@@ -99,14 +99,10 @@ Four touch points, in order:
 
 ## Behavioral rule for the parser
 
-**Never crash on unknown content** in the default (non-strict) mode.
-Unknown XML must be skipped and logged at `WARNING`. Use the
-`strict=True` path to escalate to
-[`UnknownRecordError`](api/exceptions.md#unknownrecorderror) /
-[`CorruptedFileError`](api/exceptions.md#corruptedfileerror).
-
-PRs that crash the default path on previously-handled inputs will be
-rejected.
+Unsupported content must produce diagnostics and retain available source data;
+strict mode rejects unsupported variants. Malformed inputs, protection, resource
+limits and cancellation use the documented exceptions in either mode.
+Do not hide extraction failures behind empty output or undocumented fallback paths.
 
 For isolated first-section latency and peak RSS, run
 `PYTHONPATH=src python scripts/benchmark_native.py --first-section input.hwp`.

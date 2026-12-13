@@ -425,8 +425,9 @@ class TestExtractMixedBatch:
         shutil.copy(BASIC, mixed / "b.hwpx")
         (mixed / "b.hwpx").rename(mixed / "b.cell")
         out = tmp_path / "out"
-        # b.cell raises NotSupportedError (skipped); a.hwpx succeeds
-        runner.invoke(main, ["extract", str(mixed), "--out", str(out)])
+        result = runner.invoke(main, ["extract", str(mixed), "--out", str(out)])
+        assert result.exit_code == 0, result.output
+        assert "Done: 1 succeeded, 0 failed, 1 skipped" in result.output
         assert (out / "hwpx").is_dir()
         assert len(list((out / "hwpx").glob("*.md"))) == 1
 

@@ -1,136 +1,86 @@
 # CLI
 
-`openhanji` ships a `click`-based CLI with two subcommands: `extract`
-and `info`. The entry point is registered as the `openhanji` console
-script in `pyproject.toml`.
+The `openhanji` command provides `extract`, `info` and `inspect`.
 
 ```bash
 openhanji --help
-openhanji --version       #also -v
+openhanji --version
 ```
 
 ## `extract`
 
-Extract document content as Markdown, JSON, or plain text.
-
+```bash
+openhanji extract document.hwp --stdout
+openhanji extract document.hwpx --format json --schema-version 2 --out document.json
+openhanji extract ./inputs --types hwp,hwpx --out ./output
 ```
-openhanji extract PATH [--format {markdown,json,text}] [--out PATH] [--strict] [--with-images] [--heading-detection {auto,structural,none}]
-```
 
-`PATH` may be **a single `.hwp` or `.hwpx` file** or **a directory**. Directory
-mode walks `PATH` recursively for `.hwp` and `.hwpx` files and writes one output file
-per input.
+A single input writes `stem_ext.fmt` in the current directory unless `--out` or
+`--stdout` is supplied. Directory mode defaults to `./extracted/` and searches
+recursively. Automatic names receive a numeric suffix on collision; explicit
+existing files are rejected.
 
 ### Options
 
-| Flag                   | Default     | Notes                                                                             |
-| ---------------------- | ----------- | --------------------------------------------------------------------------------- |
-| `--format`, `-f`       | `markdown`  | One of `markdown`, `json`, `text`. Case-insensitive.                              |
-| `--out`, `-o` | CWD / `./extracted/` | Output file or directory. Existing explicit files are not overwritten. |
-| `--stdout` | off | Single-file content on standard output; cannot be combined with `--out`. |
-| `--types` | all recognized formats | Comma-separated directory input extensions. |
-| `--verbose`, `-v` | off | Directory progress and completion summary. |
-| `--preserve-paths` | off | Preserve relative directory paths and replace input suffixes; preflight destination collisions. |
-| `--strict`             | off         | Raise on unknown XML content instead of skipping it.                              |
-| `--with-images`        | off         | Read and embed image binaries. Without this flag images render as placeholders and no binary reads are performed. Has no effect with `-f text`. |
-| `--heading-detection` | `structural` | Explicit heading metadata only; `auto` is a deprecated structural alias, `none` suppresses headings while preserving lists. |
+| Option | Default | Behavior |
+| --- | --- | --- |
+| `--format`, `-f` | `markdown` | `markdown`, `json` or `text`. |
+| `--out`, `-o` | Automatic path | Output file or directory. |
+| `--stdout` | Off | Single-file content on standard output; incompatible with `--out`. |
+| `--strict` | Off | Reject recognized unsupported content. |
+| `--with-images` | Off | Load supported image payloads. |
+| `--heading-detection` | `structural` | Explicit headings; `none` suppresses headings but retains lists; `auto` is a deprecated structural alias. |
+| `--revision-view` | `final` | `final`, `original` or `all` for readable exports; JSON retains source history. |
+| `--numbering` | `generic` | `source` includes resolved stored labels in text/Markdown; unavailable with JSON. |
+| `--schema-version` | `1` | JSON schema `1` or `2`. |
+| `--section` | All | Zero-based section index; repeat to select multiple sections. |
+| `--large-document` | Off | Larger finite resource limits. |
+| `--types` | Recognized extensions | Comma-separated directory filter, such as `hwp,hwpx`. |
+| `--verbose`, `-v` | Off | Directory progress details. |
+| `--preserve-paths` | Off | Keep relative directories and replace input suffixes. |
 
-### Format choice
+### Output formats
 
-| `--format` | Output                                                                                              |
-| ---------- | --------------------------------------------------------------------------------------------------- |
-| `markdown` | GFM. Headings, simple tables as pipe tables, complex tables fall back to HTML `<table>`.            |
-| `json`     | Full-fidelity tree. Run-level `bold`/`italic`/`font_size`/`color` are included only when non-default. |
-| `text`     | Plain text. Tables flattened with tabs/newlines; nested tables included recursively.                  |
+| Format | Content |
+| --- | --- |
+| Markdown | Headings, emphasis, pipe tables or HTML tables, readable notes and image references. |
+| JSON 2 | Owned nodes, sections, source metadata, resource references and extraction report. |
+| JSON 1 | Flat body or section projections for existing consumers. |
+| Text | Plain paragraphs and tab-separated table rows. |
 
-### Examples
+### Directory behavior
 
-```bash
-# default Markdown writes document_hwpx.md in CWD
-openhanji extract document.hwpx
+Same-type inputs write into one output directory; mixed types use extension
+subdirectories. `--preserve-paths` keeps relative directories and checks for
+collisions before extraction. A nested output directory is excluded from input
+discovery.
 
-# Markdown on standard output
-openhanji extract document.hwpx --stdout
-
-# JSON to a file
-openhanji extract document.hwpx -f json -o document.json
-
-# text format
-openhanji extract document.hwpx --format text
-
-# strict mode — unknown content raises CorruptedFileError / UnknownRecordError
-openhanji extract document.hwpx --strict
-
-# include image binaries (base64-inlined; omitted by default)
-openhanji extract document.hwpx --with-images
-openhanji extract document.hwpx -f json --with-images -o document.json
-
-# heading detection — structural only (no font heuristic)
-openhanji extract document.hwpx --heading-detection structural
-
-# heading detection — disable entirely (all paragraphs become BODY)
-openhanji extract document.hwpx --heading-detection none
-
-# directory mode — convert every .hwp/.hwpx under ./docs/ into ./out/
-openhanji extract ./docs/ -o ./out/ -f markdown
-```
-
-Without `--out`, single-file output uses `stem_ext.fmt` in CWD and directory
-output uses `./extracted/`. Batch output is flat for one input type and grouped
-by extension for mixed inputs. Existing automatic destinations receive a numeric
-suffix; existing explicit output files are rejected. `--preserve-paths` retains
-relative input directories with the selected output suffix instead. A nested
-output directory is excluded from input discovery.
+Per-file parser errors are reported and processing continues. HWP/HWPX protection
+and resource-limit errors count as failures. Recognized `.cell` and `.show` files
+are skipped without parsing.
 
 ### Exit codes
 
-- `0` — success.
-- `1` — error (invalid path, no `.hwpx` files in directory mode, parse
-  failure on at least one file). Per-file errors in directory mode are
-  printed to stderr and the run continues; the process exits `1` if
-  **any** file failed.
+- `0`: extraction completed without failures; skipped inputs are allowed.
+- `1`: parsing/output failure, invalid type filter or no matching directory inputs.
+- `2`: invalid command arguments or incompatible options.
 
 ## `info`
 
-Print metadata and body counts for a single document.
+```bash
+openhanji info document.hwp
+```
+
+Prints available metadata and counts of body paragraphs, tables, charts and
+images. Counts do not descend into cells or note bodies. Missing metadata is
+omitted.
+
+## `inspect`
 
 ```bash
-openhanji info document.hwpx
+openhanji inspect document.hwpx
+openhanji inspect document.hwp --records
 ```
 
-Output includes (when present): title, author, subject, keywords,
-created/modified dates, page count, plus paragraph / table / chart / image
-counts. Empty fields are omitted from the printout.
-
-Example output:
-
-```
-  Created     2024-01-15 10:23:45
-  Modified    2024-03-02 18:09:11
-  Paragraphs  90
-  Tables      19
-  Images      7
-```
-
-!!! tip "Empty title and author are normal"
-    Most HWPX documents don't populate `<dc:title>` or
-    `<dc:creator>`. If `info` doesn't print them, the document simply
-    didn't include them — see [Quickstart › Read metadata](usage.md#read-metadata).
-
-## Mixed-format directory extraction
-
-Development source accepts `.hwp` and `.hwpx` (case-insensitive). With
-`--preserve-paths`, relative subdirectories are retained in the output directory.
-In that mode, if distinct input files would produce the same output (for example `report.hwp` and `report.hwpx`),
-the batch fails before writing any files. Rename/separate the inputs or extract
-them individually with explicit `--out` paths. A nested output directory is
-excluded from input discovery. Parser warnings use stderr/logging; JSON remains
-on standard output when `--stdout` is selected.
-
-### Stored ordered numbering
-
-Use `openhanji extract document.hwpx --format text --numbering source` to include
-verified source numbering labels; Markdown accepts the same option. The default
-is `--numbering generic`. Unresolved counters and revision-dependent labels
-are omitted in source mode. JSON retains numbering annotations and rejects
-`--numbering source`, since that flag controls readable exports only.
+Prints a content-free container inventory as JSON. `--records` includes bounded
+HWP record framing. Inspection is not full format validation.

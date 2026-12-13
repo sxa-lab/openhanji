@@ -116,7 +116,7 @@ def decompress(
             break
     check_cancelled(cancelled)
     result = b"".join(chunks)
-    # hwplib writes a zero checksum and size; other supplied CRCs must match.
+    # hwplib omits the CRC; the stored uncompressed size must still match.
     valid_trailer = False
     if len(trailing) == 8:
         checksum, size = struct.unpack("<II", trailing)

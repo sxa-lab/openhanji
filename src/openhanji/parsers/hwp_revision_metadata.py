@@ -1,4 +1,4 @@
-"""Verified native revision-record prefixes; unknown fields remain raw."""
+"""HWP revision-record prefixes; unknown fields remain raw."""
 
 from __future__ import annotations
 

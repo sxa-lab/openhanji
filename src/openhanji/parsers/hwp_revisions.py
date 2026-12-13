@@ -29,7 +29,7 @@ class History:
 
 
 class UnsupportedHistory(NotSupportedError):
-    """The history section exceeds the independently verified source contract."""
+    pass
 
 
 def _owned_paragraphs(

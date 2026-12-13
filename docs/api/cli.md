@@ -1,130 +1,45 @@
 # CLI internals
 
-This page documents the Python entry points behind the `openhanji`
-console script. End-user CLI usage lives on the [CLI](../cli.md) page.
-
-The CLI is built with [`click`](https://click.palletsprojects.com/),
-registered as the `openhanji` entry point in `pyproject.toml`:
-
-```toml
-[project.scripts]
-openhanji = "openhanji.cli:main"
-```
+End-user commands and options are documented on the [CLI page](../cli.md).
+The console entry point is `openhanji.cli:main`.
 
 ## `main`
 
 ::: openhanji.cli.main
 
-The top-level `click.Group`. Holds the `--version` / `-v` option and
-dispatches to the `extract` and `info` subcommands. You can re-use it
-in a parent CLI by importing and adding it as a subgroup:
-
-```python
-import click
-import openhanji.cli
-
-@click.group()
-def my_tool():
-    pass
-
-my_tool.add_command(openhanji.cli.main, name="hwpx")
-```
-
-After this, `my-tool hwpx extract …` works exactly like
-`openhanji extract …`.
+A Click group exposing `extract`, `info` and `inspect`. It can be registered as a
+subcommand of another Click application.
 
 ## `extract`
 
 ::: openhanji.cli.extract
 
-The `extract` subcommand. Handles both single-file and directory
-mode — the dispatch is on `path.is_file()`.
+Single-file extraction writes to a resolved output path or, with `--stdout`,
+prints converted content. Directory extraction discovers matching files in
+sorted order, excludes a nested output directory and continues after per-file
+parser errors.
 
-### Single-file mode
+Unsupported `.cell`/`.show` inputs are skipped in directory mode. HWP/HWPX parse,
+protection and resource-limit errors count as failures. The completion summary
+reports succeeded, failed and skipped inputs; any failure produces exit code 1.
 
-When `path` is a file:
-
-1. Print `Parsing <filename>...` (no newline) and start a timer.
-2. Open the document via `openhanji.open(path, strict=strict, with_images=with_images, heading_detection=hd)`.
-3. Convert the document via [`_render`](#_render) to the target format string.
-4. With `--stdout`, write only converted content to standard output and return.
-   Otherwise resolve the output path via [`_resolve_single_out`](#_resolve_single_out).
-5. Write the converted content to that path and print ` Written to <path> (Xs)` — completing the line started in step 1.
-
-`OpenHanjiError` and `FileNotFoundError` are caught, a newline is
-emitted to close the `Parsing…` line, the error is printed to stderr,
-and the process exits `1`.
-
-### Directory mode
-
-When `path` is a directory:
-
-1. Resolve the output root: `--out` if given, otherwise `./extracted/`
-   in CWD. Create it with `mkdir(parents=True, exist_ok=True)`.
-2. Resolve the extension filter: if `--types` is given, parse the
-   comma-separated list into a set of dotted extensions (e.g. `hwpx,hwp`
-   becomes `{".hwpx", ".hwp"}`). Unknown extensions exit `1` immediately.
-   Otherwise the full `_SUPPORTED_EXTENSIONS` set is used.
-3. Walk `path` recursively for files whose suffix matches the extension
-   filter (sorted, for deterministic output ordering). Exit `1` with
-   `No supported files found in {path}` if the walk finds nothing.
-4. Determine subfolder mode: if the filtered file list contains more
-   than one distinct extension, `use_subfolders = True` — successful output is
-   organised into per-type subdirectories (`hwpx/`, `hwp/`, `cell/`, `show/`).
-   Same-type batches are written flat.
-5. Iterate with a tqdm progress bar (`unit="file"`, `desc="Extracting"`).
-   The bar is disabled (`disable=verbose or not sys.stdout.isatty()`) —
-   suppressed when `--verbose` is set or when stdout is not a TTY (CI,
-   pipes). Per-file `[ok]` / `[skip]` / `[error]` lines are printed
-   instead when `--verbose` is active.
-   `NotSupportedError` increments `skipped`; other `OpenHanjiError` /
-   `FileNotFoundError` increments `failed` and prints to stderr. The
-   run continues after any per-file failure.
-6. Print `Done: N succeeded, N failed, N skipped`.
-7. Exit `1` if any file failed, `0` if all succeeded or were only skipped.
-   The run always completes — no early exit on per-file failures.
-
-With `--preserve-paths`, output retains relative input directories and replaces
-the input suffix. Colliding relative destinations are rejected before extraction.
-Output discovery excludes a nested output directory.
-
-Output filenames are `stem_ext.fmt` — e.g. `document.hwpx` with
-`--format markdown` produces `document_hwpx.md`. If that name already
-exists, [`_safe_path`](#_safe_path) appends a counter:
-`document_hwpx (1).md`, `document_hwpx (2).md`, and so on. No files are
-ever silently overwritten in batch mode.
+`--preserve-paths` retains relative directories and rejects colliding destinations
+before extraction. Automatic output names use numeric suffixes to avoid overwrites.
 
 ## `info`
 
 ::: openhanji.cli.info
 
-Prints metadata and body counts. Doesn't accept a `--format` flag —
-output is always the human-readable two-column format.
+Prints available metadata and body counts for paragraphs, tables, charts and
+images. These counts use the filtered body views and do not descend into cells.
 
-Field rows are emitted only when the underlying value is set:
+## `inspect`
 
-- `Title` if `metadata.title`
-- `Author` if `metadata.author`
-- `Subject` if `metadata.subject`
-- `Keywords` if `metadata.keywords` (joined with `, `)
-- `Created` if `metadata.created_at`
-- `Modified` if `metadata.modified_at`
-- `Pages` if `metadata.page_count is not None`
+::: openhanji.cli.inspect_command
 
-Body counts are **always** emitted:
-
-- `Paragraphs`
-- `Tables`
-- `Images`
-
-Counts come from the top-level `doc.paragraphs` / `doc.tables` /
-`doc.images` filtered views, so they reflect the **top level only** —
-nested tables and images inside table cells are not counted. This
-matches the `doc.blocks` semantics described in the
-[Document model](document.md#body-ordering) page.
-
-The label column is right-padded to the longest label width for
-alignment.
+Prints a container inventory as JSON. `--records` includes bounded HWP
+record framing. This command does not extract document text or validate every
+format feature.
 
 ## `_render`
 
@@ -132,45 +47,23 @@ alignment.
     options:
       show_root_heading: false
 
-Internal dispatch helper that maps the `--format` string to the
-corresponding converter and returns the document as a string. Not part
-of the public API; documented here so contributors can wire new formats
-in one place.
-
-The helper delegates to the typed document's JSON, text or Markdown exporter,
-including schema version, revision view and numbering options. JSON preserves
-source revisions; text and Markdown apply the selected projection.
+Dispatches to JSON, Markdown or text with the selected schema, revision view and
+numbering options. JSON retains source revision data.
 
 ## `_resolve_single_out`
 
-Internal helper that resolves the output path for single-file mode.
-Four cases:
-
-| `--out` value | Behaviour |
-|---------------|-----------|
-| Not given | Write `stem_ext.fmt` to CWD via `_safe_path` |
-| Existing directory | Place `stem_ext.fmt` inside it via `_safe_path` |
-| Explicit file path, doesn't exist | Write to that exact path |
-| Explicit file path, already exists | `ClickException`, exit `1` — with hint to use collision-safe naming |
+| Output argument | Behavior |
+| --- | --- |
+| Omitted | Automatic `stem_ext.fmt` name in the current directory. |
+| Existing directory | Automatic name inside that directory. |
+| New file path | Write that path. |
+| Existing file path | Reject without overwriting. |
 
 ## `_safe_path`
 
-Accepts a candidate `pathlib.Path`. Returns it unchanged if it doesn't
-exist, otherwise appends ` (N)` before the extension and increments
-until a free name is found:
-
-```
-document_hwpx.md → document_hwpx (1).md → document_hwpx (2).md → …
-```
-
-Used in both single-file and batch branches to prevent silent overwrites
-on auto-placed output.
+Adds ` (N)` before the extension until an unused automatic output path is found.
 
 ## `_EXT_MAP`
 
-The format-to-extension mapping used in directory mode. Keep it in
-sync with the `--format` `click.Choice` and `_render`.
-
-```python
-_EXT_MAP = {"markdown": ".md", "json": ".json", "text": ".txt"}
-```
+Maps `markdown`, `json` and `text` to `.md`, `.json` and `.txt`. Keep it aligned
+with the format choice and `_render` when adding an output format.
