@@ -62,7 +62,6 @@ def format_number(value: int, num_format: str) -> str | None:
         value = (value - 1) % 999 + 1
         parts = []
         for amount, symbol in (
-            (1000, "M"),
             (900, "CM"),
             (500, "D"),
             (400, "CD"),
@@ -82,21 +81,52 @@ def format_number(value: int, num_format: str) -> str | None:
         return text.lower() if num_format == "ROMAN_SMALL" else text
     if num_format in {"HANGUL_PHONETIC", "IDEOGRAPH"}:
         value = (value - 1) % 99 + 1
-        digits, units = (
-            ("일이삼사오육칠팔구", "십백천")
+        digits, ten = (
+            ("일이삼사오육칠팔구", "십")
             if num_format == "HANGUL_PHONETIC"
-            else ("一二三四五六七八九", "十百千")
+            else ("一二三四五六七八九", "十")
         )
         parts = []
-        for power in (3, 2, 1, 0):
+        for power in (1, 0):
             digit, value = divmod(value, 10**power)
             if digit:
                 if digit != 1 or power == 0:
                     parts.append(digits[digit - 1])
                 if power:
-                    parts.append(units[power - 1])
+                    parts.append(ten)
         return "".join(parts)
     return None
+
+
+def format_auto_number(
+    value: int,
+    num_format: str,
+    user_char: str = "",
+    *,
+    max_text_units: int = 1_000_000,
+) -> str | None:
+    """Decode a stored inline number without advancing a layout-dependent counter."""
+    text: str | None
+    if num_format == "DIGIT":
+        text = str(value)
+    elif num_format in {"SYMBOL", "USER_CHAR"}:
+        if value < 1:
+            return None
+        if num_format == "SYMBOL":
+            symbol = "*†‡§"[(value - 1) % 4]
+            count = (value - 1) // 4 + 1
+        else:
+            if len(user_char) != 1 or 0xD800 <= ord(user_char) <= 0xDFFF:
+                return None
+            symbol, count = user_char, value
+        if len(symbol.encode("utf-16le")) // 2 * count > max_text_units:
+            raise NotSupportedError("Automatic number label text unit limit")
+        return symbol * count
+    else:
+        text = format_number(value, num_format)
+    if text is not None and len(text.encode("utf-16le")) // 2 > max_text_units:
+        raise NotSupportedError("Automatic number label text unit limit")
+    return text
 
 
 @dataclass(frozen=True)

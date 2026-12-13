@@ -500,3 +500,52 @@ def test_malformed_chart_relationship_keeps_cached_values_and_strict_rejects(tmp
     assert doc.report.status == "partial"
     with pytest.raises(openhanji.CorruptedFileError, match="Malformed chart"):
         openhanji.open(path, strict=True)
+
+
+@pytest.mark.parametrize(
+    "shape,expected",
+    list(
+        zip(
+            (
+                "DIGIT CIRCLED_DIGIT ROMAN_CAPITAL ROMAN_SMALL LATIN_CAPITAL LATIN_SMALL "
+                "CIRCLED_LATIN_CAPITAL CIRCLED_LATIN_SMALL HANGUL_SYLLABLE "
+                "CIRCLED_HANGUL_SYLLABLE HANGUL_JAMO CIRCLED_HANGUL_JAMO "
+                "HANGUL_PHONETIC IDEOGRAPH CIRCLED_IDEOGRAPH DECAGON_CIRCLE "
+                "DECAGON_CIRCLE_HANJA SYMBOL USER_CHAR"
+            ).split(),
+            "3 ③ III iii C c Ⓒ ⓒ 다 ㉰ ㄷ ㉢ 삼 三 ㊂ 병 丙 ‡ ★★★".split(),
+            strict=True,
+        )
+    ),
+)
+def test_stored_automatic_number_shapes(tmp_path, shape, expected):
+    doc = load(
+        tmp_path,
+        '<p><run><ctrl><autoNum num="3"><autoNumFormat type="'
+        + shape
+        + '" prefixChar="(" suffixChar=")" userChar="★"/></autoNum></ctrl>'
+        "<t>note</t></run></p>",
+        strict=True,
+    )
+    assert doc.paragraphs[0].text == f"({expected})note"
+    assert doc.to_text() == f"({expected})note"
+    assert doc.to_markdown() == f"({expected})note"
+    assert doc.report.status == "complete"
+
+
+@pytest.mark.parametrize(
+    "shape,user,number", [("SYMBOL", "", "40"), ("USER_CHAR", "😀", "5")]
+)
+def test_automatic_symbol_expansion_is_bounded(tmp_path, shape, user, number):
+    content = (
+        '<p><run><ctrl><autoNum num="'
+        + number
+        + '"><autoNumFormat type="'
+        + shape
+        + '" userChar="'
+        + user
+        + '"/></autoNum></ctrl></run></p>'
+    )
+    options = openhanji.ParseOptions(limits=openhanji.ResourceLimits(text_units=9))
+    with pytest.raises(openhanji.NotSupportedError, match="label text unit limit"):
+        load(tmp_path, content, options=options)

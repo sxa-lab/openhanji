@@ -322,6 +322,7 @@ def test_number_shape_rules_survive_both_parsers_schema_and_exports(
     from importlib.resources import files
 
     import jsonschema
+
     import openhanji
     from openhanji.parsers.numbering import NUMBER_FORMATS
     from tests.helpers.hwp_fixtures import make_hwp, paragraph, record, string
@@ -386,3 +387,12 @@ def test_number_shape_rules_survive_both_parsers_schema_and_exports(
     )
     jsonschema.validate(json.loads(before), schema)
     assert doc.to_json(schema_version=2) == before
+
+
+@pytest.mark.parametrize(
+    "value,expected", [(1, "*"), (4, "§"), (5, "**"), (18, "†††††")]
+)
+def test_inline_symbol_number_sequence(value, expected):
+    from openhanji.parsers.numbering import format_auto_number
+
+    assert format_auto_number(value, "SYMBOL") == expected

@@ -59,6 +59,7 @@ from openhanji.parsers.hwp_records import (
 from openhanji.parsers.hwp_revisions import History, UnsupportedHistory, section_history
 from openhanji.parsers.hwp_support import Asset, DocInfo
 from openhanji.parsers.hwpx_charts import validate_chart_cache
+from openhanji.parsers.numbering import NUMBER_FORMATS, format_auto_number
 
 logger = logging.getLogger(__name__)
 
@@ -132,7 +133,6 @@ class HwpParser(BaseParser):
         check_cancelled(self.cancelled)
         self.metadata = Metadata()
         self.report = ExtractionReport(max_diagnostics=self.max_diagnostics)
-        # All mutable parsing state lives in this per-document context.
         try:
             if not olefile.isOleFile(str(path)):
                 with path.open("rb") as source:
@@ -567,8 +567,15 @@ class Context:
                 chunks = []
                 last_run_key = None
 
+        rendered_units = 0
+
         def append_run(run: Run) -> None:
-            nonlocal chunks, last_run_key
+            nonlocal chunks, last_run_key, rendered_units
+            rendered_units += len(run.text.encode("utf-16le")) // 2
+            if rendered_units > self.parser.limits.text_units:
+                raise NotSupportedError(
+                    f"{node.record.context}: paragraph rendered text unit limit"
+                )
             key = (
                 (
                     run.bold,
@@ -998,10 +1005,37 @@ class Context:
         r.take(4)
         flags = r.number("I")
         value = r.number("H")
-        if (flags >> 4) & 255:
+        user_symbol = r.take(2)
+        try:
+            prefix = r.take(2).decode("utf-16le").replace("\0", "")
+            suffix = r.take(2).decode("utf-16le").replace("\0", "")
+        except UnicodeDecodeError as exc:
+            raise CorruptedFileError(
+                f"{node.record.context}: invalid automatic number decoration"
+            ) from exc
+        shape = (flags >> 4) & 255
+        # Hancom HWP 5.0 revision 1.3, tables 134 and 142–143.
+        num_format = (
+            NUMBER_FORMATS[shape]
+            if shape < len(NUMBER_FORMATS)
+            else {128: "SYMBOL", 129: "USER_CHAR"}.get(shape, "UNSUPPORTED")
+        )
+        try:
+            user_char = user_symbol.decode("utf-16le") if shape == 129 else ""
+        except UnicodeDecodeError as exc:
+            raise CorruptedFileError(
+                f"{node.record.context}: invalid automatic number user symbol"
+            ) from exc
+        number = format_auto_number(
+            value,
+            num_format,
+            user_char.replace("\0", ""),
+            max_text_units=self.parser.limits.text_units - len(prefix + suffix),
+        )
+        if number is None:
             self.unsupported(node.record.context, "unsupported automatic number format")
             return None
-        return str(value)
+        return prefix + number + suffix
 
     def missing(self, context: str, kind: str, ref: int) -> None:
         key = f"{kind}:{ref}"

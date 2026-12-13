@@ -24,7 +24,7 @@ def tag(element: ET.Element) -> str:
 
 
 def paragraph_heading(element: ET.Element) -> ET.Element | None:
-    """Select direct headings or the demonstrated HWPML 2016 heading branch."""
+    """Select direct headings or the HWPML 2016 heading branch."""
     headings = []
     namespace = "http://www.hancom.co.kr/hwpml/2011/paragraph"
     for child in element:

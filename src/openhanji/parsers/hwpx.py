@@ -75,6 +75,7 @@ from openhanji.parsers.hwpx_support import (
     geometry_properties,
     local_properties,
 )
+from openhanji.parsers.numbering import format_auto_number
 from openhanji.revisions import RevisionLimitError, split_revision_scope
 
 __all__ = ["HwpxParser", "CharShape", "HeaderIndex", "ParaShape"]
@@ -769,7 +770,6 @@ class HwpxParser(BaseParser):
                     raise CorruptedFileError("Could not parse header.xml") from exc
                 logger.warning("Could not parse header.xml: %s", exc)
 
-        # content.hpf (OPF) holds title, author, subject, dates, and keywords.
         hpf = next((n for n in names if n.endswith("content.hpf")), None)
         if hpf:
             try:
@@ -1336,7 +1336,6 @@ class HwpxParser(BaseParser):
                     nid = elem.get("id")
                     if nid is None:
                         continue
-                    # Inspect the first paraHead to determine ordered vs unordered.
                     first_head = elem.find(".//{*}paraHead")
                     if first_head is not None:
                         nfmt = first_head.get("numFormat", "DIGIT")
@@ -1683,11 +1682,9 @@ class HwpxParser(BaseParser):
             runs.clear()
             text_parts.clear()
 
-        # field_id -> URL for currently open HYPERLINK spans
         active_hrefs = fields if fields is not None else {}
 
         def _current_href() -> str | None:
-            # Return the most recently opened still-active hyperlink.
             return next(reversed(active_hrefs.values()), None) if active_hrefs else None
 
         def append_text(
@@ -1934,11 +1931,28 @@ class HwpxParser(BaseParser):
         fmt = next((c for c in elem if _strip_ns(c.tag) == "autoNumFormat"), None)
         if fmt is None:
             return number
+        prefix, suffix = fmt.get("prefixChar", ""), fmt.get("suffixChar", "")
+        budget = self.max_text_units - len((prefix + suffix).encode("utf-16le")) // 2
         if fmt.get("type", "DIGIT") != "DIGIT":
-            self._unsupported(
-                "Automatic number format is unsupported; decimal retained"
+            try:
+                value = int(number)
+            except ValueError as exc:
+                raise CorruptedFileError("Automatic number value is too large") from exc
+            label = format_auto_number(
+                value,
+                fmt.get("type", "DIGIT"),
+                fmt.get("userChar", ""),
+                max_text_units=budget,
             )
-        return fmt.get("prefixChar", "") + number + fmt.get("suffixChar", "")
+            if label is None:
+                self._unsupported(
+                    "Automatic number format is unsupported; decimal retained"
+                )
+            else:
+                number = label
+        if len(number.encode("utf-16le")) // 2 > budget:
+            raise NotSupportedError("Automatic number label text unit limit")
+        return prefix + number + suffix
 
     def _equation_placeholder(self, elem: ET.Element) -> str:
         scripts = [
@@ -1949,9 +1963,7 @@ class HwpxParser(BaseParser):
         eq_parts = [script for script in scripts if script]
         if not eq_parts:
             eq_parts = [
-                _t_text(desc)
-                for desc in elem.iter()
-                if _strip_ns(desc.tag) == "t"
+                _t_text(desc) for desc in elem.iter() if _strip_ns(desc.tag) == "t"
             ]
         text = "".join(eq_parts).strip()
         return f"[수식: {text}]" if text else "[수식]"
