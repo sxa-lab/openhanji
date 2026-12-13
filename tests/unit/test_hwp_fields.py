@@ -215,3 +215,33 @@ def test_unknown_field_keeps_raw_payload_and_instruction(tmp_path):
     assert semantics(doc)[0]["instruction"] == "opaque instruction"
     assert doc.to_text() == "display"
     assert doc.report.status == "partial"
+
+
+@pytest.mark.parametrize(
+    "instruction,target",
+    [
+        (
+            r"https\://example.com/a\;b\?q=1\#section;1;0;0;",
+            "https://example.com/a;b?q=1#section",
+        ),
+        ("?참조;0;0;0;", "#참조"),
+        ("mailto:reader@example.com;2;0;0", "mailto:reader@example.com"),
+    ],
+)
+def test_hyperlink_commands_decode_stored_target(tmp_path, instruction, target):
+    doc = document(tmp_path, field("%hlk", instruction), name="%hlk")
+    assert next(r for r in doc.paragraphs[0].runs if r.text).href == target
+    assert doc.to_text() == "display"
+    assert doc.to_markdown() == f"[display]({target})"
+
+
+@pytest.mark.parametrize(
+    "instruction",
+    ["?name;0;1;0;", "https://example.com;3;0;0;", "https://example.com;1;0;bad;"],
+)
+def test_uninterpreted_hyperlink_commands_preserve_display_text(tmp_path, instruction):
+    doc = document(tmp_path, field("%hlk", instruction), name="%hlk", strict=False)
+    assert doc.to_text() == "display"
+    assert all(r.href is None for r in doc.paragraphs[0].runs)
+    assert doc.report.status == "partial"
+    assert semantics(doc)[0]["instruction"] == instruction

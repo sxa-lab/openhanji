@@ -361,7 +361,8 @@ text nodes pointing to the same `charPrIDRef` into one `Run`.
   the reference is absent or doesn't resolve.
 - **`href`** — URL string when the run is inside a `HYPERLINK` field
   span (`fieldBegin[type=HYPERLINK]`). `None` for all other runs.
-  Populated from the `Path` parameter of the field. Present in JSON
+  Populated from explicit `Path` targets or supported `Command` encodings,
+  including same-document bookmarks. Present in JSON
   output only when set; renders as `[text](url)` in Markdown and
   `<a href="...">` in HTML table cells.
 

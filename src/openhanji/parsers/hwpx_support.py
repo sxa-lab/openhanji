@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 
 from openhanji.document import ParagraphStyle
 from openhanji.exceptions import NotSupportedError
+from openhanji.parsers.fields import hyperlink_command_target
 from openhanji.parsers.hwpx_numbering import NumberingIndex
 from openhanji.parsers.hwpx_revision_metadata import RevisionMetadata
 
@@ -63,6 +64,7 @@ def _strip_ns(tag: str) -> str:
 
 def _extract_hyperlink_url(field_begin: ET.Element) -> str | None:
     """Return the URL from a fieldBegin[type=HYPERLINK] element, or None."""
+    command = None
     for child in field_begin:
         if _strip_ns(child.tag) == "parameters":
             for param in child:
@@ -72,7 +74,13 @@ def _extract_hyperlink_url(field_begin: ET.Element) -> str | None:
                     and param.text
                 ):
                     return param.text.strip()
-    return None
+                if (
+                    _strip_ns(param.tag) == "stringParam"
+                    and param.get("name") == "Command"
+                    and param.text
+                ):
+                    command = param.text
+    return hyperlink_command_target(command) if command is not None else None
 
 
 def _resolve_part(base_path: str, href: str) -> str:

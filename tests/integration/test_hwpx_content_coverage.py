@@ -549,3 +549,23 @@ def test_automatic_symbol_expansion_is_bounded(tmp_path, shape, user, number):
     options = openhanji.ParseOptions(limits=openhanji.ResourceLimits(text_units=9))
     with pytest.raises(openhanji.NotSupportedError, match="label text unit limit"):
         load(tmp_path, content, options=options)
+
+
+@pytest.mark.parametrize(
+    "command,target",
+    [
+        (r"https\://example.com/a\;b;1;0;0;", "https://example.com/a;b"),
+        ("?참조;0;0;0;", "#참조"),
+        ("mailto:reader@example.com;2;0;0", "mailto:reader@example.com"),
+    ],
+)
+def test_command_only_hyperlink_target(tmp_path, command, target):
+    doc = load(
+        tmp_path,
+        '<p><run><ctrl><fieldBegin id="1" type="HYPERLINK"><parameters>'
+        '<stringParam name="Command">' + command + "</stringParam>"
+        "</parameters></fieldBegin></ctrl><t>display</t>"
+        '<ctrl><fieldEnd beginIDRef="1"/></ctrl></run></p>',
+    )
+    assert next(r for r in doc.paragraphs[0].runs if r.text).href == target
+    assert doc.to_text() == "display"

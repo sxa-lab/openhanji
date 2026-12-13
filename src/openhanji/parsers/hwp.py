@@ -40,6 +40,7 @@ from openhanji.exceptions import (
 )
 from openhanji.parsers.base import BaseParser
 from openhanji.parsers.comments import resolve_threads
+from openhanji.parsers.fields import hyperlink_command_target
 from openhanji.parsers.hwp_charts import read_chart
 from openhanji.parsers.hwp_comments import NativeComments, memo_number
 from openhanji.parsers.hwp_distribution import decode_distribution
@@ -992,10 +993,8 @@ class Context:
         return FieldState(semantic, href)
 
     def hyperlink(self, node: Node, command: str) -> str | None:
-        # Hancom hyperlink command starts with the target, followed by ; options.
-        # Only explicit HTTP(S)/mailto targets are currently interpreted.
-        target = re.split(r"(?<!\\);", command, maxsplit=1)[0].replace("\\;", ";")
-        if target.startswith(("https://", "http://", "mailto:")):
+        target = hyperlink_command_target(command)
+        if target is not None:
             return target
         self.unsupported(node.record.context, "unsupported hyperlink target")
         return None
