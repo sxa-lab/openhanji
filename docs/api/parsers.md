@@ -61,16 +61,15 @@ The HWPX implementation. Opens the HWPX as a zip, indexes
    subject values and supplies dates and keywords. Existing header values retain
    precedence in the current parser.
 4. **Walk sections** in package-spine order, with numeric filename fallback. For each `<hp:p>`, build a
-   `Paragraph`, group consecutive `<hp:t>` nodes into `Run` objects
-   keyed by `charPrIDRef`, attach character formatting from the
+   `Paragraph` and `Run` objects, attach character formatting from the
    `charPr` index, and resolve paragraph style/alignment from the
    `paraPr` and styles indices. Explicit `hh:heading` or `outlineLevel`
    metadata determines headings. Font properties, style names and style-ID
    substrings do not classify paragraphs.
 5. **Inline tables and images.** OWPML allows `<hp:tbl>` and
    `<hp:pic>` to appear inline inside `<hp:p><hp:run>`. The walker
-   emits these as separate top-level `Table` / `ImageRef` nodes at
-   their position in document order.
+   emits `Table` / `ImageRef` blocks at their source positions within the
+   current owner.
 6. **Extract headers and footers.** `ctrl > header` / `ctrl > footer`
    elements are walked for their `subList > p` paragraphs. Header and
    footer paragraphs are stored per-section on `Section.headers` /
@@ -79,8 +78,9 @@ The HWPX implementation. Opens the HWPX as a zip, indexes
 7. **Yield one `Section` per selected section part**, storing blocks,
    headers, footers, section index, source path and annotations. Eager `parse()`
    collects these sections into a `Document`; streaming exposes section events.
-8. **Resolve image binaries** via `binaryItemIDRef` against `BinData/`
-   parts in the zip. Skipped entirely when `with_images=False`.
+8. **Resolve image binaries** via `binaryItemIDRef` and the resource index.
+   Image nodes retain references and geometry without loading payload bytes
+   when `with_images=False`.
 
 ### Skip lists
 
@@ -91,8 +91,8 @@ Two named skip sets control what the walker ignores:
   references, page numbers, cell geometry, drawing transforms, …).
   Recursive descent stops at these in the text walker; dedicated decoders can
   retain their source metadata.
-- **`_SPACE_TAGS`** — elements that contribute a single space when
-  flattening cell text (`tab`, `nbSpace`, `fwSpace`).
+- **`_SPACE_TAGS`** — text controls that contribute a single space
+  (`tab`, `nbSpace`, `fwSpace`).
 `ctrl` elements handle headers, footers, hyperlink fields, notes and stored
 automatic numbers. Drawing/text-box sublists use the same structured traversal
 as table cells, with independent hyperlink scope.
@@ -152,7 +152,7 @@ major version bump. Documented here for contributors.
 
 A bundle of lookup tables built once per document from `header.xml`:
 
-- `font_faces` — `id → {hangul, latin, hanja, …}` font face metadata.
+- `font_faces` — language → `{font ID: face name}` lookup tables.
 - `char_shapes` — `charPrID → CharShape` character formatting.
 - `para_shapes` — `paraPrID → ParaShape` paragraph formatting (`outline_level`, `list_kind`, `align`).
 - `styles` — `styleID → name` named-style table.
@@ -177,8 +177,8 @@ resolved from the `refList` font face table in `header.xml`.
 The denormalised paragraph formatting record indexed by `paraPrID`.
 Includes paragraph classification fields: `outline_level`
 (maps to heading depth), `list_kind` (`"ordered"` / `"unordered"` /
-`""`), and `align` (`"left"` / `"center"` / `"right"` / `"justify"` /
-`""`).
+`""`), and `align` (the stored horizontal alignment string, such as `"CENTER"`,
+or `""` when absent).
 
 `outline_level` is resolved with a preference order: a
 `<hh:heading type="OUTLINE" level="N">` child element on `<hh:paraPr>`

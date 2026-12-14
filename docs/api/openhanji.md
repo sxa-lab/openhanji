@@ -43,8 +43,9 @@ returned document retains sections, metadata and the extraction report.
 
 ### `with_images=True` — opt in to image binaries
 
-By default, `openhanji.open()` does not load image payloads. `ImageRef` nodes are still present in the document at their
-correct positions, but `img.data` is `None` and `img.format` is `None`.
+By default, image payloads are not loaded (`img.data is None`). Image nodes retain
+available captions, dimensions and source references. Format availability and
+missing-resource behavior are described under [image extraction](document.md#binary-extraction).
 Markdown output renders `![caption](image_N)` placeholders; JSON
 emits `"data": null`.
 
@@ -83,15 +84,7 @@ inherit from `OpenHanjiError`.
 
 ### Exception hierarchy
 
-```
-FileNotFoundError                # path doesn't exist (stdlib)
-OpenHanjiError                   # base for everything below
-├── NotSupportedError            # unsupported format/feature or resource limit
-│   └── ProtectedDocumentError   # unsupported document protection
-├── CorruptedFileError           # malformed zip / missing required parts
-├── UnknownRecordError           # strict mode: unsupported record or semantics
-└── ExtractionCancelledError     # parser-level cancellation
-```
+See the [exception hierarchy and error contracts](exceptions.md#hierarchy).
 
 ### Examples
 

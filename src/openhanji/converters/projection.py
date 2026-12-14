@@ -21,8 +21,9 @@ def _anchored_to(
     if not isinstance(item, (ImageRef, Drawing)):
         return False
     anchor = item.geometry.get("anchor")
-    if isinstance(anchor, dict) and anchor.get("paragraph_source_ref") == source_ref:
-        return True
+    if isinstance(anchor, dict) and "paragraph_source_ref" in anchor:
+        owner = anchor["paragraph_source_ref"]
+        return isinstance(owner, str) and owner == source_ref
     return bool(item.source_ref and item.source_ref.startswith(source_ref + "/"))
 
 
@@ -70,6 +71,7 @@ def _paragraph_flow(
                 pending
                 and isinstance(candidate, Paragraph)
                 and candidate.source_ref == first.source_ref
+                and all(_anchored_to(obj, first.source_ref) for obj in pending)
                 and (
                     candidate.style,
                     candidate.level,

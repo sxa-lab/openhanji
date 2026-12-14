@@ -56,7 +56,7 @@ For API usage, see the [API reference](api/openhanji.md).
 Schema 2 JSON preserves the extraction model's semantic ownership and report.
 It references resources by default; inline base64 is opt-in. This does not make
 it a lossless representation of the original file. Schema 1 flat/structured JSON
-omits newer semantic fields; see [JSON API reference](api/document.md#to_json).
+omits rich semantic fields; see [JSON API reference](api/document.md#to_json).
 
 Markdown targets GitHub Flavoured Markdown. Tables satisfying the [pipe-table conditions](api/converters.md#table-rendering) use GFM syntax; headerless tables,
 merged cells, nested content, or multi-paragraph cells use HTML tables. Underline
@@ -67,6 +67,7 @@ Text removes formatting, flattens tables to tab-separated rows, and includes
 readable equation/note/caption projections. Uncaptioned images contribute no
 plain text. Headers and footers are labelled regions. Neither text nor Markdown
 should be used to recover the rich schema's node ownership.
+HWPX tab controls export as spaces; HWP tab controls retain `\t`.
 
 Unknown HWPX wrappers may be traversed for supported descendants; this is not
 complete XML-schema validation. Scripts do not execute and external linked
@@ -82,13 +83,11 @@ Invalid font heights outside the nonnegative stored signed-integer range raise
 
 HWP/HWPX footnote and endnote bodies remain in their semantic run's `children`.
 The owning source run has empty text; its paragraph contains body text only.
-This corrects earlier generated note labels in source API/rich JSON text.
 Text, Markdown and schema 1 JSON provide readable note projections separately;
 exports do not mutate source nodes. Memo relationships are covered separately
 above; page layout is not reconstructed.
 
 HWPX empty and whitespace-only source paragraphs are retained, including their
-formatting and source order. This corrects earlier filtering in the Python API
-and JSON exports, so paragraph/block counts can increase. Numbered object-only paragraphs retain an empty source paragraph before their
+formatting and source order. Numbered object-only paragraphs retain an empty source paragraph before their
 object blocks so the stored counter has a source owner. Other object-only
 paragraphs expose their object blocks without an extra text fragment. Readable text skips empty text nodes; whitespace is source text.

@@ -2,9 +2,10 @@ import json
 import zipfile
 
 import jsonschema
-from openhanji.document import Document, ImageRef, Paragraph, Run
+import pytest
 
 import openhanji
+from openhanji.document import Document, ImageRef, Paragraph, Run
 from tests.unit.test_rich_document import SCHEMA
 
 
@@ -140,3 +141,32 @@ def test_empty_and_whitespace_paragraphs_preserve_source_order_and_formatting(tm
         " ",
         "body",
     ]
+
+
+@pytest.mark.parametrize(
+    "placement,owner,expected",
+    [
+        ("between", "section/p[1]", "leftright\n[Image: caption]"),
+        ("between", "section/p[2]", "left\n[Image: caption]\nright"),
+        ("leading", "section/p[1]", "left\n[Image: caption]"),
+        ("leading", "section/p[2]", "[Image: caption]\nleft"),
+        ("between", None, "leftright\n[Image: caption]"),
+    ],
+)
+def test_floating_content_respects_explicit_paragraph_owner(placement, owner, expected):
+    anchor = {"inline": False}
+    if owner is not None:
+        anchor["paragraph_source_ref"] = owner
+    image = ImageRef(
+        caption="caption", source_ref="section/p[1]/pic[1]", geometry={"anchor": anchor}
+    )
+    first = Paragraph(text="left", source_ref="section/p[1]")
+    body = (
+        [image, first]
+        if placement == "leading"
+        else [first, image, Paragraph(text="right", source_ref="section/p[1]")]
+    )
+    doc = Document(body=body)
+    before = doc.to_json(schema_version=2)
+    assert doc.to_text() == expected
+    assert doc.to_json(schema_version=2) == before

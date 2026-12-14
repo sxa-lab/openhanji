@@ -322,11 +322,10 @@ when the `Section` was constructed directly (e.g. in tests via
   used as vertical spacing).
 - **`index`** — source block occurrence index. Values can have gaps and are
   not persistent identifiers.
-- **`align`** — alignment string from `paraPr` when resolvable
-  (`"left"`, `"center"`, `"right"`, `"justify"`). `None` when the
-  paragraph inherits or no `paraPr` reference resolves.
-- **`style_name`** — named style from the styles table in
-  `header.xml` (e.g. `"본문"`, `"개요1"`). `None` when not resolved.
+- **`align`** — resolved stored alignment, such as HWPX `"CENTER"` or
+  HWP `"center"`. HWPX retains the source spelling. `None` when unavailable.
+- **`style_name`** — name resolved from HWPX `header.xml` or HWP
+  `DocInfo` style records (e.g. `"본문"`, `"개요1"`). `None` when unresolved.
 
 ### JSON serialisation
 
@@ -343,8 +342,8 @@ identifies the node when reading back from JSON.
 ### Field semantics
 
 A `Run` is a contiguous span of text within a paragraph that shares
-character formatting. The HWPX parser groups consecutive `<hp:t>`
-text nodes pointing to the same `charPrIDRef` into one `Run`.
+character formatting. Adjacent runs can have identical formatting; source and
+semantic boundaries can keep them separate.
 
 - **`text`** — the literal characters. Contains newlines where the
   source has `<hp:lineBreak>` and spaces for `<hp:tab>` /
@@ -356,9 +355,8 @@ text nodes pointing to the same `charPrIDRef` into one `Run`.
 - **`color`** — source color string, e.g. `"#FF0000"`; `None` when unavailable
   or unresolved. The parser does not normalise to
   lowercase or validate the hex.
-- **`font_face`** — Hangul font face resolved from the `header.xml`
-  `refList` font face table via the run's `charPrIDRef`. `None` when
-  the reference is absent or doesn't resolve.
+- **`font_face`** — font face resolved from stored character-shape and font
+  references. `None` when unavailable or unresolved.
 - **`href`** — URL string when the run is inside a `HYPERLINK` field
   span (`fieldBegin[type=HYPERLINK]`). `None` for all other runs.
   Populated from explicit `Path` targets or supported `Command` encodings,
@@ -369,7 +367,7 @@ text nodes pointing to the same `charPrIDRef` into one `Run`.
 ### JSON serialisation is sparse
 
 Default-valued fields are dropped from `to_dict()` output. A run with
-no formatting serialises as just `{"text": "..."}`. Unset formatting values are omitted.
+no formatting serialises as just `{"text": "..."}`.
 
 ```python
 >>> Run(text="hello").to_dict()
@@ -380,18 +378,8 @@ no formatting serialises as just `{"text": "..."}`. Unset formatting values are 
 
 ### Markdown rendering
 
-Markdown formatting uses these run fields:
-
-| State                | Output                    |
-| -------------------- | ------------------------- |
-| `bold and italic`    | `***text***`              |
-| `bold` only          | `**text**`                |
-| `italic` only        | `_text_`                  |
-| `href` set           | `[text](url)` (composable with bold/italic) |
-| no formatting        | `text` (unchanged)        |
-
-Underline is **never** rendered in Markdown output (no GFM syntax for
-it). The HTML fallback path used for complex tables does emit `<u>`.
+See [run-level formatting](converters.md#run-level-formatting) for emphasis,
+hyperlinks and underline handling.
 
 Run rendering preserves formatting, hyperlinks, semantic markers and owned
 content. Plain paragraphs use escaped `paragraph.text`.
@@ -542,10 +530,10 @@ no missing values or formula results are invented.
 
 ### Binary extraction
 
-By default, `openhanji.open()` does not load image payloads.
-Every `ImageRef` in the document has `data=None` and `format=None` in
-the default path — the structural position, caption, and dimensions are
-retained where available. Chart or metadata extraction may still read binary parts.
+By default, image payloads are not loaded (`data=None`). Image nodes retain
+available captions, dimensions and source references. HWP can retain the
+declared image format without loading bytes; HWPX resolves `format` when loading
+the resource. Chart and metadata extraction may read binary parts.
 
 Pass `with_images=True` to read and attach the binaries:
 
@@ -555,15 +543,16 @@ for img in doc.images:
     print(img.format, len(img.data) if img.data is not None else None)
 ```
 
-When `with_images=True`:
+For a resolved image payload:
 
 - `data` holds the raw bytes.
-- `format` is the lower-cased extension of the binary part filename
-  (`"png"`, `"jpg"`, `"bmp"`, etc.).
+- `format` identifies the source image extension (`"png"`, `"jpg"`, `"bmp"`, etc.).
 
-When the `binaryItemIDRef` can't be resolved (missing binary part),
-`ImageRef` still appears at the correct position with `data=None` and
-`format=None` even in `with_images=True` mode.
+With `with_images=True`, an unresolved HWPX image reference retains a placeholder
+with `data=None`, `format=None` and a diagnostic in default mode; strict mode
+raises `CorruptedFileError`. A missing HWP image stream retains the
+available declared format and a diagnostic in default mode; strict mode raises
+`UnknownRecordError`.
 
 ### JSON serialisation
 
@@ -629,15 +618,15 @@ The default `structural` mode uses explicit outline/heading metadata. Font face,
 size, boldness, style names and style-ID substrings do not classify content.
 Stored formatting and `style_name` remain available independently.
 
-`auto` remains accepted as a deprecated alias of `structural` and emits a
-`DeprecationWarning`. `none` suppresses heading classification while preserving
-explicit list metadata. Neither mode infers headings from typography.
+`auto` is a deprecated alias of `structural` and emits `DeprecationWarning`.
+`none` suppresses heading classification while preserving explicit list metadata.
 
 ### Source formatting references
 
 Paragraphs and runs expose optional `formatting` dictionaries in the Python API
 and schema 2 JSON. `source` identifies the header part or `DocInfo`;
 `character_shape_id`, `paragraph_shape_id` and `style_id` retain source IDs.
+Shape IDs are local to a file; a vendor resave may renumber definitions.
 The first selected section carries `formatting_definition` annotations: HWPX
 definitions retain XML, attributes and a source location; HWP definitions retain
 record tags, table indexes, source locations and exact payload hex. HWP font-face

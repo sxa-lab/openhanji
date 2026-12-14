@@ -1,4 +1,4 @@
-"""Verified native drawing text-list ownership, independent of geometry."""
+"""Native drawing text-list ownership, independent of geometry."""
 
 from __future__ import annotations
 
