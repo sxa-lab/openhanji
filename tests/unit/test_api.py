@@ -270,6 +270,18 @@ class DescribeMarkdownRunFormatting:
         )
         assert expected_substr in doc.to_markdown()
 
+    def it_keeps_run_edge_spaces_outside_the_markers(self) -> None:
+        runs = [
+            Run(text="앞 "),
+            Run(text="굵은 낱말 ", bold=True),
+            Run(text="보통 "),
+            Run(text=" 기울임", italic=True),
+            Run(text=" ", bold=True),
+            Run(text="끝"),
+        ]
+        doc = Document(body=[Paragraph(text="".join(r.text for r in runs), runs=runs)])
+        assert doc.to_markdown() == "앞 **굵은 낱말** 보통  _기울임_ 끝"
+
     def it_does_not_emit_underline_in_markdown(self) -> None:
         doc = Document(
             body=[Paragraph(text="밑줄", runs=[Run(text="밑줄", underline=True)])]

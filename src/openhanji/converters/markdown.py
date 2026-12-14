@@ -69,12 +69,20 @@ def _paragraph_to_md(paragraph: Paragraph) -> str:
 
 def _run_to_md(run: Run) -> str:
     text = run.text
-    if run.bold and run.italic:
-        text = f"***{text}***"
-    elif run.bold:
-        text = f"**{text}**"
-    elif run.italic:
-        text = f"_{text}_"
+    core = text.strip()
+    # Emphasis markers must touch the text: CommonMark does not open "** 굵게" or
+    # close "굵게 **", so spaces at the run edges go outside the markers and a
+    # whitespace-only run gets none.
+    if core and (run.bold or run.italic):
+        lead = text[: len(text) - len(text.lstrip())]
+        trail = text[len(text.rstrip()) :]
+        if run.bold and run.italic:
+            core = f"***{core}***"
+        elif run.bold:
+            core = f"**{core}**"
+        else:
+            core = f"_{core}_"
+        text = f"{lead}{core}{trail}"
     if run.href:
         return f"[{text}]({run.href})"
     return text
