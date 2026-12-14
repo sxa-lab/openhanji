@@ -407,6 +407,8 @@ traversal and schema 2 JSON expose them; body text and Markdown omit comment bod
 `author`, optional `parent_id`, `thread_status`, owned `blocks` and a readable
 `text` projection. Raw field parameters/instructions remain available through
 `iter_fields()` and semantic runs.
+HWP field starts expose `name` from a flat field-name parameter
+set with IDs `0x021B` and `0x4000`, one string value and no trailing bytes; other child-record variants retain their raw records and diagnostics.
 
 Unique endpoints within one source region link through `anchor_status`,
 `anchor_end_source` and `anchor_end_ref`. Explicit HWP `MemoExtended` records and

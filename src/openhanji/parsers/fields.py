@@ -1,8 +1,29 @@
-"""Stored field instructions shared by the native document parsers."""
+"""Stored field instructions shared by the HWP and HWPX parsers."""
 
 from __future__ import annotations
 
 import re
+
+from openhanji.exceptions import CorruptedFileError
+from openhanji.parsers.hwp_records import Reader
+
+
+def native_field_name(data: bytes, context: str) -> str | None:
+    """Decode one flat string parameter with IDs 0x021B and 0x4000."""
+    reader = Reader(data, context)
+    try:
+        if (reader.number("H"), reader.number("h"), reader.number("H")) != (
+            0x021B,
+            1,
+            0,
+        ):
+            return None
+        if (reader.number("H"), reader.number("H")) != (0x4000, 1):
+            return None
+        name = reader.string()
+    except CorruptedFileError:
+        return None
+    return name if reader.pos == len(data) else None
 
 
 def hyperlink_command_target(command: str) -> str | None:

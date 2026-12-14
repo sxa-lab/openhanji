@@ -1,4 +1,4 @@
-"""Native field common-record decoding and exact display-text preservation."""
+"""HWP field common-record decoding and exact display-text preservation."""
 
 import json
 import struct
@@ -26,13 +26,13 @@ def field(name="%fmu", instruction="SUM(LEFT)", field_id=42, flags=0, extra=0):
     )
 
 
-def document(tmp_path, payload, *, name="%fmu", strict=True):
+def document(tmp_path, payload, *, name="%fmu", strict=True, children=b""):
     body = paragraph(
         anchor(name, 3)
         + "display".encode("utf-16le")
         + anchor(name, 4)
         + "\r".encode("utf-16le")
-    ) + record(71, payload, 1)
+    ) + record(71, payload, 1) + children
     return openhanji.open(
         make_hwp(tmp_path / "field.hwp", body={0: body}), strict=strict
     )
@@ -66,6 +66,49 @@ def test_exact_instruction_flags_id_and_one_boundary_pair(tmp_path):
     data = json.loads(doc.to_json(schema_version=2))
     assert data["nodes"][0]["runs"][0]["semantic"]["instruction"] == instruction
     assert doc.report.status == "complete"
+
+
+@pytest.mark.parametrize("name", ["OpenHanji symbols", "한글𠮷", ""])
+@pytest.mark.parametrize("kind", ["%bmk", "%fmu"])
+def test_field_name_resolves_from_its_owned_parameter_set(tmp_path, name, kind):
+    data = struct.pack("<HhHHH", 0x021B, 1, 0, 0x4000, 1) + string(name)
+    doc = document(
+        tmp_path,
+        field(kind, ""),
+        name=kind,
+        children=record(87, data, 2),
+    )
+    before = doc.to_json(schema_version=2)
+    item = next(doc.iter_fields(name))
+    assert item["name"] == name
+    assert item["records"][-1]["payload_hex"] == data.hex()
+    assert doc.to_text() == doc.to_markdown() == "display"
+    assert doc.to_json(schema_version=2) == before
+    assert doc.report.status == "complete"
+
+
+@pytest.mark.parametrize(
+    "variant", ["truncated", "unknown_item", "duplicate", "nested"]
+)
+def test_unverified_bookmark_parameters_remain_opaque(tmp_path, variant):
+    data = struct.pack("<HhHHH", 0x021B, 1, 0, 0x4000, 1) + string("stored")
+    if variant == "truncated":
+        data = data[:-1]
+    elif variant == "unknown_item":
+        data = data[:6] + struct.pack("<H", 0x4001) + data[8:]
+    children = record(87, data, 2)
+    if variant == "duplicate":
+        children += children
+    elif variant == "nested":
+        children += record(87, data, 3)
+    doc = document(
+        tmp_path, field("%bmk", ""), name="%bmk", children=children, strict=False
+    )
+    assert "name" not in next(doc.iter_fields())
+    assert semantics(doc)[0]["records"][1]["payload_hex"] == data.hex()
+    assert doc.report.status == "partial"
+    with pytest.raises(UnknownRecordError, match="field child"):
+        document(tmp_path, field("%bmk", ""), name="%bmk", children=children)
 
 
 def test_nested_field_identity_and_hyperlink_scope(tmp_path):
@@ -124,8 +167,31 @@ def test_invalid_utf16_instruction_is_corruption(tmp_path):
         document(tmp_path, payload)
 
 
-def test_unknown_trailing_bytes_are_retained_and_reported(tmp_path):
-    payload = field() + b"\x01\x02"
+@pytest.mark.parametrize(
+    "name,instruction,markdown",
+    [
+        ("%hlk", "https://example.com;1;0;0;", "[display](https://example.com)"),
+        ("%bmk", "", "display"),
+        ("%fmu", "SUM(LEFT)", "display"),
+    ],
+)
+def test_zero_field_extension_preserves_source_and_display_text(
+    tmp_path, name, instruction, markdown
+):
+    payload = field(name, instruction) + bytes(4)
+    doc = document(tmp_path, payload, name=name)
+    before = doc.to_json(schema_version=2)
+    assert semantics(doc)[0]["raw_payload_hex"] == payload.hex()
+    assert doc.report.status == "complete"
+    assert doc.to_text() == "display"
+    assert doc.to_markdown() == markdown
+    assert doc.to_json(schema_version=2) == before
+
+
+@pytest.mark.parametrize("suffix", [b"\x01\x02", bytes(3), bytes(8), b"\x01\0\0\0"])
+
+def test_unknown_trailing_bytes_are_retained_and_reported(tmp_path, suffix):
+    payload = field() + suffix
     doc = document(tmp_path, payload, strict=False)
     assert semantics(doc)[0]["raw_payload_hex"] == payload.hex()
     assert semantics(doc)[0]["instruction"] == "SUM(LEFT)"

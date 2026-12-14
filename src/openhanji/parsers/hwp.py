@@ -39,7 +39,7 @@ from openhanji.exceptions import (
 )
 from openhanji.parsers.base import BaseParser
 from openhanji.parsers.comments import resolve_threads
-from openhanji.parsers.fields import hyperlink_command_target
+from openhanji.parsers.fields import hyperlink_command_target, native_field_name
 from openhanji.parsers.hwp_charts import read_chart
 from openhanji.parsers.hwp_comments import NativeComments, memo_number
 from openhanji.parsers.hwp_distribution import decode_distribution
@@ -921,7 +921,7 @@ class Context:
         )
 
     def field_start(self, node: Node) -> FieldState:
-        """Retain the common field record without interpreting its instruction."""
+        """Retain field-header flags, instruction text and field ID."""
         r = Reader(node.record.payload, node.record.context)
         name = control_id(r.take(4))
         flags = r.number("I")
@@ -955,10 +955,30 @@ class Context:
             return FieldState(semantic)
         if r.pos < len(r.data):
             semantic["raw_payload_hex"] = r.data.hex()
-            self.unsupported(node.record.context, "unknown trailing field properties")
+            # hwplib writes four zero extension bytes on non-memo field headers.
+            if name == "%unk" or r.data[r.pos :] != bytes(4):
+                self.unsupported(
+                    node.record.context, "unknown trailing field properties"
+                )
         if node.children:
             semantic["records"] = self.raw_records(node)
-            self.unsupported(node.record.context, "unsupported field child records")
+            stored_name = None
+            if (
+                len(node.children) == 1
+                and node.children[0].record.tag == 87
+                and not node.children[0].children
+            ):
+                data = node.children[0].record
+                stored_name = native_field_name(data.payload, data.context)
+            if stored_name is None:
+                self.unsupported(node.record.context, "unsupported field child records")
+            else:
+                self.total_bytes += len(
+                    json.dumps({"name": stored_name}).encode("utf-8")
+                )
+                if self.total_bytes > self.parser.limits.document_bytes:
+                    raise NotSupportedError("HWP field metadata byte limit")
+                semantic["name"] = stored_name
         if name not in {
             "%dte",
             "%ddt",
