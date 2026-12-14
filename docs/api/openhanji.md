@@ -34,7 +34,7 @@ Re-exported names: `open`, `Document`, `Section`, `Paragraph`, `Run`, `Table`, `
 `iter_sections()`.
 It accepts paths, bytes and binary streams. Input adaptation, ownership and
 spooling are handled by `inputs.py`; `streaming.py` detects container signatures
-and constructs the native HWP or HWPX parser. A mismatched filename extension
+and constructs the HWP or HWPX parser. A mismatched filename extension
 produces a diagnostic rather than determining the parser.
 
 `ParseOptions` configures limits, section selection, progress and cancellation.
@@ -138,7 +138,7 @@ print(openhanji.__version__)
 
 `load_resources(source, with_references=True)` returns deduplicated payloads with
 `Resource.references`. Each `ResourceReference` identifies the source part,
-object location, native object type, original reference ID and source order.
+object location, source object type, original reference ID and source order.
 HWP picture/OLE records, HWPX binary-item references and explicit chart-to-workbook
 relationships are supported. Chart workbook references use `chart_workbook` as
 the object type and retain intermediary package parts in `via_parts`. References

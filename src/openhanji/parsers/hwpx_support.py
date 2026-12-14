@@ -34,7 +34,7 @@ class CharShape:
 class ParaShape:
     outline_level: str = ""
     list_kind: str = ""  # "ordered" | "unordered" | ""
-    align: str = ""  # "left" | "center" | "right" | "justify" | ""
+    align: str = ""
     level: int | None = None
 
 
@@ -97,6 +97,7 @@ _HEADING_STYLES = {
 }
 
 _SPACE_TAGS = frozenset({"tab", "nbSpace", "fwSpace"})
+
 
 def _t_text(t: ET.Element) -> str:
     """Return the full text of an <hp:t> element.
@@ -354,7 +355,7 @@ def geometry_properties(
 def local_properties(
     element: ET.Element, content_tags: Container[str], checkpoint: Callable[[], None]
 ) -> list[dict[str, object]]:
-    """Retain local native properties without duplicating owned content."""
+    """Retain local source properties without duplicating owned content."""
     properties: list[dict[str, object]] = []
     pending = [(child, properties) for child in reversed(element)]
     while pending:

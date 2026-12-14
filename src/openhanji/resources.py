@@ -22,13 +22,17 @@ import olefile
 from openhanji.exceptions import (
     CorruptedFileError,
     NotSupportedError,
-    ProtectedDocumentError,
 )
 from openhanji.inputs import Input, detect_format, input_path
 from openhanji.options import ResourceLimits
 from openhanji.parsers.hwp import Context, HwpParser
 from openhanji.parsers.hwp_records import Limits
-from openhanji.parsers.hwp_support import asset
+from openhanji.parsers.hwp_support import (
+    asset,
+    asset_compressed,
+    asset_paths,
+    validate_file_header,
+)
 from openhanji.parsers.hwpx import HwpxParser
 from openhanji.parsers.hwpx_charts import workbook_sources
 from openhanji.parsers.hwpx_resources import ResourceResolver
@@ -333,17 +337,7 @@ def _hwp(
             raise NotSupportedError("Resource container entry limit")
         ctx = Context(parser, ole)
         header = ctx.read("FileHeader", False)
-        if len(header) != 256 or header[:32] != b"HWP Document File".ljust(32, b"\0"):
-            raise CorruptedFileError("Invalid HWP FileHeader")
-        version, flags = struct.unpack_from("<II", header, 32)
-        if version >> 24 != 5 or (version >> 16) & 255 not in (0, 1):
-            raise NotSupportedError("Unsupported HWP version")
-        if flags & ((1 << 1) | (1 << 4) | (1 << 8) | (1 << 10) | (1 << 13)):
-            raise ProtectedDocumentError(
-                "Encrypted, DRM or private-security HWP is not supported"
-            )
-        if flags >> 18:
-            raise NotSupportedError("Unsupported HWP FileHeader flags")
+        _, flags = validate_file_header(header)
         ctx.compressed = bool(flags & 1)
         entries = [
             asset(record)
@@ -365,23 +359,12 @@ def _hwp(
                 raise CorruptedFileError("Unsafe HWP resource extension")
             stem = f"bin{entry.storage_id:04x}"
             expected = stem + (f".{entry.extension}" if entry.extension else "")
-            matches = [
-                "/".join(name)
-                for name in names
-                if len(name) == 2
-                and name[0].casefold() == "bindata"
-                and (
-                    name[1].casefold() == expected
-                    or (entry.kind == 2 and name[1].casefold().split(".")[0] == stem)
-                )
-            ]
+            matches = asset_paths(names, expected, storage=entry.kind == 2)
             if len(matches) != 1:
                 raise CorruptedFileError(
                     f"Missing or ambiguous HWP resource: {expected}"
                 )
-            compressed = entry.compression == 1 or (
-                entry.compression == 0 and ctx.compressed
-            )
+            compressed = asset_compressed(entry, ctx.compressed)
             if matches[0] in policies and policies[matches[0]] != compressed:
                 raise CorruptedFileError(
                     "Conflicting HWP resource compression policies"

@@ -36,7 +36,7 @@ image payloads. `heading_detection` is typed as
 3. Add signature detection in `inputs.py` and parser construction in
    `streaming.py:_make_parser`, including resource limits and cancellation.
 
-The native `.hwp` parser implements the same interface.
+The `.hwp` parser implements the same interface.
 
 ---
 
@@ -48,7 +48,7 @@ The HWPX implementation. Opens the HWPX as a zip, indexes
 `header.xml`, then walks sections in package-spine order when available, falling back to
 `section*.xml` numeric order
 (`section0.xml`, `section1.xml`, …, **not** lexicographic, so
-`section10.xml` correctly comes after `section9.xml`).
+`section10.xml` comes after `section9.xml`).
 
 ### Pipeline
 
@@ -60,7 +60,7 @@ The HWPX implementation. Opens the HWPX as a zip, indexes
 3. **Read `content.hpf`** for OPF metadata. It fills missing title, author and
    subject values and supplies dates and keywords. Existing header values retain
    precedence in the current parser.
-4. **Walk sections** in package-spine order, with numeric filename fallback. For each `<hp:p>`, build a
+4. **Walk sections** in package-spine order, with numeric filename fallback. For each `<hp:p>`, build
    `Paragraph` and `Run` objects, attach character formatting from the
    `charPr` index, and resolve paragraph style/alignment from the
    `paraPr` and styles indices. Explicit `hh:heading` or `outlineLevel`
@@ -75,24 +75,23 @@ The HWPX implementation. Opens the HWPX as a zip, indexes
    footer paragraphs are stored per-section on `Section.headers` /
    `Section.footers`; `Document.headers` / `Document.footers` flatten
    across all sections.
-7. **Yield one `Section` per selected section part**, storing blocks,
+7. **Resolve image binaries** via `binaryItemIDRef` and the resource index while
+   parsing section content. Image nodes retain references and geometry without
+   loading payload bytes when `with_images=False`.
+8. **Yield one `Section` per selected section part**, storing blocks,
    headers, footers, section index, source path and annotations. Eager `parse()`
    collects these sections into a `Document`; streaming exposes section events.
-8. **Resolve image binaries** via `binaryItemIDRef` and the resource index.
-   Image nodes retain references and geometry without loading payload bytes
-   when `with_images=False`.
 
 ### Skip lists
 
-Two named skip sets control what the walker ignores:
+Two sets control text traversal:
 
-- **`_SKIP_TAGS`** — layout-only elements that contribute no
-  extractable text or structure (line segments, char/para shape
-  references, page numbers, cell geometry, drawing transforms, …).
-  Recursive descent stops at these in the text walker; dedicated decoders can
-  retain their source metadata.
+- **`_SKIP_TAGS`** — elements excluded from generic text descent, including
+  layout data, shape references and field markers. Dedicated handlers decode
+  their source properties or semantics separately.
 - **`_SPACE_TAGS`** — text controls that contribute a single space
   (`tab`, `nbSpace`, `fwSpace`).
+
 `ctrl` elements handle headers, footers, hyperlink fields, notes and stored
 automatic numbers. Drawing/text-box sublists use the same structured traversal
 as table cells, with independent hyperlink scope.

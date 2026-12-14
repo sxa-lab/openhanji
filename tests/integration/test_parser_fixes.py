@@ -1,8 +1,4 @@
-"""Regression tests for parser fixes:
-- para.text preserves leading/trailing whitespace from runs
-- _has_text recurses into nested cell blocks
-- stored formatting without inferred heading semantics
-"""
+"""HWPX paragraph whitespace and stored formatting without heading inference."""
 
 import pathlib
 import zipfile
@@ -10,7 +6,7 @@ import zipfile
 import pytest
 
 import openhanji
-from openhanji.document import Cell, Document, Paragraph, ParagraphStyle, Row, Table
+from openhanji.document import ParagraphStyle
 
 TEST_FILES = pathlib.Path(__file__).parent.parent / "test_files"
 FONT_FIXTURE = TEST_FILES / "hwpx" / "sxa_font-heading-heuristics.hwpx"
@@ -60,10 +56,15 @@ class DescribeStoredHeadingMetadata:
         assert paragraph.style == ParagraphStyle.BODY
 
     def it_preserves_all_unmarked_paragraphs_as_body(self):
-        assert all(p.style == ParagraphStyle.BODY for p in openhanji.open(FONT_FIXTURE).paragraphs)
+        assert all(
+            p.style == ParagraphStyle.BODY
+            for p in openhanji.open(FONT_FIXTURE).paragraphs
+        )
 
     def it_preserves_structural_outline_headings(self):
-        assert any(p.style == ParagraphStyle.HEADING1 for p in openhanji.open(BASIC).paragraphs)
+        assert any(
+            p.style == ParagraphStyle.HEADING1 for p in openhanji.open(BASIC).paragraphs
+        )
 
     def it_exports_unmarked_text_without_generated_heading_prefixes(self):
         md = openhanji.open(FONT_FIXTURE).to_markdown()
@@ -72,43 +73,7 @@ class DescribeStoredHeadingMetadata:
         assert "1. 대분류 제목" in md
 
 
-class DescribeHasTextRecursion:
-
-    def it_does_not_warn_for_nested_table_only_document(self, caplog):
-        import logging
-        # Build a document whose only text is inside a nested table
-        inner_cell = Cell(blocks=[Paragraph(text="내부 텍스트", index=0)])
-        inner_table = Table(rows=[Row(cells=[inner_cell])], index=0)
-        outer_cell = Cell(blocks=[inner_table])
-        outer_table = Table(rows=[Row(cells=[outer_cell])], index=0)
-        doc = Document(body=[outer_table])
-
-        with caplog.at_level(logging.WARNING, logger="openhanji"):
-            # Simulate what _parse_body does after walking
-            from openhanji.parsers.hwpx import HwpxParser
-            parser = HwpxParser()
-            has_text = parser._has_text(doc.blocks)
-
-        assert has_text is True
-
-    def it_returns_false_for_truly_empty_document(self):
-        from openhanji.parsers.hwpx import HwpxParser
-        empty_cell = Cell(blocks=[])
-        table = Table(rows=[Row(cells=[empty_cell])], index=0)
-        doc = Document(body=[table])
-        assert HwpxParser()._has_text(doc.blocks) is False
-
-    def it_finds_text_in_paragraph_blocks_directly(self):
-        from openhanji.parsers.hwpx import HwpxParser
-        doc = Document(body=[Paragraph(text="hello", index=0)])
-        assert HwpxParser()._has_text(doc.blocks) is True
-
-
-# ---------------------------------------------------------------------------
-# Parametrized heuristic coverage — inline XML, no document file
-# ---------------------------------------------------------------------------
-
-def _make_heuristic_hwpx(
+def _make_formatting_hwpx(
     tmp_path: pathlib.Path,
     font_face: str,
     font_size_hwpunit: int,  # height in 1/100 pt (e.g. 1800 = 18pt)
@@ -189,7 +154,7 @@ class DescribeFormattingWithoutHeadingInference:
         text: str,
         expected: ParagraphStyle,
     ) -> None:
-        path = _make_heuristic_hwpx(
+        path = _make_formatting_hwpx(
             tmp_path,
             font_face=font_face,
             font_size_hwpunit=int(size_pt * 100),

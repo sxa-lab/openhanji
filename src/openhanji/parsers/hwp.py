@@ -35,7 +35,6 @@ from openhanji.exceptions import (
     CorruptedFileError,
     NotSupportedError,
     OpenHanjiError,
-    ProtectedDocumentError,
     UnknownRecordError,
 )
 from openhanji.parsers.base import BaseParser
@@ -58,7 +57,13 @@ from openhanji.parsers.hwp_records import (
     text_tokens,
 )
 from openhanji.parsers.hwp_revisions import History, UnsupportedHistory, section_history
-from openhanji.parsers.hwp_support import Asset, DocInfo
+from openhanji.parsers.hwp_support import (
+    Asset,
+    DocInfo,
+    asset_compressed,
+    asset_paths,
+    validate_file_header,
+)
 from openhanji.parsers.hwpx_charts import validate_chart_cache
 from openhanji.parsers.numbering import NUMBER_FORMATS, format_auto_number
 
@@ -148,22 +153,7 @@ class HwpParser(BaseParser):
                     raise NotSupportedError("HWP container part count limit")
                 ctx = Context(self, ole)
                 header = ctx.read("FileHeader", False)
-                if len(header) != 256 or header[:32] != b"HWP Document File".ljust(
-                    32, b"\0"
-                ):
-                    raise CorruptedFileError("Invalid HWP FileHeader")
-                version, flags = struct.unpack_from("<II", header, 32)
-                if version >> 24 != 5 or (version >> 16) & 255 not in (0, 1):
-                    raise NotSupportedError(f"Unsupported HWP version: {version:08x}")
-                protection = flags & (
-                    (1 << 1) | (1 << 4) | (1 << 8) | (1 << 10) | (1 << 13)
-                )
-                if protection:
-                    raise ProtectedDocumentError(
-                        "Encrypted, DRM or private-security HWP is not supported"
-                    )
-                if flags >> 18:
-                    raise NotSupportedError("Unsupported HWP FileHeader flags")
+                version, flags = validate_file_header(header)
                 ctx.compressed = bool(flags & 1)
                 ctx.version = version
                 if flags & (1 << 14):
@@ -1602,25 +1592,16 @@ class Context:
             self.unsupported(node.record.context, "unsupported OLE storage/compression")
             return None
         stem = f"bin{entry.storage_id:04x}"
-        paths = [
-            "/".join(path)
-            for path in self.ole.listdir()
-            if len(path) == 2
-            and path[0].casefold() == "bindata"
-            and path[1].casefold().split(".")[0] == stem
-            and (
-                entry.extension is None
-                or path[1].casefold() == stem + "." + entry.extension
-            )
-        ]
+        filename = stem + ("." + entry.extension if entry.extension is not None else "")
+        paths = asset_paths(
+            self.ole.listdir(), filename, storage=entry.extension is None
+        )
         if len(paths) != 1:
             self.unsupported(node.record.context, "missing or ambiguous OLE stream")
             return None
         path = paths[0]
         if path not in self.asset_cache:
-            compressed = entry.compression == 1 or (
-                entry.compression == 0 and self.compressed
-            )
+            compressed = asset_compressed(entry, self.compressed)
             self.asset_cache[path] = self.read(path, compressed)
 
         def checkpoint() -> None:
@@ -1714,13 +1695,9 @@ class Context:
                 "unsupported linked/storage image; not fetched",
             )
             return image
-        paths = [
-            name
-            for name in self.ole.listdir()
-            if len(name) == 2
-            and name[0].casefold() == "bindata"
-            and name[1].casefold() == f"bin{entry.storage_id:04x}.{entry.extension}"
-        ]
+        paths = asset_paths(
+            self.ole.listdir(), f"bin{entry.storage_id:04x}.{entry.extension}"
+        )
         if not paths:
             self.unsupported(node.record.context, "missing embedded image stream")
             return image
@@ -1728,11 +1705,9 @@ class Context:
             self.unsupported(node.record.context, "unsupported asset compression")
             return image
         if self.parser.with_images:
-            path = "/".join(paths[0])
+            path = paths[0]
             if path not in self.asset_cache:
-                compressed = entry.compression == 1 or (
-                    entry.compression == 0 and self.compressed
-                )
+                compressed = asset_compressed(entry, self.compressed)
                 self.asset_cache[path] = self.read(path, compressed)
             image.data = self.asset_cache[path]
         return image

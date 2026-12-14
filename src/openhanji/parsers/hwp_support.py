@@ -3,15 +3,52 @@
 from __future__ import annotations
 
 import json
+import struct
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 
-from openhanji.exceptions import CorruptedFileError, NotSupportedError
+from openhanji.exceptions import (
+    CorruptedFileError,
+    NotSupportedError,
+    ProtectedDocumentError,
+)
 from openhanji.parsers.hwp_records import Reader, Record, decode_utf16
 from openhanji.parsers.hwp_revision_metadata import (
     link_revision_metadata,
     revision_metadata,
 )
+
+
+def validate_file_header(data: bytes) -> tuple[int, int]:
+    if len(data) != 256 or data[:32] != b"HWP Document File".ljust(32, b"\0"):
+        raise CorruptedFileError("Invalid HWP FileHeader")
+    version, flags = struct.unpack_from("<II", data, 32)
+    if version >> 24 != 5 or (version >> 16) & 255 not in (0, 1):
+        raise NotSupportedError(f"Unsupported HWP version: {version:08x}")
+    if flags & ((1 << 1) | (1 << 4) | (1 << 8) | (1 << 10) | (1 << 13)):
+        raise ProtectedDocumentError(
+            "Encrypted, DRM or private-security HWP is not supported"
+        )
+    if flags >> 18:
+        raise NotSupportedError("Unsupported HWP FileHeader flags")
+    return version, flags
+
+
+def asset_paths(
+    names: list[list[str]], filename: str, *, storage: bool = False
+) -> list[str]:
+    expected = filename.casefold()
+    stem = expected.split(".")[0]
+    return [
+        "/".join(name)
+        for name in names
+        if len(name) == 2
+        and name[0].casefold() == "bindata"
+        and (
+            name[1].casefold() == expected
+            or (storage and name[1].casefold().split(".")[0] == stem)
+        )
+    ]
 
 
 @dataclass(frozen=True)
@@ -20,6 +57,10 @@ class Asset:
     compression: int
     storage_id: int | None = None
     extension: str | None = None
+
+
+def asset_compressed(entry: Asset, document_compressed: bool) -> bool:
+    return entry.compression == 1 or (entry.compression == 0 and document_compressed)
 
 
 def asset(record: Record) -> Asset:

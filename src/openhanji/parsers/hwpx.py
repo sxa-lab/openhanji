@@ -189,6 +189,11 @@ class HwpxParser(BaseParser):
                 self._work_since_checkpoint = 0
                 self._check_cancelled()
 
+    def _reserve_metadata(self, size: int, message: str) -> None:
+        self._metadata_expansion_bytes += size
+        if self._metadata_expansion_bytes > self.max_document_bytes:
+            raise NotSupportedError(message)
+
     def _validate_archive(self, zf: zipfile.ZipFile) -> None:
         infos = zf.infolist()
         if len(infos) > self.max_parts:
@@ -319,7 +324,9 @@ class HwpxParser(BaseParser):
                             cache[path] = (None, 0)
                             continue
                         data, decoded_bytes, _ = decoded
-                        self._metadata_expansion_bytes += decoded_bytes
+                        self._reserve_metadata(
+                            decoded_bytes, "Chart metadata expansion byte limit"
+                        )
                         data["source_part"] = path + "/" + data["source_part"]
                         chart_root = ET.Element("chartSpace")
                     else:
@@ -400,9 +407,7 @@ class HwpxParser(BaseParser):
                 cost += len(
                     json.dumps(source_object, ensure_ascii=False).encode("utf-8")
                 )
-            self._metadata_expansion_bytes += cost
-            if self._metadata_expansion_bytes > self.max_document_bytes:
-                raise NotSupportedError("Chart metadata expansion byte limit")
+            self._reserve_metadata(cost, "Chart metadata expansion byte limit")
             if chart_data is not None and not chart_data["supported"]:
                 self._unsupported(
                     "Incomplete or unsupported chart cache",
@@ -575,13 +580,10 @@ class HwpxParser(BaseParser):
                                 "source_ref": self._source_locations[object_id],
                                 "ranges": ranges,
                             }
-                            self._metadata_expansion_bytes += len(
-                                json.dumps(annotation).encode("utf-8")
+                            self._reserve_metadata(
+                                len(json.dumps(annotation).encode("utf-8")),
+                                "Revision object metadata byte limit",
                             )
-                            if self._metadata_expansion_bytes > self.max_document_bytes:
-                                raise NotSupportedError(
-                                    "Revision object metadata byte limit"
-                                )
                             annotations.append(annotation)
                         next_merged = paragraph_next.get(
                             id(elem)
@@ -602,13 +604,10 @@ class HwpxParser(BaseParser):
                                 },
                                 revision={"ranges": end_ranges} if end_ranges else None,
                             )
-                            self._metadata_expansion_bytes += len(
-                                json.dumps(boundary.to_dict()).encode("utf-8")
+                            self._reserve_metadata(
+                                len(json.dumps(boundary.to_dict()).encode("utf-8")),
+                                "Revision paragraph-end metadata byte limit",
                             )
-                            if self._metadata_expansion_bytes > self.max_document_bytes:
-                                raise NotSupportedError(
-                                    "Revision paragraph-end metadata byte limit"
-                                )
                             self._paragraph_end_runs[id(elem)] = boundary
                         supported_markers.update(
                             id(child)
@@ -657,11 +656,10 @@ class HwpxParser(BaseParser):
                         and link.get("thread_status") in {"root", "resolved"}
                     ):
                         supported_markers.add(id(elem))
-                self._metadata_expansion_bytes += len(
-                    json.dumps(annotations[-1]).encode("utf-8")
+                self._reserve_metadata(
+                    len(json.dumps(annotations[-1]).encode("utf-8")),
+                    "HWPX annotation metadata byte limit",
                 )
-                if self._metadata_expansion_bytes > self.max_document_bytes:
-                    raise NotSupportedError("HWPX annotation metadata byte limit")
                 metadata = header_index.revision_metadata
                 reference = formatting_id if formatting else elem.get("TcId")
                 metadata_valid = True
@@ -841,13 +839,14 @@ class HwpxParser(BaseParser):
             header_index.numbering_source, self._checkpoint, self.max_text_units
         )
 
-        def reserve_numbering(annotation: dict[str, object]) -> None:
+        def reserve_annotation(
+            annotation: dict[str, object], feature: str = "numbering"
+        ) -> None:
             self._checkpoint()
-            self._metadata_expansion_bytes += len(
-                json.dumps(annotation).encode("utf-8")
+            self._reserve_metadata(
+                len(json.dumps(annotation).encode("utf-8")),
+                f"HWPX {feature} metadata byte limit",
             )
-            if self._metadata_expansion_bytes > self.max_document_bytes:
-                raise NotSupportedError("HWPX numbering metadata byte limit")
 
         body_index = 0
         context_annotations: list[dict[str, object]] | None = None
@@ -939,7 +938,7 @@ class HwpxParser(BaseParser):
                     section_path,
                     self._source_locations,
                     self._checkpoint,
-                    reserve=reserve_numbering,
+                    reserve=reserve_annotation,
                     paragraphs=numbering_paragraphs,
                     outline_ids=numbering_outlines,
                     has_revisions=bool(revision_paragraphs),
@@ -1101,11 +1100,10 @@ class HwpxParser(BaseParser):
                     ],
                 }
             )
-            self._metadata_expansion_bytes += len(
-                json.dumps(annotations[-1]).encode("utf-8")
+            self._reserve_metadata(
+                len(json.dumps(annotations[-1]).encode("utf-8")),
+                "HWPX comment metadata byte limit",
             )
-            if self._metadata_expansion_bytes > self.max_document_bytes:
-                raise NotSupportedError("HWPX comment metadata byte limit")
             if not supported:
                 self._unsupported(
                     "Unsupported extended memo structure; source XML retained",
@@ -1231,11 +1229,10 @@ class HwpxParser(BaseParser):
                         "source_ref": location,
                         "xml": ET.tostring(elem, encoding="unicode"),
                     }
-                    self._metadata_expansion_bytes += len(
-                        json.dumps(definition).encode("utf-8")
+                    self._reserve_metadata(
+                        len(json.dumps(definition).encode("utf-8")),
+                        "HWPX formatting metadata byte limit",
                     )
-                    if self._metadata_expansion_bytes > self.max_document_bytes:
-                        raise NotSupportedError("HWPX formatting metadata byte limit")
                     index.formatting_definitions.append(definition)
                 if tag == "fontface":
                     lang = (elem.get("lang") or "").upper()
@@ -2185,7 +2182,7 @@ class HwpxParser(BaseParser):
         bindata: Mapping[str, tuple[bytes, str]] | None,
         header_index: HeaderIndex | None,
     ) -> Drawing:
-        """Retain native ownership and source properties without rendering geometry."""
+        """Retain source ownership and properties without rendering geometry."""
         self._checkpoint()
         # Each property belongs to its nearest drawing only. Copying canonical
         # XML for the entire drawing would duplicate body text and every nested
@@ -2244,27 +2241,6 @@ class HwpxParser(BaseParser):
                 "properties": properties,
             },
         )
-
-    def _has_text(
-        self, blocks: list[Paragraph | Table | ImageRef | Drawing | Chart]
-    ) -> bool:
-        for block in blocks:
-            if isinstance(block, Paragraph) and block.text.strip():
-                return True
-            if isinstance(block, Chart) and (
-                block.data.get("title") or block.data.get("series")
-            ):
-                return True
-            if isinstance(block, Table):
-                for row in block.rows:
-                    for cell in row.cells:
-                        if self._has_text(cell.blocks):
-                            return True
-            if isinstance(block, Drawing) and (
-                self._has_text(block.children) or self._has_text(block.caption_blocks)
-            ):
-                return True
-        return False
 
     def _parse_image(
         self,
