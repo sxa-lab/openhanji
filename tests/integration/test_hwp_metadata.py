@@ -55,16 +55,46 @@ def test_malformed_optional_metadata_preserves_body(tmp_path, caplog):
         openhanji.open(p, strict=True)
 
 
-def test_unicode_metadata_title(tmp_path):
-    value = ("유니코드\0").encode("utf-16le")
+@pytest.mark.parametrize("title", ["OpenHanji", "제목 𠮷", ""])
+def test_unicode_metadata_fields_respect_their_declared_lengths(tmp_path, title):
+    def value(text):
+        raw = (text + "\0").encode("utf-16le")
+        return struct.pack("<I", len(raw) // 2) + raw
+
     props = summary_properties(
         [
             (1, 2, struct.pack("<H", 1200)),
-            (2, 31, struct.pack("<I", len(value) // 2) + value),
+            (2, 31, value(title)),
+            (3, 31, value("Copyright property of OpenHanji")),
+            (4, 31, value("OpenHanji")),
+            (14, 3, struct.pack("<I", 5)),
         ]
     )
     doc = openhanji.open(
         make_hwp(tmp_path / "a.hwp", assets={"\x05HwpSummaryInformation": props}),
         strict=True,
     )
-    assert doc.metadata.title == "유니코드"
+    assert doc.metadata.title == title
+    assert doc.metadata.subject == "Copyright property of OpenHanji"
+    assert doc.metadata.author == "OpenHanji"
+    assert doc.metadata.page_count == 5
+
+
+@pytest.mark.parametrize("kind,length", [(30, 100), (31, 50)])
+def test_metadata_string_cannot_consume_the_next_property(tmp_path, kind, length):
+    props = summary_properties(
+        [
+            (1, 2, struct.pack("<H", 1200)),
+            (2, kind, struct.pack("<I", length) + bytes(4)),
+            (4, 31, struct.pack("<I", 2) + "A\0".encode("utf-16le")),
+        ]
+    )
+    path = make_hwp(tmp_path / "a.hwp", assets={"\x05HwpSummaryInformation": props})
+    doc = openhanji.open(path)
+    assert doc.metadata.title is None
+    assert doc.to_text() == "한글 Hello"
+    assert any(
+        "malformed optional metadata" in d.message for d in doc.report.diagnostics
+    )
+    with pytest.raises(openhanji.UnknownRecordError):
+        openhanji.open(path, strict=True)

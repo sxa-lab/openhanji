@@ -11,7 +11,7 @@ import re
 import struct
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import olefile
@@ -1724,7 +1724,7 @@ class Context:
         name = "\x05HwpSummaryInformation"
         if not self.ole.exists(name):
             return meta
-        # Preflight before olefile's property decoder materializes the stream.
+        # Property offsets and string lengths are relative to this bounded section.
         data = self.read(name, False)
         try:
             r = Reader(data, name)
@@ -1746,11 +1746,32 @@ class Context:
                 raise CorruptedFileError("Invalid metadata section size/count")
             if count > self.parser.limits.records:
                 raise NotSupportedError("Metadata property count limit")
-            for i in range(count):
-                _, offset = struct.unpack_from("<II", data, section_offset + 8 + i * 8)
+            entries = [
+                struct.unpack_from("<II", data, section_offset + 8 + i * 8)
+                for i in range(count)
+            ]
+            offsets = sorted({offset for _, offset in entries} | {section_size})
+            bounds = dict(zip(offsets, offsets[1:]))
+            props: dict[int, object] = {}
+            for key, offset in entries:
                 if offset < 8 + count * 8 or offset > section_size - 4:
                     raise CorruptedFileError("Invalid metadata property offset")
-            props = self.ole.getproperties(name, convert_time=True)
+                property_reader = Reader(
+                    data[section_offset + offset : section_offset + bounds[offset]],
+                    name,
+                )
+                kind = property_reader.number("I")
+                if kind in {2, 3, 19}:
+                    props[key] = property_reader.number({2: "h", 3: "i", 19: "I"}[kind])
+                elif kind in {30, 31}:
+                    length = property_reader.number("I")
+                    raw = property_reader.take(length * 2 if kind == 31 else length)
+                    props[key] = raw.decode("utf-16le") if kind == 31 else raw
+                elif kind == 64:
+                    ticks = property_reader.number("Q")
+                    props[key] = datetime(1601, 1, 1, tzinfo=timezone.utc) + timedelta(
+                        microseconds=ticks // 10
+                    )
             codepage = props.get(1, 1200)
             if isinstance(codepage, int):
                 codepage &= 0xFFFF
