@@ -1,4 +1,4 @@
-"""Read bounded VtDataGrid caches from recognized legacy chart archives."""
+"""Read bounded VtDataGrid caches from binary chart archives."""
 
 from __future__ import annotations
 
@@ -87,7 +87,7 @@ class _Archive:
         return text
 
 
-def read_legacy_grid(
+def read_binary_grid(
     payload: bytes,
     *,
     max_points: int,

@@ -10,9 +10,9 @@ from collections.abc import Callable
 import olefile
 
 from openhanji.exceptions import CorruptedFileError, NotSupportedError
+from openhanji.parsers.binary_chart import read_binary_grid
 from openhanji.parsers.hwpx_charts import MAX_CHART_POINTS, ChartData, extract_chart
 from openhanji.parsers.hwpx_support import BoundedXmlBuilder, _strip_ns
-from openhanji.parsers.legacy_chart import read_legacy_grid
 
 _SIGNATURE = bytes.fromhex("d0cf11e0a1b11ae1")
 
@@ -65,7 +65,7 @@ def read_chart(
                         chunks.append(chunk)
                 if total != size:
                     raise CorruptedFileError("Truncated legacy chart stream")
-                data = read_legacy_grid(
+                data = read_binary_grid(
                     b"".join(chunks),
                     max_points=min(MAX_CHART_POINTS, max_elements),
                     checkpoint=checkpoint,

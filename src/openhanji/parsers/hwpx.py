@@ -74,6 +74,7 @@ from openhanji.parsers.hwpx_support import (
     _t_text,
     geometry_properties,
     local_properties,
+    select_chart_alternatives,
 )
 from openhanji.parsers.numbering import format_auto_number
 from openhanji.revisions import RevisionLimitError, split_revision_scope
@@ -935,6 +936,17 @@ class HwpxParser(BaseParser):
                             )
 
                 mark_source(section_xml, f"/{_strip_ns(section_xml.tag)}")
+                alternatives, inactive = select_chart_alternatives(
+                    section_xml, self._source_locations, section_path, self._checkpoint
+                )
+                for alternative in alternatives:
+                    reserve_annotation(alternative, "compatibility alternative")
+                numbering_paragraphs = [
+                    (element, owned)
+                    for element, owned in numbering_paragraphs
+                    if id(element) not in inactive
+                ]
+                revision_paragraphs.difference_update(inactive)
                 numbering_annotations = numbering_state.section(
                     section_xml,
                     section_path,
@@ -968,7 +980,12 @@ class HwpxParser(BaseParser):
                     memo_annotations,
                 )
                 document_comments.extend(a for a in annotations if "comment_id" in a)
-                annotations = context_annotations + annotations + numbering_annotations
+                annotations = (
+                    context_annotations
+                    + alternatives
+                    + annotations
+                    + numbering_annotations
+                )
                 if include_formatting:
                     annotations.extend(header_index.formatting_definitions)
                 context_annotations = []

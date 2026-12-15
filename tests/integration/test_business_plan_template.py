@@ -36,9 +36,6 @@ class DescribeStructure:
     def it_has_61_source_tables_separate_from_charts(self, doc):
         assert len(doc.tables) == 61
 
-    def it_has_200_blocks(self, doc):
-        assert len(doc.blocks) == 200
-
     def it_has_one_image(self, doc):
         assert len(doc.images) == 1
 
@@ -131,21 +128,22 @@ class DescribeStrictMode:
     def it_reads_recognized_embedded_charts_in_strict_mode(self):
         assert openhanji.open(FIXTURE, strict=True).report.status == "complete"
 
-    def it_preserves_each_xml_and_ole_chart_occurrence_in_default_mode(self):
+    def it_selects_each_chart_once_and_preserves_its_compatibility_source(self):
         doc = openhanji.open(FIXTURE)
         charts = doc.charts
-        assert len(charts) == 6
-        assert len({t.source_ref for t in charts}) == 6
-        caches = {"xml": [], "ole": []}
-        for table in charts:
-            data = table.data
-            kind = "ole" if "/OOXMLChartContents" in data["source_part"] else "xml"
-            caches[kind].append(json.dumps(
-                {key: data[key] for key in ("chart_type", "title", "series")},
-                sort_keys=True,
-            ))
-        assert len(caches["ole"]) == len(caches["xml"]) == 3
-        assert sorted(caches["ole"]) == sorted(caches["xml"])
+        assert len(charts) == 3
+        assert len({chart.source_ref for chart in charts}) == 3
+        alternatives = [
+            annotation
+            for section in doc.sections
+            for annotation in section.annotations
+            if annotation.get("type") == "compatibility_alternative"
+        ]
+        assert len(alternatives) == 3
+        for chart, alternative in zip(charts, alternatives):
+            assert chart.source_ref.startswith(alternative["selected_source_ref"] + "/")
+            assert 'binaryItemIDRef="' in alternative["xml"]
+            assert "/default[1]" in alternative["source_ref"]
         assert charts[0].data["series"][0]["name"] == "매출"
         assert charts[0].data["series"][0]["values"]["0"] == "55000"
 

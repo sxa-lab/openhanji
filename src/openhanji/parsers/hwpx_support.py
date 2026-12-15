@@ -445,3 +445,54 @@ def _geometry_integer(value: str, kind: str) -> int:
     if not minimum <= number <= maximum:
         raise ValueError
     return number
+
+
+def select_chart_alternatives(
+    root: ET.Element,
+    locations: dict[int, str],
+    source: str,
+    checkpoint: Callable[[], None],
+) -> tuple[list[dict[str, object]], set[int]]:
+    annotations: list[dict[str, object]] = []
+    inactive: set[int] = set()
+    namespace = "http://www.hancom.co.kr/hwpml/2011/paragraph"
+    chart_namespace = "http://www.hancom.co.kr/hwpml/2016/ooxmlchart"
+    for switch in list(root.iter()):
+        checkpoint()
+        if switch.tag != "{" + namespace + "}switch" or len(switch) != 2:
+            continue
+        case, default = switch
+        if (
+            case.tag != "{" + namespace + "}case"
+            or default.tag != "{" + namespace + "}default"
+            or case.get("{" + namespace + "}required-namespace") != chart_namespace
+            or len(case) != 1
+            or len(default) != 1
+        ):
+            continue
+        chart, ole = case[0], default[0]
+        if (
+            chart.tag != "{" + namespace + "}chart"
+            or ole.tag != "{" + namespace + "}ole"
+            or not chart.get("id")
+            or chart.get("id") != ole.get("id")
+        ):
+            continue
+        annotations.append(
+            {
+                "type": "compatibility_alternative",
+                "source": source,
+                "source_ref": locations[id(default)],
+                "selected_source_ref": locations[id(case)],
+                "required_namespace": chart_namespace,
+                "xml": ET.tostring(default, encoding="unicode"),
+            }
+        )
+        for element in default.iter():
+            checkpoint()
+            inactive.add(id(element))
+        # Locations are indexed before selection; following source paths stay stable.
+        switch.remove(default)
+    return annotations, inactive
+
+

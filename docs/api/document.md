@@ -137,7 +137,7 @@ category levels, formulas, source properties and explicit workbook relationships
 Incomplete caches remain on chart nodes with partial diagnostics. External
 workbook targets are recorded without fetching or evaluating them. Malformed
 relationship XML preserves available caches by default and fails in strict mode.
-Native charts support recognized embedded `OOXMLChartContents` and legacy
+HWP charts support recognized embedded `OOXMLChartContents` and legacy
 `Contents`/VtDataGrid archives; other layouts remain opaque. Original OLE bytes
 and source references remain available through resource extraction.
 

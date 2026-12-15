@@ -116,8 +116,8 @@ def test_old_contents_only_chart_is_preserved_as_unsupported(tmp_path):
         openhanji.open(path, strict=True)
 
 
-def test_legacy_grid_chart_preserves_source_payload_and_ownership(tmp_path):
-    from tests.unit.test_legacy_chart import grid
+def test_binary_grid_chart_preserves_source_payload_and_ownership(tmp_path):
+    from tests.unit.test_binary_chart import grid
 
     storage = tmp_path / "grid.cfb"
     write_ole(storage, {"Contents": grid()})
@@ -134,8 +134,8 @@ def test_legacy_grid_chart_preserves_source_payload_and_ownership(tmp_path):
     assert resource.references[0].source_ref == table.source_ref
 
 
-def test_corrupt_legacy_grid_keeps_body_and_strict_error(tmp_path):
-    from tests.unit.test_legacy_chart import grid
+def test_corrupt_binary_grid_keeps_body_and_strict_error(tmp_path):
+    from tests.unit.test_binary_chart import grid
 
     storage = tmp_path / "grid.cfb"
     write_ole(storage, {"Contents": grid()[:-1]})

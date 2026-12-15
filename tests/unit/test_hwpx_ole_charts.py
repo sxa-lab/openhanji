@@ -6,7 +6,7 @@ import openhanji
 from openhanji.exceptions import CorruptedFileError, ExtractionCancelledError
 from openhanji.parsers.hwpx import HwpxParser
 from tests.helpers.hwp_fixtures import write_ole
-from tests.unit.test_legacy_chart import grid
+from tests.unit.test_binary_chart import grid
 
 
 def document(tmp_path, content=None, *, repeated=False, manifest=True):
@@ -105,3 +105,45 @@ def test_ole_chart_cancellation_closes_archives_and_parser_is_reusable(
     assert archives and all(archive.fp is None for archive in archives)
     parser.cancelled = None
     assert parser.parse(path).charts
+
+
+@pytest.mark.parametrize("fallback_id", ["42", "43"])
+def test_chart_compatibility_alternative_is_one_source_occurrence(
+    tmp_path, fallback_id
+):
+    path, payload = document(tmp_path)
+    with zipfile.ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    parts["Contents/section0.xml"] = (
+        '<sec xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph">'
+        '<p><run><hp:switch><hp:case hp:required-namespace="'
+        'http://www.hancom.co.kr/hwpml/2016/ooxmlchart">'
+        '<hp:chart id="42" chartIDRef="Chart/chart1.xml"/></hp:case>'
+        f'<hp:default><hp:ole id="{fallback_id}" binaryItemIDRef="object"/>'
+        "</hp:default></hp:switch></run></p>"
+        "<p><run><t>Following paragraph</t></run></p></sec>"
+    ).encode()
+    parts["Chart/chart1.xml"] = (
+        b"<chartSpace><chart><plotArea><barChart><ser>"
+        b'<tx><v>Documents</v></tx><val><numLit><pt idx="0"><v>3.5</v></pt>'
+        b"</numLit></val></ser></barChart></plotArea></chart></chartSpace>"
+    )
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, raw in parts.items():
+            archive.writestr(name, raw)
+    doc = openhanji.open(path)
+    if fallback_id != "42":
+        assert len(doc.charts) == 2
+        return
+    assert len(doc.charts) == 1
+    assert doc.charts[0].source_ref == "/sec/p[0]/run[0]/switch[0]/case[0]/chart[0]"
+    assert doc.paragraphs[-1].source_ref == "/sec/p[1]"
+    alternatives = [
+        a
+        for a in doc.sections[0].annotations
+        if a["type"] == "compatibility_alternative"
+    ]
+    assert len(alternatives) == 1
+    assert 'binaryItemIDRef="object"' in alternatives[0]["xml"]
+    assert alternatives[0]["source_ref"] == "/sec/p[0]/run[0]/switch[0]/default[1]"
+    assert openhanji.load_resources(path)[0].payload == payload

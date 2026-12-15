@@ -3,7 +3,7 @@ import struct
 import pytest
 
 from openhanji.exceptions import CorruptedFileError, NotSupportedError
-from openhanji.parsers.legacy_chart import read_legacy_grid
+from openhanji.parsers.binary_chart import read_binary_grid
 
 
 def grid(values=None, rows=2, cols=2, collection_count=0):
@@ -50,8 +50,8 @@ def grid(values=None, rows=2, cols=2, collection_count=0):
     return data
 
 
-def test_legacy_data_grid_keeps_series_categories_and_finite_values():
-    result = read_legacy_grid(grid(), max_points=100, checkpoint=lambda: None)
+def test_binary_data_grid_keeps_series_categories_and_finite_values():
+    result = read_binary_grid(grid(), max_points=100, checkpoint=lambda: None)
     assert result["storage_format"] == "legacyDataGrid"
     assert result["chart_type"] == "" and result["chart_types"] == []
     assert result["series"][0]["name"] == "series"
@@ -61,43 +61,43 @@ def test_legacy_data_grid_keeps_series_categories_and_finite_values():
 
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf")])
-def test_legacy_grid_rejects_nonfinite_values(value):
+def test_binary_grid_rejects_nonfinite_values(value):
     with pytest.raises(CorruptedFileError):
-        read_legacy_grid(
+        read_binary_grid(
             grid([None, "s", "c", value]), max_points=100, checkpoint=lambda: None
         )
 
 
-def test_legacy_grid_checks_dimensions_before_allocation():
+def test_binary_grid_checks_dimensions_before_allocation():
     with pytest.raises(NotSupportedError):
-        read_legacy_grid(
+        read_binary_grid(
             grid(rows=65535, cols=65535), max_points=100, checkpoint=lambda: None
         )
 
 
-def test_legacy_grid_truncation_and_unknown_storage_are_distinct():
+def test_binary_grid_truncation_and_unknown_storage_are_distinct():
     assert (
-        read_legacy_grid(b"unrelated", max_points=100, checkpoint=lambda: None) is None
+        read_binary_grid(b"unrelated", max_points=100, checkpoint=lambda: None) is None
     )
     with pytest.raises(CorruptedFileError):
-        read_legacy_grid(grid()[:-1], max_points=100, checkpoint=lambda: None)
+        read_binary_grid(grid()[:-1], max_points=100, checkpoint=lambda: None)
 
 
-def test_legacy_grid_checkpoint_error_identity():
+def test_binary_grid_checkpoint_error_identity():
     error = RuntimeError("cancel")
 
     def stop():
         raise error
 
     with pytest.raises(RuntimeError) as exc:
-        read_legacy_grid(grid(), max_points=100, checkpoint=stop)
+        read_binary_grid(grid(), max_points=100, checkpoint=stop)
     assert exc.value is error
 
 
 @pytest.mark.parametrize("collection_count", [2, 3])
-def test_unverified_legacy_collection_layout_is_not_interpreted(collection_count):
+def test_unsupported_binary_collection_layout_is_not_interpreted(collection_count):
     assert (
-        read_legacy_grid(
+        read_binary_grid(
             grid(collection_count=collection_count),
             max_points=100,
             checkpoint=lambda: None,
@@ -117,7 +117,7 @@ def observed_grid(collection_header=3, **kwargs):
 
 def test_observed_grid_retains_slots_without_inventing_series_orientation():
     payload = observed_grid(values=[None, "name", "label", -0.0])
-    result = read_legacy_grid(payload, max_points=100, checkpoint=lambda: None)
+    result = read_binary_grid(payload, max_points=100, checkpoint=lambda: None)
     assert result is not None
     assert result["supported"] is False and result["series"] == []
     assert result["chart_type"] == "" and result["chart_types"] == []
@@ -155,7 +155,7 @@ def test_raw_grid_requires_sequential_observed_archive_prelude(mutation):
     else:
         payload[46:54] = b"Unknown\0"
     assert (
-        read_legacy_grid(bytes(payload), max_points=100, checkpoint=lambda: None)
+        read_binary_grid(bytes(payload), max_points=100, checkpoint=lambda: None)
         is None
     )
 
@@ -163,7 +163,7 @@ def test_raw_grid_requires_sequential_observed_archive_prelude(mutation):
 def test_raw_grid_retained_text_uses_chart_text_limit():
     from openhanji.parsers.hwpx_charts import validate_chart_cache
 
-    result = read_legacy_grid(observed_grid(), max_points=100, checkpoint=lambda: None)
+    result = read_binary_grid(observed_grid(), max_points=100, checkpoint=lambda: None)
     with pytest.raises(NotSupportedError, match="text unit"):
         validate_chart_cache(result, 3, lambda: None)
 
@@ -176,6 +176,7 @@ def test_raw_grid_survives_document_schema_exports_and_resource_ownership(
     from importlib.resources import files
 
     import jsonschema
+
     import openhanji
     from openhanji.exceptions import UnknownRecordError
     from tests.helpers.hwp_fixtures import write_ole
@@ -215,7 +216,7 @@ def test_raw_grid_survives_document_schema_exports_and_resource_ownership(
 def test_raw_grid_checks_point_budget_and_mid_grid_cancellation():
     payload = observed_grid()
     with pytest.raises(NotSupportedError, match="point limit"):
-        read_legacy_grid(payload, max_points=3, checkpoint=lambda: None)
+        read_binary_grid(payload, max_points=3, checkpoint=lambda: None)
     calls = 0
     error = RuntimeError("cancel during grid")
 
@@ -226,39 +227,39 @@ def test_raw_grid_checks_point_budget_and_mid_grid_cancellation():
             raise error
 
     with pytest.raises(RuntimeError) as exc:
-        read_legacy_grid(payload, max_points=100, checkpoint=checkpoint)
+        read_binary_grid(payload, max_points=100, checkpoint=checkpoint)
     assert exc.value is error
-    assert read_legacy_grid(payload, max_points=100, checkpoint=lambda: None)[
+    assert read_binary_grid(payload, max_points=100, checkpoint=lambda: None)[
         "stored_grid"
     ]
 
 
 def test_raw_grid_does_not_recover_partial_or_duplicate_objects():
     payload = observed_grid()
-    parsed = read_legacy_grid(payload, max_points=100, checkpoint=lambda: None)[
+    parsed = read_binary_grid(payload, max_points=100, checkpoint=lambda: None)[
         "stored_grid"
     ]
     broken = bytearray(payload)
     cells = parsed["cells"]
     struct.pack_into("<I", broken, cells[3]["offset"], cells[2]["object_id"])
     assert (
-        read_legacy_grid(bytes(broken), max_points=100, checkpoint=lambda: None) is None
+        read_binary_grid(bytes(broken), max_points=100, checkpoint=lambda: None) is None
     )
     broken = payload[: parsed["end_offset"] - 1]
     broken = broken[:32] + struct.pack("<I", len(broken) - 36) + broken[36:]
     with pytest.raises(CorruptedFileError, match="Truncated"):
-        read_legacy_grid(broken, max_points=100, checkpoint=lambda: None)
+        read_binary_grid(broken, max_points=100, checkpoint=lambda: None)
 
 
 def test_raw_grid_checks_metadata_budget_before_payload_hex_allocation():
     payload = observed_grid()
     with pytest.raises(NotSupportedError, match="metadata byte limit"):
-        read_legacy_grid(
+        read_binary_grid(
             payload, max_points=100, checkpoint=lambda: None, max_metadata_bytes=64
         )
-    expected = read_legacy_grid(payload, max_points=100, checkpoint=lambda: None)
+    expected = read_binary_grid(payload, max_points=100, checkpoint=lambda: None)
     assert (
-        read_legacy_grid(
+        read_binary_grid(
             payload, max_points=100, checkpoint=lambda: None, max_metadata_bytes=10000
         )
         == expected
