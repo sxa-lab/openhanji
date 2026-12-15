@@ -1,4 +1,4 @@
-"""Native ViewText ranges on the HWP UTF-16 source axis."""
+"""ViewText ranges on the HWP UTF-16 source axis."""
 
 from __future__ import annotations
 
@@ -37,9 +37,10 @@ class UnsupportedHistory(NotSupportedError):
 
 def _owned_paragraphs(
     roots: list[Node], checkpoint: Callable[[], None], reserve: Callable[[int], None]
-) -> tuple[list[Node], dict[str, str]]:
+) -> tuple[list[Node], dict[str, str], set[str]]:
     paragraphs: list[Node] = []
     following: dict[str, str] = {}
+    cell_joins: set[str] = set()
     pending: list[tuple[list[Node], Node | None]] = [(roots, None)]
     if any(node.record.tag != 66 for node in roots):
         raise UnsupportedHistory("non-paragraph history root")
@@ -53,8 +54,16 @@ def _owned_paragraphs(
             )
         previous: Node | None = None
         memo_body = False
+        table_body = False
         for node in siblings:
             checkpoint()
+            if (
+                node.record.tag == 77
+                and parent is not None
+                and parent.record.tag == 71
+                and control_id(parent.record.payload) == "tbl "
+            ):
+                table_body = True
             if parent is not None and parent.record.tag == 66:
                 if node.record.tag == 93:
                     if len(node.record.payload) != 4:
@@ -92,13 +101,20 @@ def _owned_paragraphs(
                         len(json.dumps({reference: next_reference}).encode("utf-8"))
                     )
                     following[reference] = next_reference
+                    if table_body:
+                        reserve(len(reference.encode("utf-8")))
+                        cell_joins.add(reference)
                 previous = node
             else:
                 # List headers and memo markers start distinct source owners.
                 previous = None
             if node.children:
                 pending.append((node.children, node))
-    return sorted(paragraphs, key=lambda node: node.record.offset), following
+    return (
+        sorted(paragraphs, key=lambda node: node.record.offset),
+        following,
+        cell_joins,
+    )
 
 
 def section_history(
@@ -115,7 +131,11 @@ def section_history(
     }
     result = History()
     merged_paragraphs: set[str] = set()
-    paragraphs, result.next_paragraph = _owned_paragraphs(roots, checkpoint, reserve)
+    deleted_paragraphs: set[str] = set()
+    empty_body_paragraphs: set[str] = set()
+    paragraphs, result.next_paragraph, cell_joins = _owned_paragraphs(
+        roots, checkpoint, reserve
+    )
 
     def poll() -> bool:
         checkpoint()
@@ -156,9 +176,12 @@ def section_history(
                 raise UnsupportedHistory("unknown history paragraph record")
         declared_units = struct.unpack_from("<I", node.record.payload)[0] & 0x7FFFFFFF
         if position == 0 and declared_units == 1:
-            # Empty native paragraphs may omit PARA_TEXT but still own a terminator.
+            # Empty HWP paragraphs may omit PARA_TEXT but still own a terminator.
             tokens.append((0, TextToken("", 0, 1, 13)))
             position = 1
+        if node.record.level == 0 and len(tokens) == 1 and tokens[0][1].code == 13:
+            reserve(len(node.record.context.encode("utf-8")))
+            empty_body_paragraphs.add(node.record.context)
         boundaries = {p for p, _ in tokens} | {position}
         if position != declared_units and not (position == 0 and declared_units <= 1):
             raise UnsupportedHistory("history paragraph text count mismatch")
@@ -273,6 +296,7 @@ def section_history(
         result.paragraphs[node.record.context] = segments
         segment_index = 0
         control_counts: dict[str, int] = {}
+        wholly_deleted = bool(tokens)
         for token_index, (position, token) in enumerate(tokens):
             if token_index % 1024 == 0:
                 checkpoint()
@@ -286,6 +310,16 @@ def section_history(
                 and segments[segment_index][0] <= position
                 else None
             )
+            if token.control not in {None, "secd", "cold"}:
+                wholly_deleted = False
+            if (token.text or token.code == 13) and not (
+                token_revision is not None
+                and any(
+                    entry["kind"] == "delete"
+                    for entry in cast(list[dict[str, object]], token_revision["ranges"])
+                )
+            ):
+                wholly_deleted = False
             if token.code == 13 and token_revision is not None:
                 result.ends[node.record.context] = token_revision
             elif token.code == 11 and token.control in {"tbl ", "gso "}:
@@ -297,9 +331,12 @@ def section_history(
                 control_counts[name] = ordinal + 1
                 if token_revision is not None:
                     result.objects[candidates[ordinal].record.context] = token_revision
+        if wholly_deleted:
+            deleted_paragraphs.add(node.record.context)
     if not any(item["ranges"] for item in result.annotations):
         raise UnsupportedHistory("no verified revision ranges")
     expected_merged: set[str] = set()
+    optional_merged: set[str] = set()
     for reference, revision in result.ends.items():
         checkpoint()
         following = result.next_paragraph.get(reference)
@@ -307,9 +344,19 @@ def section_history(
             entry["kind"] == "delete"
             for entry in cast(list[dict[str, object]], revision["ranges"])
         ):
-            expected_merged.add(following)
-    if expected_merged != merged_paragraphs:
-        mismatch = min(expected_merged ^ merged_paragraphs)
+            # Hancom can omit the merged flag for cell joins or empty body targets.
+            if (
+                reference in deleted_paragraphs
+                or reference in cell_joins
+                or following in empty_body_paragraphs
+            ):
+                optional_merged.add(following)
+            else:
+                expected_merged.add(following)
+    missing = expected_merged - merged_paragraphs
+    unexpected = merged_paragraphs - expected_merged - optional_merged
+    if missing or unexpected:
+        mismatch = min(missing | unexpected)
         raise UnsupportedHistory(
             f"{mismatch}: inconsistent merged paragraph ownership or boundary"
         )

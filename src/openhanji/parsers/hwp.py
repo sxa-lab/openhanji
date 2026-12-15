@@ -168,7 +168,7 @@ class HwpParser(BaseParser):
                 ctx.version = version
                 if flags & (1 << 14):
                     ctx.unsupported(
-                        "FileHeader", "native revision history is partially supported"
+                        "FileHeader", "HWP revision history is partially supported"
                     )
                 ctx.docinfo = ctx.read("DocInfo", ctx.compressed)
                 # Validate even currently uninterpreted DocInfo records.
@@ -275,7 +275,7 @@ class HwpParser(BaseParser):
                             ctx.total_bytes = history_metadata_start
                             ctx.unsupported(
                                 history_name,
-                                f"unsupported native history: {exc}; BodyText retained",
+                                f"unsupported HWP history: {exc}; BodyText retained",
                             )
                         else:
                             roots = history_roots

@@ -1,4 +1,4 @@
-"""Native text history retains source positions and projects verified ranges."""
+"""HWP text history retains source positions and projects verified ranges."""
 
 import json
 import struct
@@ -44,7 +44,9 @@ def test_native_section_history_preserves_source_and_projects_views(tmp_path):
     assert (ranges[0]["start"], ranges[0]["end"]) == (0, 3)
     assert "id" not in ranges[0]
     schema = json.loads(
-        (Path(openhanji.__file__).parent / "schemas/document-v2.schema.json").read_text()
+        (
+            Path(openhanji.__file__).parent / "schemas/document-v2.schema.json"
+        ).read_text()
     )
     jsonschema.validate(json.loads(before), schema)
     assert doc.to_json(schema_version=2) == before
@@ -68,7 +70,7 @@ def test_unverified_native_history_keeps_existing_body_source(
     doc = openhanji.open(tracked_document(tmp_path, ranges=ranges, history=history))
     assert doc.sections[0].source_path == "BodyText/Section0"
     assert doc.to_text() == "new"
-    assert any("native history" in d.message for d in doc.report.diagnostics)
+    assert any("HWP history" in d.message for d in doc.report.diagnostics)
 
 
 def test_native_ranges_keep_utf16_positions_around_surrogate_pairs(tmp_path):
@@ -260,7 +262,8 @@ def test_native_deleted_picture_keeps_source_occurrence(tmp_path):
     assert len(list(doc._revision_projection("original").iter_images())) == 1
 
 
-def test_native_revisions_join_paragraphs_within_the_same_cell(tmp_path):
+@pytest.mark.parametrize("merged", [False, True])
+def test_native_revisions_join_paragraphs_within_the_same_cell(tmp_path, merged):
     from openhanji.parsers.hwp_records import records
     from tests.helpers.hwp_fixtures import anchor, table
 
@@ -268,15 +271,24 @@ def test_native_revisions_join_paragraphs_within_the_same_cell(tmp_path):
         "oldnew\r",
         [(0, 3, 0x11000001), (3, 6, 0x10000002), (6, 7, 0x11000001)],
         2,
-    ) + merged_paragraph("tail\r", 2)
-    cell_table = bytearray(table([(0, 0, 1, 1, content)], 1, 1))
+    ) + (merged_paragraph if merged else paragraph)("tail\r", 2)
+    cell_table = bytearray(
+        table(
+            [(0, 0, 1, 1, content), (1, 0, 1, 1, paragraph("neighbor\r", 2))],
+            1,
+            2,
+        )
+    )
     list_header = next(r for r in records(bytes(cell_table), "fixture") if r.tag == 72)
     struct.pack_into("<H", cell_table, list_header.offset + 4, 2)
     source = paragraph(anchor("tbl ") + b"\r\0") + bytes(cell_table)
     doc = openhanji.open(history_archive(tmp_path, source))
-    assert doc.to_text() == "newtail"
-    assert doc.to_text(revision_view="original") == "old\ntail"
+    assert doc.to_text() == "newtail\tneighbor"
+    assert doc.to_text(revision_view="original") == "old\ntail\tneighbor"
     assert doc.tables[0].rows[0].cells[0].text == "oldnew\ntail"
+    for view in ["final", "original"]:
+        cells = doc._revision_projection(view).tables[0].rows[0].cells
+        assert cells[1].text == "neighbor"
 
 
 def test_native_empty_paragraph_retains_its_implicit_revised_terminator(tmp_path):
@@ -388,6 +400,24 @@ def merged_paragraph(text, level=0):
     data = bytearray(paragraph(text, level))
     struct.pack_into("<H", data, 4 + 22, 1)
     return bytes(data)
+
+
+@pytest.mark.parametrize("prefix", ["", "kept"])
+@pytest.mark.parametrize("following", ["", "following"])
+def test_native_deleted_paragraph_without_merged_successor(tmp_path, prefix, following):
+    text = prefix + "removed\r"
+    source = range_paragraph(text, [(len(prefix), len(text), 0x11000001)])
+    source += paragraph(following + "\r")
+    doc = openhanji.open(history_archive(tmp_path, source, body=following + "\r"))
+    if prefix and following:
+        assert doc.sections[0].source_path == "BodyText/Section0"
+    else:
+        assert doc.sections[0].source_path == "ViewText/Section0"
+        before = doc.to_json(schema_version=2)
+        assert doc.to_text() == prefix + following
+        expected = prefix + "removed" + ("\n" + following if following else "")
+        assert doc.to_text(revision_view="original") == expected
+        assert doc.to_json(schema_version=2) == before
 
 
 def test_native_merged_flag_requires_a_same_owner_deleted_terminator(tmp_path):

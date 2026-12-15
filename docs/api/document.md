@@ -64,7 +64,7 @@ stored one-based value; `shape_reference_raw` preserves that value. Unknown fiel
 remain raw. Calendar components have no inferred time zone, and these links do
 not establish author history or historical formatting snapshots.
 
-For demonstrated tracked native sections, the adapter reads validated `ViewText`
+For HWP sections whose revision ranges and owners pass validation, the adapter reads `ViewText`
 and retains source text, tables, pictures, comment bodies and formatting ranges.
 Schema 2 preserves source ownership and annotations. Schema 1 omits rich metadata
 and projects notes and supported chart caches into readable content.
@@ -73,22 +73,22 @@ and projects notes and supported chart caches into readable content.
 changing source nodes. The default remains `"final"`. Stored formatting history is
 retained without reconstructing or applying historical snapshots.
 
-Native run ranges carry `kind`, `change_id`, `source_ref` and half-open UTF-16
+HWP run ranges carry `kind`, `change_id`, `source_ref` and half-open UTF-16
 `start`/`end` positions. Whole-object annotations refer to their owned source nodes;
-paragraph terminators support joins only within the same source owner. Empty native
+paragraph terminators support joins only within the same source owner. Empty HWP
 paragraphs may store an implicit terminator through their declared character count.
 Exact `PARA_RANGE_TAG` payloads and decoded coordinates remain in
 `native_range_record` annotations, including formatting-only ranges. HWPX marker
-IDs and time zones are never invented. The native `hide` flag is retained separately;
+IDs and time zones are never invented. The HWP `hide` flag is retained separately;
 readable final/original projections follow insertion/deletion kind.
 
-A native history section is selected after its ranges and paragraph owners validate.
+An HWP history section is selected after its ranges and paragraph owners validate.
 Unknown kinds/owners, conflicting merged flags, unresolved references, control coverage beyond recognized
 whole-object slots and invalid endpoints keep `BodyText` with a specific diagnostic.
 Range metadata is charged incrementally before hexadecimal payloads and decoded
 range lists grow. Discarded unsupported-history metadata does not consume the
 `BodyText` fallback budget; already-read source bytes remain charged.
-Resource-limit and cancellation failures propagate. Native tracking remains partial;
+Resource-limit and cancellation failures propagate. HWP tracking remains partial;
 strict parsing rejects its unimplemented fields. Revision-dependent numbering remains
 unresolved.
 
