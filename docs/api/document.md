@@ -112,14 +112,23 @@ spellings are retained and identified by `unsigned_coordinates`, without guessin
 negative placement. Invalid fields remain under `unparsed` with partial/strict
 diagnostics. Missing fields do not inherit guessed values from a parent group.
 
-Native ellipse members with one verified text-list header, a matching signed
-32-bit paragraph count and paragraphs before the ellipse definition expose those
-stored paragraphs in `Drawing.children`. Paragraph APIs, schema 2 and readable
-exports include them in the existing drawing projection. Geometry stays opaque,
-raw records remain available and strict mode still rejects the unsupported member.
-Missing, duplicate, truncated or inconsistent list boundaries keep the text raw.
-The same eligibility rule governs memo-number checks; this does not establish
-comment-body associations inside ellipses.
+HWP ellipse definitions with the documented 60-byte layout expose
+`center`, `axis1`, `axis2`, `start1`, `end1`, `start2` and `end2` as stored signed
+coordinate pairs in `Drawing.geometry`. HWPX exposes the corresponding direct
+point elements using the same keys. These local points remain separate from
+stored display dimensions and anchor offsets; no ellipse rendering or matrix
+composition is performed. HWP source records remain available.
+
+An HWP ellipse text list requires one header, a matching signed 32-bit paragraph
+count and paragraphs before the ellipse definition. Its paragraphs belong to
+`Drawing.children` and participate in paragraph APIs and readable exports.
+An ellipse with a supported definition and text has kind `textbox`; one without
+text has kind `shape`.
+Arc flags, extended definitions and unknown children retain an unsupported member
+with diagnostics. A text list that satisfies the header, paragraph-count and ordering checks can still expose
+text from such a member. Missing, duplicate, truncated or inconsistent list
+boundaries keep the text raw. Memo-number checks use the same ownership rule;
+comment-body associations inside ellipses remain unresolved.
 
 ### Body ordering
 
@@ -424,7 +433,7 @@ memo body numbers and explicit numbered endpoints in section paragraphs and
 table cells. Cell anchors retain distinct source owners even when bodies are
 stored alongside section paragraphs. Author values stored in the command, including empty
 names, are retained. Duplicate-number checks include parsed notes, captions,
-text boxes, verified ellipse text lists, headers and footers. Headers/footers parsed without inline anchors
+text boxes, ellipse text lists with matching header and paragraph counts, headers and footers. Headers/footers parsed without inline anchors
 still compete for bodies; unparsed unanchored notes/drawings remain opaque.
 Other nested HWP anchors have unresolved ownership and
 cannot claim those bodies or establish cross-region replies. Unclaimed HWP memo bodies

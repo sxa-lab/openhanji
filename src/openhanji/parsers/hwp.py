@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from functools import (
+    partial,
+)
 import codecs
 import json
 import logging
@@ -43,7 +46,14 @@ from openhanji.parsers.fields import hyperlink_command_target, native_field_name
 from openhanji.parsers.hwp_charts import read_chart
 from openhanji.parsers.hwp_comments import NativeComments, memo_number
 from openhanji.parsers.hwp_distribution import decode_distribution
-from openhanji.parsers.hwp_drawing_text import ellipse_text_list
+from openhanji.parsers.hwp_drawing_text import (
+    arc_geometry,
+    drawing_text_list,
+    ellipse_geometry,
+    line_geometry,
+    polygon_geometry,
+    rectangle_geometry,
+)
 from openhanji.parsers.hwp_numbering import HwpNumberingState
 from openhanji.parsers.hwp_records import (
     Limits,
@@ -398,14 +408,10 @@ class Context:
         )
 
     def reserve_history(self, size: int) -> None:
-        self.total_bytes += size
-        if self.total_bytes > self.parser.limits.document_bytes:
-            raise NotSupportedError("HWP revision metadata byte limit")
+        self.reserve_metadata(size, "HWP revision metadata byte limit")
 
     def reserve_comment_metadata(self, size: int) -> None:
-        self.total_bytes += size
-        if self.total_bytes > self.parser.limits.document_bytes:
-            raise NotSupportedError("HWP comment metadata byte limit")
+        self.reserve_metadata(size, "HWP comment metadata byte limit")
 
     def unsupported(self, context: str, message: str) -> None:
         if self.parser.strict:
@@ -1347,7 +1353,11 @@ class Context:
                     self.drawing_component(child, section, (width, height), root=True)
                 )
             elif child.record.tag == 66:
-                captions.extend(self.paragraph(child, section, fields))
+                captions.extend(
+                    self.paragraph(
+                        child, section, fields
+                    )
+                )
             elif child.record.tag == 72:
                 Reader(child.record.payload, child.record.context).take(8)
             else:
@@ -1449,7 +1459,8 @@ class Context:
             "$ole",
         }
         if name not in geometry_types or (
-            name not in content_types | {"$ole"} and self.parser.strict
+            name not in content_types | {"$ole", "$ell", "$lin", "$arc", "$pol"}
+            and self.parser.strict
         ):
             return self.unknown_drawing_component(node, name)
         if root and node.record.payload[:4] == node.record.payload[4:8]:
@@ -1520,19 +1531,55 @@ class Context:
                     return [chart]
         if name not in content_types:
             children: list[Block] = []
-            if name == "$ell":
-                paragraphs = ellipse_text_list(
+            paragraphs = drawing_text_list(
+                node, lambda: check_cancelled(self.parser._poll_cancellation)
+            )
+            if paragraphs is not None:
+                text_fields: list[FieldState] = []
+                for paragraph in paragraphs:
+                    children.extend(
+                        self.paragraph(
+                            paragraph, section, text_fields,
+                        )
+                    )
+                if text_fields:
+                    self.unsupported(
+                        node.record.context,
+                        "unterminated field span in drawing text",
+                    )
+            geometry_decoders: dict[
+                str, Callable[[Node, Callable[[], None]], dict[str, object] | None]
+            ] = {
+                "$ell": ellipse_geometry,
+                "$lin": line_geometry,
+                "$arc": arc_geometry,
+                "$pol": partial(
+                    polygon_geometry, reserve_metadata=self.reserve_metadata
+                ),
+            }
+            decode_geometry = geometry_decoders.get(name)
+            if decode_geometry is not None:
+                points = decode_geometry(
                     node, lambda: check_cancelled(self.parser._poll_cancellation)
                 )
-                if paragraphs is not None:
-                    text_fields: list[FieldState] = []
-                    for paragraph in paragraphs:
-                        children.extend(self.paragraph(paragraph, section, text_fields))
-                    if text_fields:
-                        self.unsupported(
-                            node.record.context,
-                            "unterminated field span in drawing text",
+                if points is not None:
+                    geometry.update(points)
+                    size = fallback_size if root else (width, height)
+                    return [
+                        Drawing(
+                            kind="textbox" if children else "shape",
+                            geometry=geometry,
+                            children=children,
+                            width=size[0],
+                            height=size[1],
+                            source_ref=node.record.context,
+                            source_properties={
+                                "control_id": name,
+                                "raw_records": self.raw_records(node),
+                            },
+                            index=self.next_index(),
                         )
+                    ]
             return self.unknown_drawing_component(
                 node, name, geometry, children=children
             )
@@ -1555,7 +1602,11 @@ class Context:
                 image.geometry.update(geometry)
                 blocks.append(image)
             elif name == "$rec" and tag == 66:
-                blocks.extend(self.paragraph(child, section, fields))
+                blocks.extend(
+                    self.paragraph(
+                            child, section, fields
+                        )
+                )
             elif name == "$rec" and tag == 72:
                 Reader(child.record.payload, child.record.context).take(8)
             elif name == "$rec" and tag == 79:
@@ -1581,6 +1632,29 @@ class Context:
         if name == "$pic" and pictures != 1:
             raise CorruptedFileError(f"{node.record.context}: missing picture record")
         if name in {"$con", "$rec"}:
+            source_properties: dict[str, object] = {
+                "control_id": name,
+                "payload_hex": node.record.payload.hex(),
+            }
+            definitions = [child for child in node.children if child.record.tag == 79]
+            if name == "$rec" and definitions:
+                source_properties["raw_records"] = [
+                    record
+                    for child in definitions
+                    for record in self.raw_records(child)
+                ]
+                points = (
+                    rectangle_geometry(definitions[0].record.payload)
+                    if len(definitions) == 1 and not definitions[0].children
+                    else None
+                )
+                if points is not None:
+                    geometry.update(points)
+                else:
+                    self.unsupported(
+                        node.record.context,
+                        "unsupported rectangle geometry; raw records preserved",
+                    )
             return [
                 Drawing(
                     kind="group" if name == "$con" else "textbox",
@@ -1589,10 +1663,7 @@ class Context:
                     width=size[0],
                     height=size[1],
                     source_ref=node.record.context,
-                    source_properties={
-                        "control_id": name,
-                        "payload_hex": node.record.payload.hex(),
-                    },
+                    source_properties=source_properties,
                     index=self.next_index(),
                 )
             ]
@@ -1834,3 +1905,9 @@ class Context:
         ):
             self.unsupported(name, "unsupported or malformed optional metadata")
         return meta
+
+
+    def reserve_metadata(self, size: int, message: str) -> None:
+        self.total_bytes += size
+        if self.total_bytes > self.parser.limits.document_bytes:
+            raise NotSupportedError(message)

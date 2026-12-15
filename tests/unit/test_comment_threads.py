@@ -139,7 +139,7 @@ def native_archive(
         paragraph(text + b"\r\0") + field(7, 1) + field(8, 1 if duplicate_number else 2)
     )
     if other_owner:
-        level = 3 if other_owner in {"textbox", "ellipse"} else 2
+        level = 3 if other_owner in {"textbox", "ellipse", "arc", "polygon"} else 2
         content = paragraph(
             anchor("%%me", 3) + b"x\0" + end(other_number) + b"\r\0", level
         ) + field(9, other_number, level + 1)
@@ -161,13 +161,21 @@ def native_archive(
             )
         elif other_owner == "textbox":
             body += drawing(textbox_component(content, level=2, root=True))
-        elif other_owner == "ellipse":
+        elif other_owner in {"ellipse", "arc", "polygon"}:
+            shape, tag, payload = {
+                "ellipse": ("$ell", 80, bytes(60)),
+                "arc": ("$arc", 81, bytes(25)),
+                "polygon": (
+                    "$pol", 82,
+                    struct.pack("<I8iI", 4, 0, 0, 100, 0, 100, 100, 0, 0, 0),
+                ),
+            }[other_owner]
             body += drawing(
                 shape_component(
-                    "$ell",
+                    shape,
                     record(72, struct.pack("<iI", 1, 0) + bytes(25), 3)
                     + content
-                    + record(80, bytes(60), 3),
+                    + record(tag, payload, 3),
                     root=True,
                 )
             )
@@ -501,7 +509,9 @@ def test_duplicate_native_cell_numbers_leave_bodies_unclaimed(tmp_path):
         openhanji.open(path, strict=True)
 
 
-@pytest.mark.parametrize("owner", ["note", "caption", "textbox", "ellipse"])
+@pytest.mark.parametrize(
+    "owner", ["note", "caption", "textbox", "ellipse", "arc", "polygon"]
+)
 def test_native_duplicate_memo_numbers_in_other_parsed_owners_do_not_claim_bodies(
     tmp_path, owner
 ):
@@ -518,7 +528,7 @@ def test_native_duplicate_memo_numbers_in_other_parsed_owners_do_not_claim_bodie
     jsonschema.validate(json.loads(doc.to_json(schema_version=2)), SCHEMA)
 
 
-@pytest.mark.parametrize("owner", ["note", "ellipse"])
+@pytest.mark.parametrize("owner", ["note", "ellipse", "arc", "polygon"])
 def test_unparsed_native_control_does_not_compete_for_section_comment_bodies(
     tmp_path, owner
 ):
@@ -852,9 +862,10 @@ def test_long_reply_graphs_remain_iterative_and_explicitly_bounded(cyclic):
         assert ("parent_ref" in comment) == (expected == "resolved")
 
 
-def test_native_textbox_comment_has_its_own_body_and_owner(tmp_path):
+@pytest.mark.parametrize("owner", ["textbox", "ellipse", "arc", "polygon"])
+def test_native_drawing_comment_has_its_own_body_and_owner(tmp_path, owner):
     doc = openhanji.open(
-        native_archive(tmp_path, other_owner="textbox", other_number=3), strict=True
+        native_archive(tmp_path, other_owner=owner, other_number=3), strict=True
     )
     comments = {c["comment_id"]: c for c in doc.iter_comments()}
     assert comments["9"]["text"] == "Drawing memo"

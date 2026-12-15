@@ -1046,6 +1046,56 @@
           "items": {
             "type": "string"
           }
+        },
+        "start": {
+          "$ref": "#/$defs/geometry/properties/offset"
+        },
+        "end": {
+          "$ref": "#/$defs/geometry/properties/offset"
+        },
+        "line_flags": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "point0": {
+          "$ref": "#/$defs/geometry/properties/offset"
+        },
+        "point1": {
+          "$ref": "#/$defs/geometry/properties/offset"
+        },
+        "point2": {
+          "$ref": "#/$defs/geometry/properties/offset"
+        },
+        "point3": {
+          "$ref": "#/$defs/geometry/properties/offset"
+        },
+        "center": {
+          "$ref": "#/$defs/geometry/properties/offset"
+        },
+        "axis1": {
+          "$ref": "#/$defs/geometry/properties/offset"
+        },
+        "axis2": {
+          "$ref": "#/$defs/geometry/properties/offset"
+        },
+        "start1": {
+          "$ref": "#/$defs/geometry/properties/offset"
+        },
+        "end1": {
+          "$ref": "#/$defs/geometry/properties/offset"
+        },
+        "start2": {
+          "$ref": "#/$defs/geometry/properties/offset"
+        },
+        "end2": {
+          "$ref": "#/$defs/geometry/properties/offset"
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/geometry/properties/offset"
+          }
         }
       },
       "required": [

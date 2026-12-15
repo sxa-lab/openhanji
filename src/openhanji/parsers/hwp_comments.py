@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from openhanji.document import Chart, Drawing, ImageRef, Paragraph, Run, Section, Table
 from openhanji.parsers.comments import resolve_threads
-from openhanji.parsers.hwp_drawing_text import ellipse_text_list
+from openhanji.parsers.hwp_drawing_text import drawing_text_list
 from openhanji.parsers.hwp_records import Reader, control_id, text_tokens
 
 if TYPE_CHECKING:
@@ -225,9 +225,10 @@ class NativeComments:
             component = pending.pop()
             self.checkpoint()
             kind = control_id(component.record.payload)
-            if kind == "$ell":
-                for paragraph in ellipse_text_list(component, self.checkpoint) or []:
-                    yield paragraph, None
+            paragraphs = drawing_text_list(component, self.checkpoint)
+            if paragraphs is not None:
+                for paragraph in paragraphs:
+                    yield paragraph, component.record.context
                 continue
             for child in component.children:
                 self.checkpoint()

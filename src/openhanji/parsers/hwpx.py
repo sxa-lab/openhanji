@@ -373,7 +373,9 @@ class HwpxParser(BaseParser):
             chart_data, cost = cache[path]
             original_attributes = dict(elem.attrib)
             if chart_data is not None:
-                geometry, issues = geometry_properties(elem, self._checkpoint)
+                geometry, issues = geometry_properties(
+                    elem, self._checkpoint, self._reserve_metadata
+                )
                 for issue in issues:
                     self._unsupported(
                         f"Unsupported HWPX chart geometry: {issue}",
@@ -1515,7 +1517,7 @@ class HwpxParser(BaseParser):
                 body.append(self._parse_drawing(child, index, bindata, header_index))
                 index += 1
             elif tag in _INLINE_OBJECT_TAGS:
-                image = self._parse_image(child, index, bindata)
+                image = self._parse_image(child, index, bindata, header_index)
                 if image:
                     body.append(image)
                     index += 1
@@ -1911,7 +1913,7 @@ class HwpxParser(BaseParser):
                         blocks.append(table)
                 elif tag in _INLINE_OBJECT_TAGS:
                     flush_paragraph()
-                    image = self._parse_image(child, 0, bindata)
+                    image = self._parse_image(child, 0, bindata, header_index)
                     if image:
                         blocks.append(image)
                 elif tag not in _SKIP_TAGS:
@@ -2221,7 +2223,9 @@ class HwpxParser(BaseParser):
             or any(_strip_ns(child.tag) == "drawText" for child in elem)
             else "shape"
         )
-        geometry, issues = geometry_properties(elem, self._checkpoint)
+        geometry, issues = geometry_properties(
+            elem, self._checkpoint, self._reserve_metadata
+        )
         for issue in issues:
             self._unsupported(f"Unsupported HWPX drawing geometry: {issue}")
         return Drawing(
@@ -2250,11 +2254,14 @@ class HwpxParser(BaseParser):
         elem: ET.Element,
         index: int,
         bindata: Mapping[str, tuple[bytes, str]] | None = None,
+        header_index: HeaderIndex | None = None,
     ) -> ImageRef | None:
-        geometry, issues = geometry_properties(elem, self._checkpoint)
+        geometry, issues = geometry_properties(
+            elem, self._checkpoint, self._reserve_metadata
+        )
         for issue in issues:
             self._unsupported(f"Unsupported HWPX image geometry: {issue}")
-        captions = self._caption_blocks(elem, bindata, None)
+        captions = self._caption_blocks(elem, bindata, header_index)
         caption = (
             Cell(blocks=captions).text.strip()
             or elem.get("caption")

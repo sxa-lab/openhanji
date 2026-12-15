@@ -87,7 +87,9 @@ def test_unknown_child_inside_known_member_is_owned_once(tmp_path, kind):
         parse_drawing(tmp_path, component, strict=True)
 
 
-def test_group_description_stays_metadata_and_child_caption_is_readable(tmp_path, monkeypatch):
+def test_group_description_stays_metadata_and_child_caption_is_readable(
+    tmp_path, monkeypatch
+):
     from openhanji.parsers.hwp import Context
     from tests.helpers.hwp_fixtures import control, record, string
 
@@ -119,6 +121,7 @@ def test_group_description_stays_metadata_and_child_caption_is_readable(tmp_path
 
 def test_hwp_geometry_decodes_signed_offsets_and_affine_coefficients(tmp_path):
     import struct
+
     from tests.helpers.hwp_fixtures import control, record
 
     payload = control("$con") * 2
@@ -144,6 +147,7 @@ def test_hwp_geometry_decodes_signed_offsets_and_affine_coefficients(tmp_path):
 
 def test_hwp_picture_crop_is_preserved_with_its_component_geometry(tmp_path):
     import struct
+
     from tests.helpers.hwp_fixtures import record
 
     data = bytearray(78)
@@ -165,6 +169,7 @@ def test_hwp_picture_crop_is_preserved_with_its_component_geometry(tmp_path):
 def test_hwp_nonfinite_matrices_preserve_source_and_reject_strict(tmp_path, value):
     import json
     import struct
+
     from tests.helpers.hwp_fixtures import control, record
 
     payload = control("$con") * 2 + bytes(42)
@@ -183,6 +188,7 @@ def test_hwp_nonfinite_matrices_preserve_source_and_reject_strict(tmp_path, valu
 
 def test_hwp_truncated_matrix_sequence_is_not_accepted_as_valid_geometry(tmp_path):
     import struct
+
     from openhanji.exceptions import CorruptedFileError
     from tests.helpers.hwp_fixtures import control, record
 
@@ -193,6 +199,7 @@ def test_hwp_truncated_matrix_sequence_is_not_accepted_as_valid_geometry(tmp_pat
 
 def test_hwp_picture_anchor_retains_reference_frames_and_signed_offsets(tmp_path):
     import struct
+
     from tests.helpers.hwp_fixtures import control, record
 
     flags = 1 | (2 << 3) | (1 << 8) | (1 << 14) | (4 << 15) | (2 << 18)
@@ -234,6 +241,7 @@ def test_hwp_picture_anchor_retains_reference_frames_and_signed_offsets(tmp_path
 
 def test_malformed_matrix_and_placement_both_retain_source_evidence(tmp_path):
     import struct
+
     from tests.helpers.hwp_fixtures import control, record
 
     common = (
@@ -274,7 +282,11 @@ def ellipse_component(text="owned ellipse text\r", *, change=None):
 
     header = record(72, struct.pack("<iI", 1, 0) + bytes(25), 3)
     content = paragraph(text, 3)
-    definition = record(80, bytes(60), 3)
+    definition = record(
+        80,
+        struct.pack("<I14i", 0, 30, -20, 60, -20, 30, -40, 1, 2, 3, 4, 5, 6, 7, 8),
+        3,
+    )
     if change == "missing_header":
         header = b""
     elif change == "count":
@@ -285,6 +297,10 @@ def ellipse_component(text="owned ellipse text\r", *, change=None):
         header = record(72, b"\1\0", 3)
     elif change == "definition_first":
         return shape_component("$ell", definition + header + content, root=True)
+    elif change == "arc":
+        definition = record(80, struct.pack("<I", 2) + bytes(56), 3)
+    elif change == "extension":
+        definition = record(80, bytes(61), 3)
     elif change == "missing_definition":
         definition = b""
     elif change == "duplicate_definition":
@@ -302,7 +318,7 @@ def ellipse_component(text="owned ellipse text\r", *, change=None):
     return shape_component("$ell", header + content + definition, root=True)
 
 
-def test_native_ellipse_retains_known_text_children_with_opaque_geometry(tmp_path):
+def test_native_ellipse_retains_stored_points_and_owned_text(tmp_path):
     import json
     from importlib.resources import files
 
@@ -310,7 +326,19 @@ def test_native_ellipse_retains_known_text_children_with_opaque_geometry(tmp_pat
 
     doc = parse_drawing(tmp_path, ellipse_component(), caption=True, strict=False)
     (owner,) = [v.node for v in doc.walk() if isinstance(v.node, Drawing)]
-    assert owner.kind == "unknown" and owner.source_properties["control_id"] == "$ell"
+    assert owner.kind == "textbox" and owner.source_properties["control_id"] == "$ell"
+    assert {
+        k: owner.geometry[k]
+        for k in ["center", "axis1", "axis2", "start1", "end1", "start2", "end2"]
+    } == {
+        "center": {"x": 30, "y": -20},
+        "axis1": {"x": 60, "y": -20},
+        "axis2": {"x": 30, "y": -40},
+        "start1": {"x": 1, "y": 2},
+        "end1": {"x": 3, "y": 4},
+        "start2": {"x": 5, "y": 6},
+        "end2": {"x": 7, "y": 8},
+    }
     assert [p.text for p in owner.children] == ["owned ellipse text"]
     child = owner.children[0]
     assert child in doc.paragraphs and child in doc.sections[0].paragraphs
@@ -326,14 +354,18 @@ def test_native_ellipse_retains_known_text_children_with_opaque_geometry(tmp_pat
     assert doc.to_text().count("owned ellipse text") == 1
     assert doc.to_markdown().count("owned ellipse text") == 1
     assert doc.to_text().count("group caption") == 1
-    assert doc.to_json(schema_version=2) == before and doc.report.status == "partial"
-    with pytest.raises(UnknownRecordError):
-        parse_drawing(tmp_path, ellipse_component(), strict=True)
+    assert doc.to_json(schema_version=2) == before and doc.report.status == "complete"
+    assert (
+        parse_drawing(tmp_path, ellipse_component(), strict=True).report.status
+        == "complete"
+    )
 
 
 @pytest.mark.parametrize(
     "change",
     [
+        "arc",
+        "extension",
         "missing_header",
         "count",
         "duplicate_header",
@@ -345,12 +377,31 @@ def test_native_ellipse_retains_known_text_children_with_opaque_geometry(tmp_pat
         "outside_after",
     ],
 )
-def test_native_ellipse_ambiguous_text_lists_stay_opaque(tmp_path, change):
+def test_native_ellipse_unverified_variants_retain_raw_source(tmp_path, change):
     doc = parse_drawing(tmp_path, ellipse_component(change=change), strict=False)
     (owner,) = [v.node for v in doc.walk() if isinstance(v.node, Drawing)]
-    assert owner.children == []
-    assert "owned ellipse text" not in doc.to_text()
+    expected = ["owned ellipse text"] if change in {"arc", "extension"} else []
+    assert [p.text for p in owner.children] == expected
+    assert ("owned ellipse text" in doc.to_text()) == bool(expected)
+    assert owner.kind == "unknown"
     assert any(record["tag"] == 67 for record in owner.source_properties["raw_records"])
+    with pytest.raises(UnknownRecordError, match="unsupported drawing member"):
+        parse_drawing(tmp_path, ellipse_component(change=change), strict=True)
+
+
+def test_native_ellipse_without_text_exposes_source_size_and_points(tmp_path):
+    import struct
+
+    from tests.helpers.hwp_fixtures import record
+
+    definition = record(80, struct.pack("<I14i", 0, *range(14)), 3)
+    doc = parse_drawing(tmp_path, shape_component("$ell", definition, root=True))
+    (owner,) = doc.sections[0].blocks
+    assert owner.kind == "shape" and owner.children == []
+    assert (owner.width, owner.height) == (14400, 7200)
+    assert owner.geometry["center"] == {"x": 0, "y": 1}
+    assert owner.geometry["end2"] == {"x": 12, "y": 13}
+    assert doc.report.status == "complete"
 
 
 @pytest.mark.parametrize("text", ["\r", " \r"])
@@ -360,9 +411,219 @@ def test_native_ellipse_retains_empty_and_whitespace_source_paragraphs(tmp_path,
     assert len(owner.children) == 1 and owner.children[0].text == text[:-1]
 
 
-def test_native_ellipse_text_list_checkpoint_error_retains_identity(tmp_path):
+@pytest.mark.parametrize("kind", ["polygon", "arc"])
+@pytest.mark.parametrize("variant", ["valid", "count", "order"])
+def test_drawing_text_list_keeps_paragraphs_separate_from_geometry_and_caption(
+    tmp_path, kind, variant
+):
+    import json
+    import struct
+
+    from tests.helpers.hwp_fixtures import record
+    from tests.unit.test_rich_document import VALIDATOR
+
+    definition = (
+        record(82, struct.pack("<I8iI", 4, 0, 0, 100, 0, 100, 100, 0, 0, 0), 3)
+        if kind == "polygon"
+        else record(81, bytes(25), 3)
+    )
+    header = record(72, struct.pack("<iI", 3 if variant == "count" else 2, 0), 3)
+    texts = ["OpenHanji reads HWP.", "Tables retain their cells."]
+    content = header + b"".join(paragraph(text + "\r", 3) for text in texts)
+    content = definition + content if variant == "order" else content + definition
+    component = shape_component(
+        "$pol" if kind == "polygon" else "$arc", content, root=True
+    )
+    doc = parse_drawing(tmp_path, component, caption=True, strict=False)
+    (owner,) = doc.sections[0].blocks
+    supported_geometry = variant == "valid"
+    assert owner.kind == ("textbox" if supported_geometry else "unknown")
+    assert doc.report.status == ("complete" if supported_geometry else "partial")
+    assert [p.text for p in owner.children] == (texts if variant == "valid" else [])
+    assert owner.caption_blocks[0].text == "group caption"
+    before = doc.to_json(schema_version=2)
+    VALIDATOR.validate(json.loads(before))
+    for render in [doc.to_text, doc.to_markdown]:
+        result = render()
+        for text in texts:
+            assert result.count(text) == (1 if variant == "valid" else 0)
+        assert result.count("group caption") == 1
+    assert doc.to_json(schema_version=2) == before
+    if supported_geometry:
+        strict_doc = parse_drawing(tmp_path, component)
+        assert strict_doc.sections[0].blocks[0].kind == "textbox"
+    else:
+        with pytest.raises(UnknownRecordError):
+            parse_drawing(tmp_path, component)
+
+
+@pytest.mark.parametrize("suffix", [b"", b"\0\0"])
+def test_line_keeps_stored_endpoints_direction_flags_and_record_bytes(tmp_path, suffix):
+    import json
+    import struct
+
+    from tests.helpers.hwp_fixtures import record
+    from tests.unit.test_rich_document import VALIDATOR
+
+    payload = struct.pack("<4iH", -10, 20, 2100, -2050, 1) + suffix
+    component = shape_component("$lin", record(78, payload, 3), root=True)
+    doc = parse_drawing(tmp_path, component)
+    (owner,) = doc.sections[0].blocks
+    assert owner.kind == "shape"
+    assert owner.geometry["start"] == {"x": -10, "y": 20}
+    assert owner.geometry["end"] == {"x": 2100, "y": -2050}
+    assert owner.geometry["line_flags"] == 1
+    assert owner.source_properties["raw_records"][-1]["payload_hex"] == payload.hex()
+    VALIDATOR.validate(json.loads(doc.to_json(schema_version=2)))
+    assert doc.report.status == "complete"
+
+
+@pytest.mark.parametrize("variant", ["valid", "type", "extension", "duplicate"])
+def test_arc_coordinates_require_one_supported_definition(tmp_path, variant):
+    import json
+    import struct
+
+    from tests.helpers.hwp_fixtures import record
+    from tests.unit.test_rich_document import VALIDATOR
+
+    payload = struct.pack("<B6i", int(variant == "type"), -10, 20, 0, 7875, 20250, -5)
+    if variant == "extension":
+        payload += bytes(3)
+    definitions = record(81, payload, 3) * (2 if variant == "duplicate" else 1)
+    component = shape_component("$arc", definitions, root=True)
+    doc = parse_drawing(tmp_path, component, strict=variant == "valid")
+    (owner,) = doc.sections[0].blocks
+    assert owner.kind == ("shape" if variant == "valid" else "unknown")
+    assert owner.source_properties["raw_records"][-1]["payload_hex"] == payload.hex()
+    if variant == "valid":
+        assert owner.geometry["center"] == {"x": -10, "y": 20}
+        assert owner.geometry["axis1"] == {"x": 0, "y": 7875}
+        assert owner.geometry["axis2"] == {"x": 20250, "y": -5}
+        assert doc.report.status == "complete"
+    else:
+        assert "center" not in owner.geometry and doc.report.status == "partial"
+        with pytest.raises(UnknownRecordError):
+            parse_drawing(tmp_path, component)
+    VALIDATOR.validate(json.loads(doc.to_json(schema_version=2)))
+
+
+@pytest.mark.parametrize(
+    "variant",
+    ["valid", "negative_count", "large_count", "truncated", "suffix", "duplicate"],
+)
+def test_polygon_coordinates_require_a_complete_bounded_definition(tmp_path, variant):
+    import json
+    import struct
+
+    from tests.helpers.hwp_fixtures import record
+    from tests.unit.test_rich_document import VALIDATOR
+
+    payload = struct.pack("<i6iI", 3, -10, 20, 2100, -2050, -10, 20, 0)
+    if variant in {"negative_count", "large_count"}:
+        payload = (
+            struct.pack("<i", -1 if variant == "negative_count" else 2**31 - 1)
+            + payload[4:]
+        )
+    elif variant == "truncated":
+        payload = payload[:-1]
+    elif variant == "suffix":
+        payload = payload[:-4] + b"\1\0\0\0"
+    component = shape_component(
+        "$pol", record(82, payload, 3) * (2 if variant == "duplicate" else 1), root=True
+    )
+    doc = parse_drawing(tmp_path, component, strict=variant == "valid")
+    (owner,) = doc.sections[0].blocks
+    assert owner.source_properties["raw_records"][-1]["payload_hex"] == payload.hex()
+    if variant == "valid":
+        assert owner.kind == "shape"
+        assert owner.geometry["points"] == [
+            {"x": -10, "y": 20},
+            {"x": 2100, "y": -2050},
+            {"x": -10, "y": 20},
+        ]
+        assert doc.report.status == "complete"
+    else:
+        assert owner.kind == "unknown" and "points" not in owner.geometry
+        assert doc.report.status == "partial"
+        with pytest.raises(UnknownRecordError):
+            parse_drawing(tmp_path, component)
+    VALIDATOR.validate(json.loads(doc.to_json(schema_version=2)))
+
+
+def test_rectangle_preserves_corner_points_definition_and_owned_text(tmp_path):
+    import json
+    import struct
+
+    from tests.helpers.hwp_fixtures import record
+    from tests.unit.test_rich_document import VALIDATOR
+
+    payload = struct.pack("<B8i", 20, -10, 20, 1000, 20, 1000, 800, -10, 800)
+    component = shape_component(
+        "$rec", paragraph("OpenHanji\r", 3) + record(79, payload, 3), root=True
+    )
+    doc = parse_drawing(tmp_path, component)
+    (owner,) = doc.sections[0].blocks
+    assert [owner.geometry[f"point{i}"] for i in range(4)] == [
+        {"x": -10, "y": 20},
+        {"x": 1000, "y": 20},
+        {"x": 1000, "y": 800},
+        {"x": -10, "y": 800},
+    ]
+    assert owner.source_properties["raw_records"][0]["payload_hex"] == payload.hex()
+    before = doc.to_json(schema_version=2)
+    VALIDATOR.validate(json.loads(before))
+    assert doc.to_text() == doc.to_markdown() == "OpenHanji"
+    assert doc.to_json(schema_version=2) == before
+
+
+@pytest.mark.parametrize("variant", ["duplicate", "extension"])
+def test_ambiguous_rectangle_definition_preserves_text_and_raw_geometry(
+    tmp_path, variant
+):
+    from tests.helpers.hwp_fixtures import record
+
+    definitions = (
+        record(79, bytes(33), 3) * 2
+        if variant == "duplicate"
+        else record(79, bytes(34), 3)
+    )
+    component = shape_component(
+        "$rec", paragraph("OpenHanji\r", 3) + definitions, root=True
+    )
+    doc = parse_drawing(tmp_path, component, strict=False)
+    (owner,) = doc.sections[0].blocks
+    assert "point0" not in owner.geometry
+    assert len(owner.source_properties["raw_records"]) == (
+        2 if variant == "duplicate" else 1
+    )
+    assert doc.to_text() == "OpenHanji" and doc.report.status == "partial"
+    with pytest.raises(UnknownRecordError, match="rectangle geometry"):
+        parse_drawing(tmp_path, component)
+
+
+@pytest.mark.parametrize("suffix", [b"\0", b"\1\0", b"\0\0\0"])
+def test_unknown_line_record_extension_keeps_raw_member_and_diagnostic(
+    tmp_path, suffix
+):
+    import struct
+
+    from tests.helpers.hwp_fixtures import record
+
+    payload = struct.pack("<4iH", 0, 0, 2100, 2050, 0) + suffix
+    component = shape_component("$lin", record(78, payload, 3), root=True)
+    doc = parse_drawing(tmp_path, component, strict=False)
+    (owner,) = doc.sections[0].blocks
+    assert owner.kind == "unknown"
+    assert "start" not in owner.geometry
+    assert owner.source_properties["raw_records"][-1]["payload_hex"] == payload.hex()
+    assert doc.report.status == "partial"
+    with pytest.raises(UnknownRecordError):
+        parse_drawing(tmp_path, component)
+
+
+def test_native_drawing_text_list_checkpoint_error_retains_identity(tmp_path):
     from openhanji.parsers.hwp import tree
-    from openhanji.parsers.hwp_drawing_text import ellipse_text_list
+    from openhanji.parsers.hwp_drawing_text import drawing_text_list
     from openhanji.parsers.hwp_records import records
 
     raw = paragraph(anchor("gso ") + b"\r\0") + drawing(ellipse_component())
@@ -379,5 +640,5 @@ def test_native_ellipse_text_list_checkpoint_error_retains_identity(tmp_path):
         raise failure
 
     with pytest.raises(RuntimeError) as caught:
-        ellipse_text_list(node, stop)
+        drawing_text_list(node, stop)
     assert caught.value is failure

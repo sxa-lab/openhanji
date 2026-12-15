@@ -1,4 +1,4 @@
-"""Native HWPX drawing ownership, separate captions and legacy projections."""
+"""HWPX drawing ownership, separate captions and legacy projections."""
 
 import io
 import json
@@ -204,7 +204,10 @@ def test_local_geometry_decodes_values_without_inheriting_group_properties():
         '<orgSz width="7200" height="3600"/><curSz width="3600" height="1800"/>'
         '<flip horizontal="1" vertical="false"/><renderingInfo>'
         '<transMatrix e1="1" e2="0" e3="120" e4="0" e5="1" e6="-50"/>'
-        '</renderingInfo><rect><offset x="5" y="10"/></rect></container>'
+        '</renderingInfo><ellipse><offset x="5" y="10"/>'
+        '<center x="30" y="-20"/><ax1 x="60" y="-20"/><ax2 x="30" y="-40"/>'
+        '<start1 x="1" y="2"/><end1 x="3" y="4"/>'
+        '<start2 x="5" y="6"/><end2 x="7" y="8"/></ellipse></container>'
     )
     group = doc.sections[0].blocks[0]
     assert group.geometry == {
@@ -219,6 +222,13 @@ def test_local_geometry_decodes_values_without_inheriting_group_properties():
     assert group.children[0].geometry == {
         "unit": "hwpunit",
         "offset": {"x": 5, "y": 10},
+        "center": {"x": 30, "y": -20},
+        "axis1": {"x": 60, "y": -20},
+        "axis2": {"x": 30, "y": -40},
+        "start1": {"x": 1, "y": 2},
+        "end1": {"x": 3, "y": 4},
+        "start2": {"x": 5, "y": 6},
+        "end2": {"x": 7, "y": 8},
     }
     rich = json.loads(doc.to_json(schema_version=2))
     assert rich["nodes"][0]["geometry"] == group.geometry
@@ -253,12 +263,22 @@ def test_caption_image_does_not_replace_owning_picture_dimensions_or_payload():
     data = io.BytesIO()
     with zipfile.ZipFile(data, "w") as archive:
         archive.writestr(
+            "Contents/header.xml",
+            '<head><refList><charProperties><charPr id="7" height="1200">'
+            '<bold/><italic/></charPr></charProperties></refList></head>',
+        )
+        archive.writestr(
             "Contents/section0.xml",
             "<sec><p><run><pic>"
             '<sz width="7200" height="3600"/><img binaryItemIDRef="outer"/>'
             '<imgClip left="10" top="20" right="7000" bottom="3500"/>'
             '<caption><subList><p><run><pic><sz width="100" height="50"/>'
-            '<img binaryItemIDRef="inner"/></pic></run></p></subList></caption>'
+            '<img binaryItemIDRef="inner"/><caption><subList>'
+            '<p><run charPrIDRef="7"><t>SxA Lab</t></run></p>'
+            '</subList></caption></pic></run></p>'
+            '<p><run><tbl><tr><tc><subList>'
+            '<p><run charPrIDRef="7"><t>HWPX</t></run></p>'
+            '</subList></tc></tr></tbl></run></p></subList></caption>'
             "</pic></run></p></sec>",
         )
         archive.writestr("BinData/outer.png", b"outer payload")
@@ -268,6 +288,11 @@ def test_caption_image_does_not_replace_owning_picture_dimensions_or_payload():
     assert (outer.width, outer.height, outer.data) == (7200, 3600, b"outer payload")
     assert (inner.width, inner.height, inner.data) == (100, 50, b"inner payload")
     assert outer.source_resource == "outer" and inner.source_resource == "inner"
+    caption_run = inner.caption_blocks[0].runs[0]
+    table_run = outer.caption_blocks[1].rows[0].cells[0].blocks[0].runs[0]
+    for run in (caption_run, table_run):
+        assert (run.bold, run.italic, run.font_size) == (True, True, 12)
+    assert doc.report.status == "complete"
     assert outer.geometry["crop"] == {
         "left": 10,
         "top": 20,
@@ -310,3 +335,68 @@ def test_unsigned_coordinate_encoding_is_retained_without_guessed_signed_placeme
     assert geometry["anchor"] == {"x": 4294967294, "y": 3}
     assert geometry["unsigned_coordinates"] == ["offset.x", "anchor.x"]
     assert "unparsed" not in geometry
+
+
+def test_line_endpoints_retain_signed_local_coordinates():
+    from tests.unit.test_rich_document import VALIDATOR
+
+    doc = load('<line><startPt x="-10" y="20"/><endPt x="2100" y="-2050"/></line>')
+    geometry = doc.sections[0].blocks[0].geometry
+    assert geometry["start"] == {"x": -10, "y": 20}
+    assert geometry["end"] == {"x": 2100, "y": -2050}
+    VALIDATOR.validate(json.loads(doc.to_json(schema_version=2)))
+
+
+def test_rectangle_retains_the_order_of_its_four_corner_points():
+    from tests.unit.test_rich_document import VALIDATOR
+
+    doc = load(
+        '<rect><pt0 x="-10" y="20"/><pt1 x="1000" y="20"/>'
+        '<pt2 x="1000" y="800"/><pt3 x="-10" y="800"/></rect>'
+    )
+    geometry = doc.sections[0].blocks[0].geometry
+    assert [geometry[f"point{i}"] for i in range(4)] == [
+        {"x": -10, "y": 20},
+        {"x": 1000, "y": 20},
+        {"x": 1000, "y": 800},
+        {"x": -10, "y": 800},
+    ]
+    VALIDATOR.validate(json.loads(doc.to_json(schema_version=2)))
+
+
+def test_polygon_retains_ordered_points_without_signed_coordinate_inference():
+    from tests.unit.test_rich_document import VALIDATOR
+
+    doc = load(
+        '<polygon><pt x="-10" y="20"/><pt x="4294967295" y="-2050"/>'
+        '<pt x="-10" y="20"/></polygon>'
+    )
+    geometry = doc.sections[0].blocks[0].geometry
+    assert geometry["points"] == [
+        {"x": -10, "y": 20},
+        {"x": 4294967295, "y": -2050},
+        {"x": -10, "y": 20},
+    ]
+    assert geometry["unsigned_coordinates"] == ["points[1].x"]
+    assert doc.report.status == "complete"
+    VALIDATOR.validate(json.loads(doc.to_json(schema_version=2)))
+
+
+@pytest.mark.parametrize(
+    "point", ['<pt x="1"/>', '<pt x="--1" y="2"/>', '<pt x="4294967296" y="2"/>']
+)
+def test_polygon_invalid_point_does_not_leave_a_partial_point_sequence(point):
+    from openhanji.exceptions import UnknownRecordError
+
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr(
+            "Contents/section0.xml",
+            f'<sec><polygon><pt x="0" y="0"/>{point}<pt x="1" y="2"/></polygon></sec>',
+        )
+    doc = openhanji.open(data.getvalue())
+    geometry = doc.sections[0].blocks[0].geometry
+    assert "points" not in geometry and len(geometry["unparsed"]["pt"]) == 3
+    assert doc.report.status == "partial"
+    with pytest.raises(UnknownRecordError):
+        openhanji.open(data.getvalue(), strict=True)

@@ -5,6 +5,7 @@ Stateless helpers and shared definitions used by ``HwpxParser``.
 
 from __future__ import annotations
 
+import json
 import math
 import posixpath
 import xml.etree.ElementTree as ET
@@ -254,10 +255,32 @@ _GEOMETRY_FIELDS = {
         },
     ),
 }
+_GEOMETRY_FIELDS.update(
+    {
+        tag: (target, {"x": ("x", "coordinate"), "y": ("y", "coordinate")})
+        for tag, target in (
+            ("startPt", "start"),
+            ("endPt", "end"),
+            ("pt0", "point0"),
+            ("pt1", "point1"),
+            ("pt2", "point2"),
+            ("pt3", "point3"),
+            ("center", "center"),
+            ("ax1", "axis1"),
+            ("ax2", "axis2"),
+            ("start1", "start1"),
+            ("end1", "end1"),
+            ("start2", "start2"),
+            ("end2", "end2"),
+        )
+    }
+)
 
 
 def geometry_properties(
-    element: ET.Element, checkpoint: Callable[[], None]
+    element: ET.Element,
+    checkpoint: Callable[[], None],
+    reserve_metadata: Callable[[int, str], None],
 ) -> tuple[dict[str, object], list[str]]:
     """Decode local source geometry without composing page coordinates."""
     result: dict[str, object] = {}
@@ -293,22 +316,7 @@ def geometry_properties(
                         raise ValueError
                     values[target] = value in {"1", "true"}
                 else:
-                    lexical = value.strip()
-                    digits = lexical.lstrip("+-")
-                    if (
-                        not digits.isascii()
-                        or not digits.isdecimal()
-                        or lexical[:2] in {"+-", "-+", "++", "--"}
-                    ):
-                        raise ValueError
-                    normalized = digits.lstrip("0") or "0"
-                    if len(normalized) > 10:
-                        raise ValueError
-                    number = int(normalized) * (-1 if lexical.startswith("-") else 1)
-                    minimum = 0 if kind == "uint" else -(2**31)
-                    maximum = 2**32 - 1 if kind in {"uint", "coordinate"} else 2**31 - 1
-                    if not minimum <= number <= maximum:
-                        raise ValueError
+                    number = _geometry_integer(value, kind)
                     values[target] = number
                     if kind == "coordinate" and number > 2**31 - 1:
                         encoded_coordinates.append(f"{key}.{target}")
@@ -319,6 +327,48 @@ def geometry_properties(
             issues.append(tag)
         elif values:
             result[key] = values
+            unsigned_coordinates.extend(encoded_coordinates)
+    if _strip_ns(element.tag) == "polygon" and "pt" in children:
+        reserve_metadata(
+            len(json.dumps({"points": []})), "HWPX polygon geometry byte limit"
+        )
+        points = []
+        invalid = False
+        encoded_coordinates = []
+        for index, point in enumerate(children["pt"]):
+            checkpoint()
+            try:
+                point_values = {
+                    axis: _geometry_integer(point.attrib[axis], "coordinate")
+                    for axis in ("x", "y")
+                }
+            except (KeyError, ValueError):
+                invalid = True
+            else:
+                reserve_metadata(
+                    len(json.dumps(point_values)) + (2 if index else 0),
+                    "HWPX polygon geometry byte limit",
+                )
+                points.append(point_values)
+                for axis, coordinate in point_values.items():
+                    if coordinate <= 2**31 - 1:
+                        continue
+                    marker = f"points[{index}].{axis}"
+                    if not encoded_coordinates:
+                        reserve_metadata(
+                            len(json.dumps({"unsigned_coordinates": []})),
+                            "HWPX polygon geometry byte limit",
+                        )
+                    reserve_metadata(
+                        len(json.dumps(marker)) + (2 if encoded_coordinates else 0),
+                        "HWPX polygon geometry byte limit",
+                    )
+                    encoded_coordinates.append(marker)
+        if invalid:
+            unparsed["pt"] = [dict(point.attrib) for point in children["pt"]]
+            issues.append("pt")
+        else:
+            result["points"] = points
             unsigned_coordinates.extend(encoded_coordinates)
     transforms = []
     kinds = {
@@ -375,3 +425,23 @@ def local_properties(
         )
         pending.extend((nested, children) for nested in reversed(child))
     return properties
+
+
+def _geometry_integer(value: str, kind: str) -> int:
+    lexical = value.strip()
+    digits = lexical.lstrip("+-")
+    if (
+        not digits.isascii()
+        or not digits.isdecimal()
+        or lexical[:2] in {"+-", "-+", "++", "--"}
+    ):
+        raise ValueError
+    normalized = digits.lstrip("0") or "0"
+    if len(normalized) > 10:
+        raise ValueError
+    number = int(normalized) * (-1 if lexical.startswith("-") else 1)
+    minimum = 0 if kind == "uint" else -(2**31)
+    maximum = 2**32 - 1 if kind in {"uint", "coordinate"} else 2**31 - 1
+    if not minimum <= number <= maximum:
+        raise ValueError
+    return number

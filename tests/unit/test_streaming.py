@@ -235,3 +235,78 @@ def test_callback_stop_iteration_is_failure(tmp_path, callback):
         assert caught.value.__cause__ is error
         assert stream.report.status == "failed"
         assert not stream.report.cancelled
+
+
+@pytest.mark.parametrize(
+    "kind,coordinate", [("hwp", 0), ("hwpx", 0), ("hwpx", 2**32 - 1)]
+)
+def test_polygon_metadata_budget_spans_sections_and_releases_owned_input(
+    tmp_path, kind, coordinate, monkeypatch
+):
+    import json
+    import struct
+
+    import openhanji.streaming as streaming
+    from tests.helpers.hwp_fixtures import anchor, drawing, record, shape_component
+
+    points = [{"x": coordinate, "y": coordinate} for _ in range(32)]
+    metadata = {"points": points}
+    if coordinate > 2**31 - 1:
+        metadata["unsigned_coordinates"] = [
+            f"points[{index}].{axis}"
+            for index in range(len(points))
+            for axis in ("x", "y")
+        ]
+    metadata_bytes = len(json.dumps(metadata).encode("utf-8"))
+    if kind == "hwp":
+        definition = struct.pack("<i", len(points)) + bytes(8 * len(points) + 4)
+        body = paragraph(anchor("gso ") + b"\r\0") + drawing(
+            shape_component("$pol", record(82, definition, 3), root=True)
+        )
+        data = make_hwp(tmp_path / "polygons.hwp", body={0: body, 1: body}).read_bytes()
+        limit = 256 + 2 * len(body) + 2 * metadata_bytes
+    else:
+        xml = (
+            "<sec><polygon>"
+            + f'<pt x="{coordinate}" y="{coordinate}"/>' * len(points)
+            + "</polygon></sec>"
+        )
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            for index in range(2):
+                archive.writestr(f"Contents/section{index}.xml", xml)
+        data = buffer.getvalue()
+        limit = 2 * metadata_bytes
+        assert 2 * len(xml.encode("utf-8")) < limit
+
+    captured = []
+    original = streaming._make_parser
+
+    def capture(path, options):
+        parser = original(path, options)
+        captured.append((path, parser))
+        return parser
+
+    monkeypatch.setattr(streaming, "_make_parser", capture)
+    source = io.BytesIO(data)
+    source.seek(4)
+    options = ParseOptions(limits=ResourceLimits(document_bytes=limit - 1))
+    with iter_sections(source, options=options) as stream:
+        first = next(stream).section
+        assert first.blocks[-1].geometry["points"] == points
+        with pytest.raises(
+            openhanji.NotSupportedError, match="polygon geometry byte limit"
+        ):
+            next(stream)
+    path, parser = captured[-1]
+    assert not path.exists() and not source.closed and source.tell() == 4
+    assert source.getvalue() == data
+
+    path = tmp_path / f"reused.{kind}"
+    path.write_bytes(data)
+    selected = list(parser.iter_sections(path, section_indices=frozenset({1})))
+    assert len(selected) == 1 and selected[0].blocks[-1].geometry["points"] == points
+    accepted = openhanji.open(
+        data, options=ParseOptions(limits=ResourceLimits(document_bytes=limit))
+    )
+    assert len(accepted.sections) == 2

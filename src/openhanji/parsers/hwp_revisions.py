@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from openhanji.parsers.hwp_drawing_text import (
+    drawing_text_list,
+)
 import json
 import struct
 from bisect import bisect_left
@@ -42,6 +45,12 @@ def _owned_paragraphs(
         raise UnsupportedHistory("non-paragraph history root")
     while pending:
         siblings, parent = pending.pop()
+        drawing_owner = True
+        if parent is not None and parent.record.tag == 76:
+            kind = control_id(parent.record.payload)
+            drawing_owner = (
+                kind == "$rec" or drawing_text_list(parent, checkpoint) is not None
+            )
         previous: Node | None = None
         memo_body = False
         for node in siblings:
@@ -67,11 +76,7 @@ def _owned_paragraphs(
                     raise UnsupportedHistory(
                         f"{node.record.context}: unknown control paragraph owner"
                     )
-                if (
-                    parent is not None
-                    and parent.record.tag == 76
-                    and control_id(parent.record.payload) != "$rec"
-                ):
+                if parent is not None and parent.record.tag == 76 and not drawing_owner:
                     raise UnsupportedHistory(
                         f"{node.record.context}: unknown drawing paragraph owner"
                     )
