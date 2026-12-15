@@ -41,6 +41,9 @@ The test suite is split into:
 - **`tests/integration/`** — HWP/HWPX parsing, exports and CLI workflows using
   synthetic inputs and repository fixtures.
 
+Project document fixtures are in `tests/test_files/documents/`.
+`manifest.json` contains hashes and source expectations for 24 comment fixtures.
+
 Any parser change must keep the integration tests passing. Files
 that surface new bugs become regression test files.
 

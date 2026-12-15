@@ -352,10 +352,15 @@ class HwpParser(BaseParser):
                             str(comment["source_ref"]),
                             "unresolved document memo identity or reply relationship",
                         )
-                if any(relation["id"] not in resolved for relation in memo_relations):
+                all_sections = section_indices is None or all(
+                    index in section_indices for index in range(len(paths))
+                )
+                if all_sections and any(
+                    relation["id"] not in resolved for relation in memo_relations
+                ):
                     ctx.unsupported(
                         "MemoExtended",
-                        "unresolved memo relationship in selected sections",
+                        "unresolved memo relationship in document",
                     )
         except _CancellationCallbackFailure as exc:
             raise exc.error

@@ -419,18 +419,18 @@ remain unresolved and produce partial/strict diagnostics. An unsupported extende
 part makes thread status `unavailable`; no roots are inferred from incomplete data.
 Global duplicate IDs are checked when section iteration is exhausted. Reply depth counts parent links to a root, using the configured depth budget in both formats. Resolution is independent of stored comment order; over-budget replies retain their explicit parent IDs without claiming resolved parent references.
 
-The native adapter currently recognizes the demonstrated `MEMO` command, matching
+The HWP adapter currently recognizes the `MEMO` command layout, matching
 memo body numbers and explicit numbered endpoints in section paragraphs and
 table cells. Cell anchors retain distinct source owners even when bodies are
-stored alongside section paragraphs. Verified command authors, including empty
+stored alongside section paragraphs. Author values stored in the command, including empty
 names, are retained. Duplicate-number checks include parsed notes, captions,
 text boxes, verified ellipse text lists, headers and footers. Headers/footers parsed without inline anchors
 still compete for bodies; unparsed unanchored notes/drawings remain opaque.
-Other nested native anchors have unresolved ownership and
-cannot claim those bodies or establish cross-region replies. Unclaimed native memo bodies
-retain their records with a diagnostic. Other native field variants remain
+Other nested HWP anchors have unresolved ownership and
+cannot claim those bodies or establish cross-region replies. Unclaimed HWP memo bodies
+retain their records with a diagnostic. Other HWP field variants remain
 unsupported. These are stored source relationships, not visual anchor ranges or
-historical author reconstruction. Native comment metadata is charged when fields
+historical author reconstruction. HWP comment metadata is charged when fields
 are created, with a final adjustment for resolved anchors and reply metadata.
 Metadata-limit failures propagate and do not preserve state across parser reuse.
 

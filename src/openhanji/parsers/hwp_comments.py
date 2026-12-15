@@ -1,4 +1,4 @@
-"""Native memo body ownership and explicit comment relationships."""
+"""HWP memo body ownership and explicit comment relationships."""
 
 from __future__ import annotations
 
@@ -155,9 +155,13 @@ class NativeComments:
                     if kind != "tbl ":
                         if self.bodies:
                             if kind == "gso ":
+                                drawing_paragraphs = self._drawing_paragraphs(child)
                                 pending.extend(
-                                    (paragraph, None)
-                                    for paragraph in self._drawing_paragraphs(child)
+                                    (
+                                        paragraph,
+                                        drawing_owner if owner is not None else None,
+                                    )
+                                    for paragraph, drawing_owner in drawing_paragraphs
                                 )
                             else:
                                 pending.extend(
@@ -209,12 +213,12 @@ class NativeComments:
             remaining -= len(child.record.payload) // 2
         return counts
 
-    def _drawing_paragraphs(self, control: Node) -> Iterator[Node]:
+    def _drawing_paragraphs(self, control: Node) -> Iterator[tuple[Node, str | None]]:
         pending = []
         for child in control.children:
             self.checkpoint()
             if child.record.tag == 66:
-                yield child
+                yield child, None
             elif child.record.tag == 76:
                 pending.append(child)
         while pending:
@@ -222,12 +226,13 @@ class NativeComments:
             self.checkpoint()
             kind = control_id(component.record.payload)
             if kind == "$ell":
-                yield from ellipse_text_list(component, self.checkpoint) or []
+                for paragraph in ellipse_text_list(component, self.checkpoint) or []:
+                    yield paragraph, None
                 continue
             for child in component.children:
                 self.checkpoint()
                 if kind == "$rec" and child.record.tag == 66:
-                    yield child
+                    yield child, component.record.context
                 elif kind == "$con" and child.record.tag == 76:
                     pending.append(child)
 

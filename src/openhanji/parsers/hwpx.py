@@ -1023,13 +1023,16 @@ class HwpxParser(BaseParser):
                     source=str(comment["source"]),
                     xml_path=str(comment["source_ref"]),
                 )
-        for annotation in memo_annotations:
+        all_sections = section_indices is None or all(
+            index in section_indices for index in range(len(section_files))
+        )
+        for annotation in memo_annotations if all_sections else ():
             for relation in cast(
                 list[dict[str, object]], annotation.get("relationships", [])
             ):
                 if revision_key(cast(str | None, relation.get("id"))) not in resolved:
                     self._unsupported(
-                        "Unresolved extended memo relationship in selected sections",
+                        "Unresolved extended memo relationship in document",
                         feature="comment",
                         source=str(annotation["source"]),
                         xml_path=str(annotation["source_ref"]),

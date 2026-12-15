@@ -73,10 +73,10 @@ def load_extended(*, strict=False, sections=None, malformed=False):
     )
 
 
-@pytest.mark.parametrize("sections", [None, (1,)])
+@pytest.mark.parametrize("sections", [None, (1,), (0, 1)])
 def test_extended_memo_source_is_retained_once_in_first_selected_section(sections):
     doc = load_extended(sections=sections)
-    assert doc.report.status == "partial"
+    assert doc.report.status == ("complete" if sections == (1,) else "partial")
     assert len(doc.sections[0].annotations) == 1
     annotation = doc.sections[0].annotations[0]
     assert annotation["type"] == "comment"
@@ -84,7 +84,7 @@ def test_extended_memo_source_is_retained_once_in_first_selected_section(section
     assert annotation["source_ref"] == "/memosEx"
     assert 'parentId="3"' in annotation["xml"]
     assert all(not section.annotations for section in doc.sections[1:])
-    expected = "section 0\nsection 1" if sections is None else "section 1"
+    expected = "section 1" if sections == (1,) else "section 0\nsection 1"
     assert doc.to_text() == expected
     jsonschema.validate(json.loads(doc.to_json(schema_version=2)), SCHEMA)
 

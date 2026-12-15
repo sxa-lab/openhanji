@@ -96,6 +96,8 @@ def native_archive(
     nested_reply=False,
     other_owner=None,
     anchor_other=True,
+    other_number=1,
+    comment_section=None,
 ):
     import struct
 
@@ -103,13 +105,13 @@ def native_archive(
         anchor,
         control,
         drawing,
-        textbox_component,
-        shape_component,
         make_hwp,
         paragraph,
         raw_deflate,
         record,
+        shape_component,
         string,
+        textbox_component,
     )
 
     def field(identifier, number, level=1):
@@ -139,8 +141,8 @@ def native_archive(
     if other_owner:
         level = 3 if other_owner in {"textbox", "ellipse"} else 2
         content = paragraph(
-            anchor("%%me", 3) + b"x\0" + end(1) + b"\r\0", level
-        ) + field(9, 1, level + 1)
+            anchor("%%me", 3) + b"x\0" + end(other_number) + b"\r\0", level
+        ) + field(9, other_number, level + 1)
         if other_owner == "note":
             body += (
                 record(71, control("fn  ") + bytes(12), 1)
@@ -175,7 +177,10 @@ def native_archive(
                 + record(72, bytes(16), 2)
                 + content
             )
-    for number, text in [(1, "root"), (2, "reply")]:
+    bodies = [(1, "root"), (2, "reply")]
+    if other_number == 3:
+        bodies.append((3, "Drawing memo"))
+    for number, text in bodies:
         if missing_body and number == 2:
             continue
         body += record(93, struct.pack("<I", number), 1)
@@ -198,7 +203,9 @@ def native_archive(
         extended = extended[:-1]
     return make_hwp(
         tmp_path / "memo.hwp",
-        body={0: body},
+        body={0: body} if comment_section is None else {
+            comment_section: body, 1 - comment_section: paragraph("Other section\r")
+        },
         assets={"MemoExtended": raw_deflate(extended)},
     )
 
@@ -286,25 +293,40 @@ def test_comment_relationship_limits_check_cancellation():
 
 
 @pytest.mark.parametrize("comment_section", [0, 1])
-def test_unrelated_sections_do_not_invalidate_resolved_hwpx_reply_links(
-    comment_section,
+@pytest.mark.parametrize("extension", ["hwp", "hwpx"])
+def test_unrelated_sections_do_not_invalidate_resolved_reply_links(
+    tmp_path, comment_section, extension,
 ):
-    data = io.BytesIO()
-    with zipfile.ZipFile(data, "w") as output:
-        for index in range(2):
-            fields = (
-                memo("7", "root") + memo("8", "reply")
-                if index == comment_section
-                else "<p/>"
+    if extension == "hwp":
+        source = native_archive(tmp_path, comment_section=comment_section).read_bytes()
+    else:
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as output:
+            for index in range(2):
+                fields = (
+                    memo("7", "root") + memo("8", "reply")
+                    if index == comment_section
+                    else "<p/>"
+                )
+                output.writestr(f"Contents/section{index}.xml", f"<sec>{fields}</sec>")
+            output.writestr(
+                "Contents/memoExtended.xml",
+                '<memosEx><memo id="8" parentId="7"/></memosEx>',
             )
-            output.writestr(f"Contents/section{index}.xml", f"<sec>{fields}</sec>")
-        output.writestr(
-            "Contents/memoExtended.xml",
-            '<memosEx><memo id="8" parentId="7"/></memosEx>',
+        source = data.getvalue()
+    for sections, count in (
+        (None, 2), ((comment_section,), 2), ((1 - comment_section,), 0),
+    ):
+        doc = openhanji.open(
+            source, options=openhanji.ParseOptions(strict=True, sections=sections)
         )
-    doc = openhanji.open(data.getvalue(), strict=True)
-    assert len(list(doc.iter_comments())) == 2
-    assert doc.report.status == "complete"
+        comments = list(doc.iter_comments())
+        assert len(comments) == count
+        if comments:
+            assert [(c["comment_id"], c.get("parent_id")) for c in comments] == [
+                ("7", None), ("8", "7")
+            ]
+        assert doc.report.status == "complete"
 
 
 def test_unknown_extended_memo_structure_does_not_invent_root_comments():
@@ -392,6 +414,7 @@ def test_nested_native_anchor_cannot_claim_section_body_or_reply_ownership(tmp_p
 
 def native_cell_comments(tmp_path, *, cross_cell_reply=False, duplicate_number=False):
     import struct
+
     from tests.helpers.hwp_fixtures import (
         anchor,
         control,
@@ -499,7 +522,9 @@ def test_native_duplicate_memo_numbers_in_other_parsed_owners_do_not_claim_bodie
 def test_unparsed_native_control_does_not_compete_for_section_comment_bodies(
     tmp_path, owner
 ):
-    doc = openhanji.open(native_archive(tmp_path, other_owner=owner, anchor_other=False))
+    doc = openhanji.open(
+        native_archive(tmp_path, other_owner=owner, anchor_other=False)
+    )
     comments = {c["comment_id"]: c for c in doc.iter_comments()}
     assert set(comments) == {"7", "8"}
     assert comments["7"]["body_status"] == "resolved"
@@ -560,7 +585,9 @@ def test_native_comment_metadata_budget_applies_while_fields_are_created():
         lambda: None, lambda *args: None, reserve, lambda node: [], 128
     )
     section = Section(source_path="BodyText/Section0")
-    with pytest.raises(openhanji.NotSupportedError, match="comment metadata byte limit"):
+    with pytest.raises(
+        openhanji.NotSupportedError, match="comment metadata byte limit"
+    ):
         for identifier in range(100):
             state = FieldState(
                 {
@@ -823,3 +850,19 @@ def test_long_reply_graphs_remain_iterative_and_explicitly_bounded(cyclic):
         )
         assert comment["thread_status"] == expected
         assert ("parent_ref" in comment) == (expected == "resolved")
+
+
+def test_native_textbox_comment_has_its_own_body_and_owner(tmp_path):
+    doc = openhanji.open(
+        native_archive(tmp_path, other_owner="textbox", other_number=3), strict=True
+    )
+    comments = {c["comment_id"]: c for c in doc.iter_comments()}
+    assert comments["9"]["text"] == "Drawing memo"
+    assert comments["9"]["body_status"] == "resolved"
+    assert comments["9"]["anchor_status"] == "resolved"
+    assert comments["9"]["anchor_owner_ref"] != comments["7"]["anchor_owner_ref"]
+    assert comments["7"]["text"] == "root"
+    assert comments["8"]["text"] == "reply"
+    assert "Drawing memo" not in doc.to_text()
+    assert "Drawing memo" not in doc.to_markdown()
+    jsonschema.validate(json.loads(doc.to_json(schema_version=2)), SCHEMA)
