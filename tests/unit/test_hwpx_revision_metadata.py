@@ -313,3 +313,213 @@ def test_revision_header_retention_honors_budget_and_cancellation():
 
     with pytest.raises(RuntimeError, match="cancelled"):
         RevisionMetadata.from_header(root, "header.xml", cancelled)
+
+
+@pytest.mark.parametrize("property_name,marker", [("bold", "**"), ("italic", "_")])
+def test_single_run_character_history_projects_the_stored_previous_shape(
+    property_name, marker
+):
+    header = HEADER.replace(
+        'type="Insert"', 'type="CharShape" charshapeID="0"'
+    ).replace(
+        "</head>",
+        '<charPr id="0" height="1000"/><charPr id="1" height="1000">'
+        f"<{property_name}/></charPr></head>",
+    )
+    body = (
+        '<sec><p><run charPrIDRef="1" charTcId="1">'
+        "<t>Stored document text</t></run></p></sec>"
+    )
+    doc = load(header, body, strict=True)
+    before = doc.to_json(schema_version=2)
+    assert doc.to_markdown().splitlines()[0] == marker + "Stored document text" + marker
+    assert (
+        doc.to_markdown(revision_view="original").splitlines()[0]
+        == "Stored document text"
+    )
+    run = doc._revision_projection("original").paragraphs[0].runs[0]
+    assert getattr(run, property_name) is False
+    assert run.formatting["character_shape_id"] == "0"
+    assert getattr(doc.paragraphs[0].runs[0], property_name) is True
+    assert doc.to_json(schema_version=2) == before
+    jsonschema.validate(json.loads(before), SCHEMA)
+
+
+@pytest.mark.parametrize("property_name", ["bold", "italic"])
+@pytest.mark.parametrize("paragraphs", [False, True])
+@pytest.mark.parametrize("second_shape", ["1", "2"])
+def test_shared_character_history_restores_text_runs_across_current_shapes(
+    property_name, paragraphs, second_shape
+):
+    header = HEADER.replace(
+        'type="Insert"', 'type="CharShape" charshapeID="0"'
+    ).replace(
+        "</head>",
+        '<charPr id="0" height="1000"/><charPr id="1" height="1000">'
+        f"<{property_name}/></charPr><charPr id=\"2\" height=\"1000\">"
+        f"<{property_name}/></charPr></head>",
+    )
+    boundary = "</p><p>" if paragraphs else ""
+    body = (
+        '<sec><p><run charPrIDRef="1" charTcId="1"><t>First </t></run>'
+        + boundary
+        + f'<run charPrIDRef="{second_shape}" charTcId="1"><t>second</t></run>'
+        + '<run charPrIDRef="0" charTcId="1"><t/></run></p></sec>'
+    )
+    doc = load(header, body, strict=True)
+    before = doc.to_json(schema_version=2)
+    original = doc._revision_projection("original")
+    assert all(
+        getattr(run, property_name) for p in doc.paragraphs[:-1] for run in p.runs
+    )
+    assert all(
+        not getattr(run, property_name) for p in original.paragraphs for run in p.runs
+    )
+    assert all(
+        run.font_size == 10.0 for p in original.paragraphs[:-1] for run in p.runs
+    )
+    assert doc.to_markdown(revision_view="original") == (
+        ("First \n\nsecond" if paragraphs else "First second") + "\n\nlast"
+    )
+    assert doc.to_json(schema_version=2) == before
+    jsonschema.validate(json.loads(before), SCHEMA)
+
+
+
+
+@pytest.mark.parametrize("variant", ["unchanged", "different_shape", "control"])
+@pytest.mark.parametrize("first", [True, False])
+def test_shared_character_history_retains_conflicting_or_controlled_runs(
+    variant, first
+):
+    header = HEADER.replace(
+        'type="Insert"', 'type="CharShape" charshapeID="0"'
+    ).replace(
+        "</head>",
+        '<charPr id="0" height="1000"/><charPr id="1" height="1000">'
+        '<italic/></charPr><charPr id="2" height="1200"><italic/></charPr></head>',
+    )
+    reference = {"unchanged": "0", "different_shape": "2", "control": "1"}[variant]
+    control = "<ctrl/>" if variant == "control" else ""
+    incompatible = (
+        f'<run charPrIDRef="{reference}" charTcId="1"><t>Second </t>{control}</run>'
+    )
+    compatible = '<run charPrIDRef="1" charTcId="1"><t>First </t></run>'
+    body = (
+        "<sec><p>"
+        + (incompatible + compatible if first else compatible + incompatible)
+        + '<run charPrIDRef="1" charTcId="1"><t>third</t></run></p></sec>'
+    )
+    doc = load(header, body)
+    assert doc.report.status == "partial"
+    assert any(
+        "character-formatting history '1' is unresolved" in diagnostic.message
+        for diagnostic in doc.report.diagnostics
+    )
+    assert all(run.revision is None for run in doc.paragraphs[0].runs)
+    assert doc.to_markdown(revision_view="original") == doc.to_markdown()
+    assert doc.to_text() == (
+        "Second First third\nlast" if first else "First Second third\nlast"
+    )
+
+
+@pytest.mark.parametrize("previous,alignment", [
+    ("JUSTIFY", "CENTER"), ("JUSTIFY", "JUSTIFY"),
+    ("DISTRIBUTE", "DISTRIBUTE_SPACE"), ("DISTRIBUTE_SPACE", "LEFT"),
+])
+def test_single_paragraph_history_uses_the_previous_definition(previous, alignment):
+    header = HEADER.replace(
+        'type="Insert"', 'type="ParaShape" parashapeID="0"'
+    ).replace(
+        "</head>",
+        f'<paraPr id="0"><align horizontal="{previous}"/></paraPr>'
+        f'<paraPr id="1"><align horizontal="{alignment}"/>'
+        '<margin><next value="600" unit="HWPUNIT"/></margin></paraPr></head>',
+    )
+    body = (
+        '<sec><p paraPrIDRef="1" paraTcId="1">'
+        "<run><t>Stored paragraph</t></run></p></sec>"
+    )
+    doc = load(header, body, strict=True)
+    before = doc.to_json(schema_version=2)
+    assert doc.paragraphs[0].align == alignment
+    original = doc._revision_projection("original").paragraphs[0]
+    assert original.align == previous
+    assert original.formatting["paragraph_shape_id"] == "0"
+    assert doc.to_text(revision_view="original") == doc.to_text()
+    assert doc.to_json(schema_version=2) == before
+    jsonschema.validate(json.loads(before), SCHEMA)
+
+
+@pytest.mark.parametrize(
+    "variant", ["uniform", "different_shape", "unresolved", "numbering"]
+)
+@pytest.mark.parametrize("first", [True, False])
+def test_shared_paragraph_history_requires_uniform_complete_snapshots(variant, first):
+    header = HEADER.replace(
+        'type="Insert"', 'type="ParaShape" parashapeID="0"'
+    ).replace(
+        "</head>",
+        '<paraPr id="0"><align horizontal="JUSTIFY"/></paraPr>'
+        '<paraPr id="1"><align horizontal="CENTER"/></paraPr>'
+        '<paraPr id="2"><align horizontal="RIGHT"/></paraPr>'
+        '<numbering id="1" start="1"><paraHead level="1" numFormat="DIGIT">'
+        '^1.</paraHead></numbering><paraPr id="3"><align horizontal="CENTER"/>'
+        '<heading type="NUMBER" idRef="1" level="0"/></paraPr></head>',
+    )
+    reference = {
+        "uniform": "1",
+        "different_shape": "2",
+        "unresolved": "9",
+        "numbering": "3",
+    }[variant]
+    first_reference = "3" if variant == "numbering" else "1"
+    paragraphs = [
+        f'<p paraPrIDRef="{first_reference}" paraTcId="1"><run><t>First</t></run></p>',
+        f'<p paraPrIDRef="{reference}" paraTcId="1"><run><t>Second</t></run></p>',
+    ]
+    if not first:
+        paragraphs.reverse()
+    doc = load(
+        header, "<sec>" + "".join(paragraphs) + "</sec>", strict=variant == "uniform"
+    )
+    before = doc.to_json(schema_version=2)
+    original = doc._revision_projection("original")
+    if variant == "uniform":
+        assert [p.align for p in original.paragraphs[:2]] == ["JUSTIFY", "JUSTIFY"]
+        assert all(
+            p.formatting["paragraph_shape_id"] == "0" for p in original.paragraphs[:2]
+        )
+    else:
+        assert doc.report.status == "partial"
+        assert [p.align for p in original.paragraphs] == [
+            p.align for p in doc.paragraphs
+        ]
+        assert [p.style for p in original.paragraphs] == [
+            p.style for p in doc.paragraphs
+        ]
+        assert not any("formatting_revision" in a for a in doc.sections[0].annotations)
+    assert doc.to_text(revision_view="original") == doc.to_text()
+    assert doc.to_json(schema_version=2) == before
+    jsonschema.validate(json.loads(before), SCHEMA)
+
+
+def test_paragraph_history_does_not_project_across_numbering_definitions():
+    header = HEADER.replace(
+        'type="Insert"', 'type="ParaShape" parashapeID="0"'
+    ).replace(
+        "</head>",
+        '<paraPr id="0"><align horizontal="JUSTIFY"/>'
+        '<heading type="NUMBER" idRef="1" level="0"/></paraPr>'
+        '<paraPr id="1"><align horizontal="CENTER"/>'
+        '<heading type="NUMBER" idRef="2" level="0"/></paraPr></head>',
+    )
+    body = (
+        '<sec><p paraPrIDRef="1" paraTcId="1">'
+        "<run><t>Stored paragraph</t></run></p></sec>"
+    )
+    doc = load(header, body)
+    original = doc._revision_projection("original").paragraphs[0]
+    assert original.align == "CENTER"
+    assert original.formatting["paragraph_shape_id"] == "1"
+    assert doc.report.status == "partial"

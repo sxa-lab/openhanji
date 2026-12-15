@@ -53,16 +53,16 @@ for their stored character/paragraph shape definitions. Referenced definitions
 are retained once as `revision_formatting` annotations, including their source
 XML. Missing, invalid or duplicate references remain unresolved and produce
 partial results; strict mode rejects them. Header context accompanies the first
-selected section. These links do not reconstruct or apply historical formatting.
+selected section. Source links alone do not apply historical formatting.
 The stored shape identifiers follow [Hancom's change model](https://github.com/hancom-io/hwpx-owpml-model/blob/1453388472c703a4b299a0834f425cdac16644b9/OWPML/Class/Head/trackchange.cpp).
 
 HWP `native_record` annotations keep exact `DocInfo` payloads. Decoded
 change/author record prefixes additionally expose `revision_id` and `revision_metadata`:
 change kind, calendar components, stored author ID and available author/formatting
-source references. Paragraph-shape revision references are normalized from the
-stored one-based value; `shape_reference_raw` preserves that value. Unknown fields
+source references. Character- and paragraph-shape revision references are
+zero-based; `shape_reference_raw` preserves the stored value. Unknown fields
 remain raw. Calendar components have no inferred time zone, and these links do
-not establish author history or historical formatting snapshots.
+not establish author history. Supported prior formatting is projected separately.
 
 For HWP sections whose revision ranges and owners pass validation, the adapter reads `ViewText`
 and retains source text, tables, pictures, comment bodies and formatting ranges.
@@ -70,8 +70,19 @@ Schema 2 preserves source ownership and annotations. Schema 1 omits rich metadat
 and projects notes and supported chart caches into readable content.
 `to_text(revision_view="final" |
 "original" | "all")` and `to_markdown()` project insertion/deletion ranges without
-changing source nodes. The default remains `"final"`. Stored formatting history is
-retained without reconstructing or applying historical snapshots.
+changing source nodes. The default is `"final"`.
+
+For a single resolved bold change, `Run.revision.formatting` retains the prior
+supported run properties, character-shape ID and change source reference.
+The original view applies that snapshot; final/all retain current formatting.
+HWP bold or italic support is limited to body paragraphs without mixed text history; simultaneous changes to both flags remain uninterpreted.
+A single resolved paragraph-shape change retains a `formatting_revision` section
+annotation with its prior alignment and paragraph-shape ID; original views apply
+it when numbering properties agree. A plain-to-first-level-numbered
+change with a resolved prior paragraph shape also retains the prior `BODY` kind and level zero, so its original view
+removes the added list formatting. Shared change IDs, multiple HWP formatting
+ranges and other unverified historical properties remain uninterpreted.
+Spacing and other properties remain in the referenced stored definitions.
 
 HWP run ranges carry `kind`, `change_id`, `source_ref` and half-open UTF-16
 `start`/`end` positions. Whole-object annotations refer to their owned source nodes;
@@ -643,8 +654,9 @@ definitions retain XML, attributes and a source location; HWP definitions retain
 record tags, table indexes, source locations and exact payload hex. HWP font-face
 record indexes are document-wide; the retained ID-mapping record determines
 language-specific ranges. These definitions preserve fields outside the decoded
-formatting subset. They do not reconstruct historical formatting or rendered
-appearance. Missing/conflicting HWPX references are diagnosed; strict parsing
+formatting subset. Historical projections use only the
+[supported snapshots](#revision-source-annotations); rendered appearance is not
+reconstructed. Missing/conflicting HWPX references are diagnosed; strict parsing
 rejects them. Schema 1 exports retain their existing formatting subset.
 
 Other HWP `DocInfo` records retain their source tag, nesting level,

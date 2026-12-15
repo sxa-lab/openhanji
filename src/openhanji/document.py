@@ -851,12 +851,19 @@ class Document:
                 for run in visit.node.runs
             ):
                 has_revisions = True
+        if any(
+            isinstance(annotation.get("formatting_revision"), dict)
+            for section in self.sections
+            for annotation in section.annotations
+        ):
+            has_revisions = True
         if view == "all" or (not has_object_ranges and not has_revisions):
             return self
 
         def blocks(
             items: list[Paragraph | Table | ImageRef | Drawing | Chart],
             object_ranges: dict[str, list[object]],
+            paragraph_formats: dict[str, dict[str, object]],
         ) -> list[Paragraph | Table | ImageRef | Drawing | Chart]:
             result: list[Paragraph | Table | ImageRef | Drawing | Chart] = []
             join_reference: str | None = None
@@ -911,7 +918,25 @@ class Document:
                             continue
                         if hidden:
                             continue
-                        children = blocks(run.children, object_ranges)
+                        snapshot = (run.revision or {}).get("formatting")
+                        if view == "original" and isinstance(snapshot, dict):
+                            original = snapshot.get("original")
+                            if snapshot.get("kind") == "character" and isinstance(
+                                original, dict
+                            ):
+                                run = replace(
+                                    run,
+                                    **original,
+                                    formatting={
+                                        **(run.formatting or {}),
+                                        "character_shape_id": str(
+                                            snapshot["original_character_shape_id"]
+                                        ),
+                                    },
+                                )
+                        children = blocks(
+                            run.children, object_ranges, paragraph_formats
+                        )
                         text = run.text
                         if run.children and not (
                             (run.semantic or {}).get("type") == "field_start"
@@ -930,6 +955,25 @@ class Document:
                         if item.runs
                         else item
                     )
+                    snapshot = paragraph_formats.get(item.source_ref or "")
+                    if view == "original" and snapshot is not None:
+                        original = snapshot.get("original")
+                        if isinstance(original, dict):
+                            properties = dict(original)
+                            if "style" in properties:
+                                properties["style"] = ParagraphStyle(
+                                    properties["style"]
+                                )
+                            projected = replace(
+                                projected,
+                                **properties,
+                                formatting={
+                                    **(projected.formatting or {}),
+                                    "paragraph_shape_id": str(
+                                        snapshot["original_paragraph_shape_id"]
+                                    ),
+                                },
+                            )
                     if join_previous:
                         previous = result[-1]
                         assert isinstance(previous, Paragraph)
@@ -944,12 +988,18 @@ class Document:
                     result.append(
                         replace(
                             item,
-                            children=blocks(item.children, object_ranges),
-                            caption_blocks=blocks(item.caption_blocks, object_ranges),
+                            children=blocks(
+                                item.children, object_ranges, paragraph_formats
+                            ),
+                            caption_blocks=blocks(
+                                item.caption_blocks, object_ranges, paragraph_formats
+                            ),
                         )
                     )
                 else:
-                    captions = blocks(item.caption_blocks, object_ranges)
+                    captions = blocks(
+                        item.caption_blocks, object_ranges, paragraph_formats
+                    )
                     caption = item.caption
                     if item.caption_blocks:
                         caption = Document(body=captions).to_text(revision_view="all")
@@ -966,7 +1016,9 @@ class Document:
                                             replace(
                                                 cell,
                                                 blocks=blocks(
-                                                    cell.blocks, object_ranges
+                                                    cell.blocks,
+                                                    object_ranges,
+                                                    paragraph_formats,
                                                 ),
                                             )
                                             for cell in row.cells
@@ -985,6 +1037,16 @@ class Document:
 
         def project_section(section: Section) -> Section:
             ranges: dict[str, list[object]] = {}
+            paragraph_formats: dict[str, dict[str, object]] = {}
+            for annotation in section.annotations:
+                snapshot = annotation.get("formatting_revision")
+                reference = annotation.get("source_ref")
+                if (
+                    isinstance(reference, str)
+                    and isinstance(snapshot, dict)
+                    and snapshot.get("kind") == "paragraph"
+                ):
+                    paragraph_formats[reference] = snapshot
             for annotation in section.annotations:
                 if annotation.get("element_type") != "object_range":
                     continue
@@ -994,9 +1056,9 @@ class Document:
                     ranges.setdefault(reference, []).extend(values)
             return replace(
                 section,
-                blocks=blocks(section.blocks, ranges),
-                headers=blocks(section.headers, ranges),
-                footers=blocks(section.footers, ranges),
+                blocks=blocks(section.blocks, ranges, paragraph_formats),
+                headers=blocks(section.headers, ranges, paragraph_formats),
+                footers=blocks(section.footers, ranges, paragraph_formats),
             )
 
         return Document(

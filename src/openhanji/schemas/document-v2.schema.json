@@ -179,6 +179,76 @@
                   }
                 ]
               }
+            },
+            "formatting": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "character"
+                },
+                "change_id": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "change_ref": {
+                  "type": "string"
+                },
+                "original_character_shape_id": {
+                  "type": "string"
+                },
+                "original": {
+                  "type": "object",
+                  "properties": {
+                    "bold": {
+                      "type": "boolean"
+                    },
+                    "italic": {
+                      "type": "boolean"
+                    },
+                    "underline": {
+                      "type": "boolean"
+                    },
+                    "font_size": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "color": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "font_face": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "bold",
+                    "italic",
+                    "underline",
+                    "font_size",
+                    "color",
+                    "font_face"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "kind",
+                "change_id",
+                "source",
+                "change_ref",
+                "original_character_shape_id",
+                "original"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [

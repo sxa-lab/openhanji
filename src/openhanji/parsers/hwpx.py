@@ -68,12 +68,15 @@ from openhanji.parsers.hwpx_support import (
     CharShape,
     HeaderIndex,
     ParaShape,
+    _empty_text_run,
     _extract_hyperlink_url,
     _resolve_part,
     _strip_ns,
     _t_text,
+    character_revision_snapshot,
     geometry_properties,
     local_properties,
+    paragraph_revision_snapshot,
     select_chart_alternatives,
 )
 from openhanji.parsers.numbering import format_auto_number
@@ -165,6 +168,7 @@ class HwpxParser(BaseParser):
             int, list[tuple[str, dict[str, object] | None]]
         ] = {}
         self._paragraph_end_runs: dict[int, Run] = {}
+        self._formatting_revisions: dict[int, dict[str, object]] = {}
         self._chart_data: dict[int, ChartData] = {}
         self._source_locations: dict[int, str] = {}
         self._source_part: str | None = None
@@ -473,6 +477,49 @@ class HwpxParser(BaseParser):
     ) -> list[dict[str, object]]:
         """Retain source annotations and diagnose unsupported content semantics."""
         annotations: list[dict[str, object]] = []
+        character_changes: dict[int, set[tuple[object, ...]] | None] = {}
+        paragraph_changes: dict[int, int] = {}
+        paragraph_shapes: dict[int, int | None] = {}
+        for element in root.iter():
+            self._checkpoint()
+            key = revision_key(element.get("charTcId"))
+            if _strip_ns(element.tag) == "run" and key not in {None, 0}:
+                assert key is not None
+                current = header_index.char_shapes.get(
+                    str(revision_key(element.get("charPrIDRef")))
+                )
+                properties = (
+                    (
+                        current.bold, current.italic, current.underline,
+                        current.font_size, current.color,
+                        current.font_face, current.font_face_latin,
+                    )
+                    if current is not None
+                    and character_revision_snapshot(element, header_index) is not None
+                    else None
+                )
+                group = character_changes.setdefault(key, set())
+                if properties is None:
+                    character_changes[key] = None
+                elif group is not None and not _empty_text_run(element):
+                    group.add(properties)
+                    if len(group) > 1:
+                        character_changes[key] = None
+            key = revision_key(element.get("paraTcId"))
+            if _strip_ns(element.tag) == "p" and key not in {None, 0}:
+                assert key is not None
+                paragraph_changes[key] = paragraph_changes.get(key, 0) + 1
+                snapshot = paragraph_revision_snapshot(element, header_index)
+                current_shape = (
+                    revision_key(element.get("paraPrIDRef"))
+                    if snapshot is not None
+                    and set(cast(dict[str, object], snapshot["original"])) == {"align"}
+                    else None
+                )
+                if key not in paragraph_shapes:
+                    paragraph_shapes[key] = current_shape
+                elif paragraph_shapes[key] != current_shape:
+                    paragraph_shapes[key] = None
         merged_paragraphs: set[str] = set()
         if revision_paragraphs:
             for paragraph in root.iter():
@@ -675,11 +722,47 @@ class HwpxParser(BaseParser):
                     )
                 if (
                     formatting
-                    or not metadata_valid
-                    or id(elem) not in supported_markers
+                    and metadata_valid
+                    and tag == "run"
+                    and character_changes.get(revision_key(elem.get("charTcId")) or 0)
+                    is not None
                 ):
+                    snapshot = character_revision_snapshot(elem, header_index)
+                    if snapshot is not None:
+                        self._reserve_metadata(
+                            len(json.dumps(snapshot).encode("utf-8")),
+                            "HWPX revision formatting byte limit",
+                        )
+                        self._formatting_revisions[id(elem)] = snapshot
+                        supported_markers.add(id(elem))
+                if (
+                    formatting
+                    and metadata_valid
+                    and tag == "p"
+                    and (
+                        paragraph_changes.get(revision_key(elem.get("paraTcId")) or 0)
+                        == 1
+                        or paragraph_shapes.get(revision_key(elem.get("paraTcId")) or 0)
+                        is not None
+                    )
+                ):
+                    snapshot = paragraph_revision_snapshot(elem, header_index)
+                    if snapshot is not None:
+                        self._reserve_metadata(
+                            len(json.dumps(snapshot).encode("utf-8")),
+                            "HWPX revision formatting byte limit",
+                        )
+                        annotations[-1]["formatting_revision"] = snapshot
+                        supported_markers.add(id(elem))
+                if not metadata_valid or id(elem) not in supported_markers:
+                    description = (
+                        f"character-formatting history {reference!r} is unresolved; "
+                        "current formatting is retained"
+                        if formatting and metadata_valid and tag == "run"
+                        else f"{tag} semantics are unsupported"
+                    )
                     self._unsupported(
-                        f"{source}: {tag} semantics are unsupported; source XML and "
+                        f"{source}: {description}; source XML and "
                         "available text or preview content are retained",
                         feature=kind,
                         source=source,
@@ -703,6 +786,7 @@ class HwpxParser(BaseParser):
     ) -> Iterator[Section]:
         self.report = ExtractionReport(max_diagnostics=self.max_diagnostics)
         self._chart_data.clear()
+        self._formatting_revisions.clear()
         self._source_locations.clear()
         self._source_part = None
         self._metadata_expansion_bytes = 0
@@ -733,6 +817,7 @@ class HwpxParser(BaseParser):
         except Exception as exc:
             raise CorruptedFileError(f"Failed to parse {path}: {exc}") from exc
         finally:
+            self._formatting_revisions.clear()
             self._chart_data.clear()
             self._source_locations.clear()
             self._source_part = None
@@ -971,6 +1056,7 @@ class HwpxParser(BaseParser):
                 )
                 self._revision_chunks.clear()
                 self._paragraph_end_runs.clear()
+                self._formatting_revisions.clear()
                 annotations = self._check_content(
                     section_xml,
                     section_path,
@@ -1003,6 +1089,7 @@ class HwpxParser(BaseParser):
             self._revision_chunks.clear()
             self._paragraph_end_runs.clear()
             self._chart_data.clear()
+            self._formatting_revisions.clear()
             self._source_locations.clear()
             yield Section(
                 blocks=blocks,
@@ -1710,6 +1797,7 @@ class HwpxParser(BaseParser):
             text: str,
             fmt: CharShape | None,
             revision: dict[str, object] | None = None,
+            formatting_revision: dict[str, object] | None = None,
         ) -> None:
             nonlocal text_units
             if not text:
@@ -1738,7 +1826,15 @@ class HwpxParser(BaseParser):
                     if shape.reference is not None
                     else None,
                     href=_current_href(),
-                    revision=revision,
+                    revision=(
+                        {
+                            "ranges": [],
+                            **(revision or {}),
+                            "formatting": formatting_revision,
+                        }
+                        if formatting_revision is not None
+                        else revision
+                    ),
                 )
             )
             text_parts.append(text)
@@ -1850,7 +1946,11 @@ class HwpxParser(BaseParser):
                     )
                     self._unsupported(f"Unsupported HWPX control: {ctag}")
 
-        def walk(node: ET.Element, fmt: CharShape | None = None) -> None:
+        def walk(
+            node: ET.Element,
+            fmt: CharShape | None = None,
+            formatting_revision: dict[str, object] | None = None,
+        ) -> None:
             for child in node:
                 self._checkpoint()
                 tag = _strip_ns(child.tag)
@@ -1879,20 +1979,22 @@ class HwpxParser(BaseParser):
                                 source=self._source_part,
                                 xml_path=self._source_locations.get(id(child)),
                             )
-                    walk(child, next_fmt)
+                    walk(child, next_fmt, self._formatting_revisions.get(id(child)))
                 elif tag == "t":
                     chunks = self._revision_chunks.get(id(child))
                     if chunks is None:
-                        append_text(_t_text(child), fmt)
+                        append_text(
+                            _t_text(child), fmt, formatting_revision=formatting_revision
+                        )
                     else:
                         for text, revision in chunks:
-                            append_text(text, fmt, revision)
+                            append_text(text, fmt, revision, formatting_revision)
                 elif tag == "autoNum":
                     append_text(self._automatic_number(child), fmt)
                 elif tag == "lineBreak":
-                    append_text("\n", fmt)
+                    append_text("\n", fmt, formatting_revision=formatting_revision)
                 elif tag in _SPACE_TAGS:
-                    append_text(" ", fmt)
+                    append_text(" ", fmt, formatting_revision=formatting_revision)
                 elif tag in _DRAWING_TAGS:
                     flush_paragraph()
                     blocks.append(self._parse_drawing(child, 0, bindata, header_index))
@@ -1920,7 +2022,7 @@ class HwpxParser(BaseParser):
                     append_text(
                         "[embedded object]" if tag == "ole" else f"[{tag}]", fmt
                     )
-                    walk(child, fmt)
+                    walk(child, fmt, formatting_revision)
                 elif tag == "ctrl":
                     _handle_ctrl(child, fmt)
                 elif tag == "tbl":
@@ -1934,7 +2036,7 @@ class HwpxParser(BaseParser):
                     if image:
                         blocks.append(image)
                 elif tag not in _SKIP_TAGS:
-                    walk(child, fmt)
+                    walk(child, fmt, formatting_revision)
 
         walk(p)
         end_run = self._paragraph_end_runs.get(id(p))

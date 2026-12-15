@@ -104,7 +104,8 @@ def _resolve_single_out(
     default="structural",
     show_default=True,
     help="Heading metadata: auto (deprecated alias of structural), "
-    "structural (outline/style only), none (all paragraphs are BODY).",
+    "structural (explicit heading metadata), "
+    "none (headings suppressed, lists retained).",
 )
 @click.option(
     "--revision-view",

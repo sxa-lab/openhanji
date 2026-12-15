@@ -16,7 +16,7 @@ from openhanji.document import ParagraphStyle
 from openhanji.exceptions import NotSupportedError
 from openhanji.parsers.fields import hyperlink_command_target
 from openhanji.parsers.hwpx_numbering import NumberingIndex
-from openhanji.parsers.hwpx_revision_metadata import RevisionMetadata
+from openhanji.parsers.hwpx_revision_metadata import RevisionMetadata, revision_key
 
 
 @dataclass
@@ -277,6 +277,26 @@ _GEOMETRY_FIELDS.update(
 )
 
 
+def _geometry_integer(value: str, kind: str) -> int:
+    lexical = value.strip()
+    digits = lexical.lstrip("+-")
+    if (
+        not digits.isascii()
+        or not digits.isdecimal()
+        or lexical[:2] in {"+-", "-+", "++", "--"}
+    ):
+        raise ValueError
+    normalized = digits.lstrip("0") or "0"
+    if len(normalized) > 10:
+        raise ValueError
+    number = int(normalized) * (-1 if lexical.startswith("-") else 1)
+    minimum = 0 if kind == "uint" else -(2**31)
+    maximum = 2**32 - 1 if kind in {"uint", "coordinate"} else 2**31 - 1
+    if not minimum <= number <= maximum:
+        raise ValueError
+    return number
+
+
 def geometry_properties(
     element: ET.Element,
     checkpoint: Callable[[], None],
@@ -427,26 +447,6 @@ def local_properties(
     return properties
 
 
-def _geometry_integer(value: str, kind: str) -> int:
-    lexical = value.strip()
-    digits = lexical.lstrip("+-")
-    if (
-        not digits.isascii()
-        or not digits.isdecimal()
-        or lexical[:2] in {"+-", "-+", "++", "--"}
-    ):
-        raise ValueError
-    normalized = digits.lstrip("0") or "0"
-    if len(normalized) > 10:
-        raise ValueError
-    number = int(normalized) * (-1 if lexical.startswith("-") else 1)
-    minimum = 0 if kind == "uint" else -(2**31)
-    maximum = 2**32 - 1 if kind in {"uint", "coordinate"} else 2**31 - 1
-    if not minimum <= number <= maximum:
-        raise ValueError
-    return number
-
-
 def select_chart_alternatives(
     root: ET.Element,
     locations: dict[int, str],
@@ -496,3 +496,139 @@ def select_chart_alternatives(
     return annotations, inactive
 
 
+def _empty_text_run(element: ET.Element) -> bool:
+    return _strip_ns(element.tag) == "run" and all(
+        _strip_ns(child.tag) == "t" and not child.text and len(child) == 0
+        for child in element
+    )
+
+
+def character_revision_snapshot(
+    element: ET.Element, index: HeaderIndex
+) -> dict[str, object] | None:
+    change_id = revision_key(element.get("charTcId"))
+    if change_id is None or change_id == 0:
+        return None
+    changes = index.revision_metadata.changes.get(change_id, [])
+    if len(changes) != 1 or changes[0].get("formatting_status") != "resolved":
+        return None
+    change = changes[0]
+    attributes = change["attributes"]
+    assert isinstance(attributes, dict)
+    if attributes.get("type") != "CharShape":
+        return None
+    original_id = revision_key(attributes.get("charshapeID"))
+    current_id = revision_key(element.get("charPrIDRef"))
+    original = index.char_shapes.get(str(original_id))
+    current = index.char_shapes.get(str(current_id))
+    if original is None or current is None:
+        return None
+    if any(
+        _strip_ns(child.tag)
+        not in {"run", "t", "lineBreak", "tab", "nbSpace", "fwSpace"}
+        for child in element.iter()
+    ):
+        return None
+    return {
+        "kind": "character",
+        "change_id": str(change_id),
+        "source": change["source"],
+        "change_ref": change["source_ref"],
+        "original_character_shape_id": str(original_id),
+        "original": {
+            "bold": original.bold,
+            "italic": original.italic,
+            "underline": original.underline,
+            "font_size": original.font_size,
+            "color": original.color,
+            "font_face": original.font_face,
+        },
+    }
+
+
+def paragraph_revision_snapshot(
+    element: ET.Element, index: HeaderIndex
+) -> dict[str, object] | None:
+    change_id = revision_key(element.get("paraTcId"))
+    if change_id is None or change_id == 0:
+        return None
+    changes = index.revision_metadata.changes.get(change_id, [])
+    if len(changes) != 1 or changes[0].get("formatting_status") != "resolved":
+        return None
+    change = changes[0]
+    attributes = change["attributes"]
+    assert isinstance(attributes, dict)
+    if attributes.get("type") != "ParaShape":
+        return None
+    original_id = revision_key(attributes.get("parashapeID"))
+    current_id = revision_key(element.get("paraPrIDRef", element.get("paraPrIdRef")))
+    original = index.para_shapes.get(str(original_id))
+    current = index.para_shapes.get(str(current_id))
+    if original is None or current is None:
+        return None
+    old_heading = index.numbering_source.shapes.get(str(original_id))
+    new_heading = index.numbering_source.shapes.get(str(current_id))
+    if old_heading is None or new_heading is None:
+        return None
+    numbering_added = (
+        old_heading.get("type", "NONE") == "NONE"
+        and new_heading.get("type") == "NUMBER"
+        and revision_key(new_heading.get("level", "0")) == 0
+        and not original.outline_level
+        and not original.list_kind
+        and current.list_kind == "ordered"
+        and current.level == 0
+    )
+    original_numbering = revision_key(old_heading.get("idRef"))
+    numbering_level_changed = (
+        old_heading.get("type") == new_heading.get("type") == "NUMBER"
+        and original_numbering is not None
+        and original_numbering > 0
+        and original_numbering == revision_key(new_heading.get("idRef"))
+        and original.list_kind == current.list_kind == "ordered"
+        and not original.outline_level
+        and not current.outline_level
+        and original.level is not None
+        and current.level is not None
+        and 0 <= original.level < 7
+        and 0 <= current.level < 7
+        and original.level != current.level
+    )
+    if not numbering_added and old_heading.get("type", "NONE") != new_heading.get(
+        "type", "NONE"
+    ):
+        return None
+    if old_heading.get("type", "NONE") != "NONE":
+        for key in ("idRef", "level"):
+            if key == "level" and numbering_level_changed:
+                continue
+            old_value = revision_key(old_heading.get(key))
+            if old_value is None or old_value != revision_key(new_heading.get(key)):
+                return None
+    alignments = {
+        "LEFT", "CENTER", "RIGHT", "JUSTIFY", "DISTRIBUTE", "DISTRIBUTE_SPACE",
+    }
+    if (
+        original.align not in alignments
+        or current.align not in alignments
+        or (
+            not numbering_added
+            and not numbering_level_changed
+            and (original.outline_level, original.list_kind, original.level)
+            != (current.outline_level, current.list_kind, current.level)
+        )
+    ):
+        return None
+    original_values: dict[str, object] = {"align": original.align}
+    if numbering_added:
+        original_values.update(style=ParagraphStyle.BODY, level=0)
+    elif numbering_level_changed:
+        original_values["level"] = original.level
+    return {
+        "kind": "paragraph",
+        "change_id": str(change_id),
+        "source": change["source"],
+        "change_ref": change["source_ref"],
+        "original_paragraph_shape_id": str(original_id),
+        "original": original_values,
+    }

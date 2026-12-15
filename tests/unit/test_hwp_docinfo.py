@@ -1,10 +1,10 @@
 import struct
 
 import pytest
+
 from openhanji.exceptions import CorruptedFileError
 from openhanji.parsers.hwp_records import records
 from openhanji.parsers.hwp_support import DocInfo
-
 from tests.helpers.hwp_fixtures import record, string
 
 
@@ -159,31 +159,37 @@ def test_decoded_revision_metadata_counts_toward_the_retention_budget():
         )
 
 
-def test_native_revision_links_one_based_author_and_paragraph_shape_sources():
+@pytest.mark.parametrize("shape_id", [0, 1])
+def test_native_revision_links_author_and_zero_based_paragraph_shapes(shape_id):
     author = struct.pack("<I", 6) + "Author".encode("utf-16le") + bytes(8)
     change = struct.pack("<I5HHHI", 19, 2026, 6, 15, 4, 30, 1, 0, 4) + struct.pack(
-        "<II", 1, 0
+        "<II", shape_id, 0
     )
     info = DocInfo(
         list(
             records(
-                record(25, bytes(54)) + record(97, author) + record(96, change),
+                record(25, bytes(54))
+                + record(25, struct.pack("<I", 12) + bytes(50))
+                + record(97, author)
+                + record(96, change),
                 "DocInfo",
             )
         ),
         lambda *args: None,
     )
-    shape, writer, revision = info.annotations
+    first, second, writer, revision = info.annotations
+    shape = (first, second)[shape_id]
     metadata = revision["revision_metadata"]
     assert writer["revision_id"] == revision["revision_id"] == "1"
     assert metadata["kind"] == "ParaShape"
     assert metadata["author_id"] == "1" and metadata["author_status"] == "resolved"
     assert metadata["author_ref"] == writer["source_ref"]
     assert (
-        metadata["formatting_id"] == "0" and metadata["formatting_status"] == "resolved"
+        metadata["formatting_id"] == str(shape_id)
+        and metadata["formatting_status"] == "resolved"
     )
     assert metadata["formatting_ref"] == shape["source_ref"]
-    assert metadata["shape_reference_raw"] == 1 and metadata["hide"] is False
+    assert metadata["shape_reference_raw"] == shape_id and metadata["hide"] is False
 
 
 def test_revision_metadata_under_compatibility_records_is_not_a_table_entry():
@@ -237,6 +243,7 @@ def test_native_revision_metadata_rechecks_cancellation_during_linking():
 
 def test_native_revision_source_links_are_charged_to_the_metadata_budget():
     import json
+
     from openhanji.exceptions import NotSupportedError
 
     author = struct.pack("<I", 6) + "Author".encode("utf-16le") + bytes(8)

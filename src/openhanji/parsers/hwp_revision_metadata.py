@@ -67,9 +67,7 @@ def revision_metadata(record: Record) -> dict[str, object] | None:
         if kind in {18, 19}:
             shape = struct.unpack_from("<I", data, 22)[0]
             result["shape_reference_raw"] = shape
-            # Native revision paragraph-shape references are one-based.
-            if kind == 18 or shape > 0:
-                result["formatting_id"] = str(shape if kind == 18 else shape - 1)
+            result["formatting_id"] = str(shape)
     return result
 
 

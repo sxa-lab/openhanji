@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from functools import (
-    partial,
-)
 import codecs
 import json
 import logging
@@ -15,6 +12,7 @@ import struct
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from typing import Any
 
 import olefile
@@ -339,6 +337,20 @@ class HwpParser(BaseParser):
                             name, "unterminated field span at section boundary"
                         )
                     ctx.comments.finish(section, memo_relations)
+                    for kind, identifier in ctx.history.finish_formatting_history(
+                        (
+                            visit.node for visit in Document(sections=[section]).walk()
+                            if isinstance(visit.node, Paragraph)
+                        ),
+                        section.annotations,
+                        lambda: check_cancelled(self._poll_cancellation),
+                    ):
+                        ctx.unsupported(
+                            name,
+                            f"shared {'character' if kind == 18 else 'paragraph'} "
+                            f"history {identifier} has incomplete "
+                            "snapshot coverage or conflicting current shapes",
+                        )
                     document_comments.extend(ctx.comments.annotations)
                     image_sequence = ctx.reindex_images(
                         Document(sections=[section]), image_sequence
@@ -407,6 +419,11 @@ class Context:
             max_text_units=self.parser.limits.text_units,
         )
 
+    def reserve_metadata(self, size: int, message: str) -> None:
+        self.total_bytes += size
+        if self.total_bytes > self.parser.limits.document_bytes:
+            raise NotSupportedError(message)
+
     def reserve_history(self, size: int) -> None:
         self.reserve_metadata(size, "HWP revision metadata byte limit")
 
@@ -462,7 +479,12 @@ class Context:
         return found
 
     def paragraph(
-        self, node: Node, section: Section, fields: list[FieldState] | None = None
+        self,
+        node: Node,
+        section: Section,
+        fields: list[FieldState] | None = None,
+        *,
+        owned_formatting_history: bool = False,
     ) -> list[Block]:
         check_cancelled(self.parser._poll_cancellation)
         reader = Reader(node.record.payload, node.record.context)
@@ -603,6 +625,11 @@ class Context:
                 chunks = [run.text]
                 last_run_key = key
 
+        formatting_history = self.formatting_history(
+            node, tokens, spans, para_ref, section,
+            owned_formatting_history=owned_formatting_history
+        )
+        formatting_cache: dict[str | None, dict[str, object]] = {}
         span_index = -1
         history = self.history.paragraphs.get(node.record.context, [])
         history_index = 0
@@ -627,6 +654,38 @@ class Context:
                     and history[history_index][0] <= token.position
                 ):
                     run.revision = history[history_index][2]
+                if (
+                    formatting_history is not None
+                    and formatting_history[0] <= token.position < formatting_history[1]
+                ):
+                    _, _, original_ref, descriptor = formatting_history
+                    original = self.formatted_run(
+                        token.text, original_ref, node.record.context
+                    )
+                    snapshot = formatting_cache.get(original.font_face)
+                    if snapshot is None:
+                        snapshot = {
+                            "kind": "character",
+                            "change_id": descriptor["change_id"],
+                            "source": descriptor["source"],
+                            "change_ref": descriptor["change_ref"],
+                            "original_character_shape_id": str(original_ref),
+                            "original": {
+                                "bold": original.bold,
+                                "italic": original.italic,
+                                "underline": original.underline,
+                                "font_size": original.font_size,
+                                "color": original.color,
+                                "font_face": original.font_face,
+                            },
+                        }
+                        self.reserve_history(len(json.dumps(snapshot).encode("utf-8")))
+                        formatting_cache[original.font_face] = snapshot
+                    run.revision = {
+                        "ranges": [],
+                        **(run.revision or {}),
+                        "formatting": snapshot,
+                    }
                 run.href = field_stack[-1].href if field_stack else None
                 append_run(run)
             if token.code == 4:
@@ -883,7 +942,14 @@ class Context:
         fields: list[FieldState] = []
         for child in node.children:
             if child.record.tag == 66:
-                blocks.extend(self.paragraph(child, section, fields))
+                blocks.extend(
+                    self.paragraph(
+                        child, section, fields,
+                        owned_formatting_history=control_id(node.record.payload) in {
+                            "fn  ", "en  ", "head", "foot"
+                        },
+                    )
+                )
             elif child.record.tag != 72:
                 self.unsupported(
                     child.record.context, "unsupported control content; subtree skipped"
@@ -1062,6 +1128,107 @@ class Context:
         if key not in self.reported:
             self.reported.add(key)
             self.unsupported(context, f"missing {kind} reference {ref}")
+
+    def formatting_history(
+        self,
+        node: Node,
+        tokens: list[TextToken],
+        spans: list[tuple[int, int]],
+        para_ref: int,
+        section: Section,
+        *,
+        owned_formatting_history: bool = False,
+    ) -> tuple[int, int, int, dict[str, object]] | None:
+        found = self.history.formatting.get(node.record.context)
+        if found is None:
+            return None
+        if self.history.paragraphs.get(node.record.context):
+            return None
+        start, end, descriptor = found
+        if node.record.level != 0 and not owned_formatting_history:
+            return None
+        original_ref = int(str(descriptor["original_shape_id"]))
+        if descriptor["kind_raw"] == 19:
+            if not (
+                0 <= original_ref < len(self.info.paras)
+                and 0 <= para_ref < len(self.info.paras)
+            ):
+                return None
+            original, current = self.info.paras[original_ref], self.info.paras[para_ref]
+            numbering_added = (
+                original.kind == 0
+                and original.level == 0
+                and current.kind == 2
+                and current.level == 0
+            )
+            numbering_level_changed = (
+                original.kind == current.kind == 2
+                and original.numbering == current.numbering
+                and original.numbering > 0
+                and 0 <= original.level < 7
+                and 0 <= current.level < 7
+                and original.level != current.level
+            )
+            if (
+                original.align is None
+                or current.align is None
+                or (
+                    not numbering_added
+                    and not numbering_level_changed
+                    and (original.kind, original.level, original.numbering)
+                    != (current.kind, current.level, current.numbering)
+                )
+            ):
+                return None
+            original_values: dict[str, object] = {"align": original.align}
+            if numbering_added:
+                original_values.update(style=ParagraphStyle.BODY, level=0)
+            elif numbering_level_changed:
+                original_values["level"] = original.level
+            annotation: dict[str, object] = {
+                "type": "revision",
+                "element_type": "formatting_snapshot",
+                "source": section.source_path,
+                "source_ref": node.record.context,
+                "formatting_revision": {
+                    "kind": "paragraph",
+                    "change_id": descriptor["change_id"],
+                    "source": descriptor["source"],
+                    "change_ref": descriptor["change_ref"],
+                    "original_paragraph_shape_id": str(original_ref),
+                    "original": original_values,
+                },
+            }
+            self.reserve_history(len(json.dumps(annotation).encode("utf-8")))
+            section.annotations.append(annotation)
+            return None
+        refs = [ref for position, ref in spans if position <= start]
+        current_ref = refs[-1] if refs else None
+        if (
+            not 0 <= original_ref < len(self.info.chars)
+            or current_ref is None
+            or not 0 <= current_ref < len(self.info.chars)
+            or any(
+                start < position < end
+                and ref != current_ref
+                and not (
+                    tokens[-1].code == 13 and position == tokens[-1].position
+                )
+                for position, ref in spans
+            )
+            or any(
+                not token.text
+                and not (
+                    token.code == 13
+                    and token is tokens[-1]
+                    and token.position + token.units == end
+                )
+                for token in tokens
+                if start <= token.position < end
+            )
+        ):
+            return None
+        return start, end, original_ref, descriptor
 
     def formatted_run(self, text: str, ref: int | None, context: str) -> Run:
         run = Run(text=text)
@@ -1248,9 +1415,17 @@ class Context:
                 row_cells[row].append((col, current))
             elif tag == 66:
                 if before_definition:
-                    caption_blocks.extend(self.paragraph(child, section, fields))
+                    caption_blocks.extend(
+                        self.paragraph(
+                            child, section, fields, owned_formatting_history=True
+                        )
+                    )
                 elif current is not None:
-                    current.blocks.extend(self.paragraph(child, section, fields))
+                    current.blocks.extend(
+                        self.paragraph(
+                            child, section, fields, owned_formatting_history=True
+                        )
+                    )
                 else:
                     raise CorruptedFileError(
                         f"{child.record.context}: table paragraph without cell"
@@ -1355,7 +1530,7 @@ class Context:
             elif child.record.tag == 66:
                 captions.extend(
                     self.paragraph(
-                        child, section, fields
+                        child, section, fields, owned_formatting_history=True
                     )
                 )
             elif child.record.tag == 72:
@@ -1540,6 +1715,7 @@ class Context:
                     children.extend(
                         self.paragraph(
                             paragraph, section, text_fields,
+                            owned_formatting_history=name in {"$ell", "$arc", "$pol"},
                         )
                     )
                 if text_fields:
@@ -1604,7 +1780,7 @@ class Context:
             elif name == "$rec" and tag == 66:
                 blocks.extend(
                     self.paragraph(
-                            child, section, fields
+                            child, section, fields, owned_formatting_history=True
                         )
                 )
             elif name == "$rec" and tag == 72:
@@ -1905,9 +2081,3 @@ class Context:
         ):
             self.unsupported(name, "unsupported or malformed optional metadata")
         return meta
-
-
-    def reserve_metadata(self, size: int, message: str) -> None:
-        self.total_bytes += size
-        if self.total_bytes > self.parser.limits.document_bytes:
-            raise NotSupportedError(message)

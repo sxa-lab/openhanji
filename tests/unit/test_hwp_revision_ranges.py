@@ -54,6 +54,37 @@ def test_native_section_history_preserves_source_and_projects_views(tmp_path):
 
 
 @pytest.mark.parametrize(
+    "start,end,tag,supported",
+    [
+        (6, 7, 0x12000000, True),
+        (0, 1, 0x12000000, False),
+        (6, 7, 0x13000000, False),
+        (6, 7, 0x10000000, False),
+        (6, 7, 0x12000009, False),
+    ],
+)
+def test_unassigned_character_range_is_limited_to_the_paragraph_terminator(
+    tmp_path, start, end, tag, supported
+):
+    doc = openhanji.open(tracked_document(
+        tmp_path,
+        ranges=[(0, 3, 0x11000001), (3, 6, 0x10000002), (start, end, tag)],
+    ))
+    assert doc.sections[0].source_path == (
+        "ViewText/Section0" if supported else "BodyText/Section0"
+    )
+    assert doc.to_text() == "new"
+    assert doc.to_text(revision_view="original") == ("old" if supported else "new")
+    if supported:
+        annotation = next(
+            item for item in doc.sections[0].annotations
+            if item.get("element_type") == "native_range_record"
+        )
+        assert annotation["ranges"][-1] == {
+            "start": 6, "end": 7, "kind_raw": 18, "change_id": "0",
+            "scope": "paragraph_end", "status": "unassigned",
+        }
+@pytest.mark.parametrize(
     "ranges,history",
     [
         ([(0, 8, 0x11000001)], "oldnew\r"),
@@ -212,6 +243,41 @@ def range_paragraph(text, ranges, level=0):
     )
 
 
+@pytest.mark.parametrize(
+    "shape,tag,size", [("$ell", 80, 60), ("$arc", 81, 25), ("$pol", 82, 8)]
+)
+@pytest.mark.parametrize("layout", ["valid", "count", "order"])
+def test_drawing_history_requires_validated_text_ownership(
+    tmp_path, shape, tag, size, layout
+):
+    from tests.helpers.hwp_fixtures import anchor, drawing, shape_component
+
+    header = record(72, struct.pack("<iI", 2 if layout == "count" else 1, 0), 3)
+    text = range_paragraph("oldnew\r", [(0, 3, 0x11000001), (3, 6, 0x10000002)], 3)
+    definition = record(tag, bytes(size), 3)
+    content = (
+        definition + header + text if layout == "order" else header + text + definition
+    )
+    source = paragraph(anchor("gso ") + b"\r\0") + drawing(
+        shape_component(shape, content, root=True)
+    )
+    doc = openhanji.open(history_archive(tmp_path, source, body="fallback\r"))
+    if layout == "valid":
+        assert doc.sections[0].source_path == "ViewText/Section0"
+        (owner,) = doc.sections[0].blocks
+        assert owner.children[0].text == "oldnew"
+        assert doc.to_text() == "new"
+        assert doc.to_text(revision_view="original") == "old"
+        assert doc.to_text(revision_view="all") == "oldnew"
+    else:
+        assert doc.sections[0].source_path == "BodyText/Section0"
+        assert doc.to_text() == doc.to_text(revision_view="original") == "fallback"
+        assert any(
+            "unknown drawing paragraph owner" in diagnostic.message
+            for diagnostic in doc.report.diagnostics
+        )
+
+
 def test_native_revision_covers_whole_table_and_its_paragraph_break(tmp_path):
     from tests.helpers.hwp_fixtures import anchor, table
 
@@ -353,6 +419,236 @@ def test_native_formatting_ranges_are_retained_without_applying_history(tmp_path
     assert all(run.revision is None for p in doc.paragraphs for run in p.runs)
     for view in ["all", "final", "original"]:
         assert doc.to_text(revision_view=view) == "source"
+
+
+@pytest.mark.parametrize(
+    "kind,alignment,paragraph_end,previous_alignment",
+    [(18, 12, False, 0), (18, 12, True, 0), (19, 12, False, 0),
+     (19, 0, False, 0), (19, 16, False, 20)],
+)
+@pytest.mark.parametrize("shared_change", [False, True])
+@pytest.mark.parametrize("flags", [1, 2, 3])
+def test_native_stored_formatting_history_keeps_source_and_original_views(
+    tmp_path, kind, alignment, paragraph_end, previous_alignment, shared_change, flags
+):
+    from tests.unit.test_hwp_docinfo import numbering
+
+    chars = b"".join(
+        record(21, bytes(42) + struct.pack("<iI", 1000, flags) + bytes(24))
+        for flags in (0, flags)
+    )
+    previous = (
+        struct.pack("<I", (2 << 23) | previous_alignment)
+        + bytes(26) + struct.pack("<H", 1) + bytes(22)
+    )
+    current = bytearray(previous)
+    struct.pack_into("<I", current, 0, (2 << 23) | alignment)
+    struct.pack_into("<i", current, 20, 1200)
+    paras = record(25, previous) + record(25, bytes(current))
+    change = record(
+        96, struct.pack("<I5HHHIII", kind, 2026, 12, 15, 4, 21, 1, 0, 4, 0, 0)
+    )
+    author = record(
+        97, struct.pack("<I", 9) + "OpenHanji".encode("utf-16le") + bytes(8)
+    )
+    source = bytearray(paragraph("Read\r", shape=1, runs=[(0, 1)]))
+    struct.pack_into("<H", source, 4 + 14, 1)
+    source += record(
+        70, struct.pack("<III", 0, 5 if paragraph_end else 4, kind << 24 | 1), 1
+    )
+    if shared_change:
+        source *= 2
+    path = make_hwp(
+        tmp_path / "formatting.hwp",
+        body={0: paragraph("Read\r", shape=1, runs=[(0, 1)])},
+        docinfo=chars + record(23, numbering()) + paras + change + author,
+        flags=1 << 14,
+        assets={"ViewText/Section0": raw_deflate(bytes(source))},
+    )
+    doc = openhanji.open(path)
+    before = doc.to_json(schema_version=2)
+    projected = doc._revision_projection("original")
+    property_name = "italic" if flags == 1 else "bold"
+    assert getattr(doc.paragraphs[0].runs[0], property_name) is True
+    current_align = {0: "justify", 12: "center", 16: "distribute"}[alignment]
+    assert doc.paragraphs[0].align == current_align
+    if kind == 18:
+        assert getattr(projected.paragraphs[0].runs[0], property_name) is False
+        assert projected.paragraphs[0].align == current_align
+    else:
+        assert projected.paragraphs[0].align == (
+            "distribute" if previous_alignment else "justify"
+        )
+        assert projected.paragraphs[0].formatting["paragraph_shape_id"] == "0"
+        assert getattr(projected.paragraphs[0].runs[0], property_name) is True
+    assert doc.to_text(revision_view="original") == doc.to_text()
+    assert doc.to_json(schema_version=2) == before
+    schema = json.loads(
+        (
+            Path(openhanji.__file__).parent / "schemas/document-v2.schema.json"
+        ).read_text()
+    )
+    jsonschema.validate(json.loads(before), schema)
+
+
+@pytest.mark.parametrize("kind", [18, 19])
+@pytest.mark.parametrize("owner", ["cell", "rectangle", "fn  ", "en  ", "head", "foot"])
+def test_owned_formatting_history_preserves_neighbor_properties(
+    tmp_path, kind, owner
+):
+    from tests.helpers.hwp_fixtures import (
+        anchor,
+        control,
+        drawing,
+        table,
+        textbox_component,
+    )
+
+    chars = b"".join(
+        record(21, bytes(42) + struct.pack("<iI", 1000, flags) + bytes(24))
+        for flags in (0, 1)
+    )
+    paras = b"".join(
+        record(25, struct.pack("<I", align) + bytes(50)) for align in (0, 12)
+    )
+    change = record(
+        96, struct.pack("<I5HHHIII", kind, 2026, 12, 15, 4, 21, 1, 0, 4, 0, 0)
+    )
+    author = record(
+        97, struct.pack("<I", 9) + "OpenHanji".encode("utf-16le") + bytes(8)
+    )
+    level = 3 if owner == "rectangle" else 2
+    changed = bytearray(paragraph("Read\r", level, shape=1, runs=[(0, 1)]))
+    struct.pack_into("<H", changed, 4 + 14, 1)
+    changed += record(70, struct.pack("<III", 0, 5, kind << 24 | 1), level + 1)
+    neighbor = paragraph("Neighbor\r", level, shape=1, runs=[(0, 1)])
+    if owner == "cell":
+        source = paragraph(anchor("tbl ") + b"\r\0") + table(
+            [(0, 0, 1, 1, bytes(changed)), (1, 0, 1, 1, neighbor)], 1, 2,
+        )
+    elif owner == "rectangle":
+        source = paragraph(anchor("gso ") + b"\r\0") + drawing(
+            textbox_component(bytes(changed) + neighbor, level=2, root=True)
+        )
+    else:
+        source = (
+            paragraph(anchor(owner, 16 if owner in {"head", "foot"} else 17) + b"\r\0")
+            + record(71, control(owner) + bytes(12), 1)
+            + record(72, struct.pack("<II", 2, 0), 2)
+            + bytes(changed) + neighbor
+        )
+    path = make_hwp(
+        tmp_path / "cell-formatting.hwp",
+        body={0: source}, docinfo=chars + paras + change + author,
+        flags=1 << 14, assets={"ViewText/Section0": raw_deflate(source)},
+    )
+    original = path.read_bytes()
+    doc = openhanji.open(path)
+    before = doc.to_json(schema_version=2)
+    for view in ("final", "original", "all"):
+        projected = doc._revision_projection(view)
+        if owner == "cell":
+            paragraphs = [cell.blocks[0] for cell in projected.tables[0].rows[0].cells]
+        elif owner == "rectangle":
+            paragraphs = next(
+                visit.node.children for visit in projected.walk()
+                if isinstance(visit.node, openhanji.Drawing)
+            )
+        elif owner in {"head", "foot"}:
+            paragraphs = (
+                projected.sections[0].headers if owner == "head"
+                else projected.sections[0].footers
+            )
+        else:
+            paragraphs = projected.paragraphs[0].runs[0].children
+        assert [paragraph.text for paragraph in paragraphs] == ["Read", "Neighbor"]
+        expected_italic = not (
+            kind == 18 and view == "original"
+        )
+        assert paragraphs[0].runs[0].italic is expected_italic
+        assert paragraphs[1].runs[0].italic is True
+        assert paragraphs[0].align == (
+            "justify" if kind == 19 and view == "original" else "center"
+        )
+        assert paragraphs[1].align == "center"
+    assert doc.to_json(schema_version=2) == before
+    assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize(
+    "kind,second_shape",
+    [(18, 1), (18, 2), (18, 3), (18, 4), (19, 1), (19, 2), (19, 3), (19, 4)],
+)
+def test_shared_history_validates_character_and_paragraph_shapes(
+    tmp_path, kind, second_shape
+):
+    from tests.unit.test_hwp_docinfo import numbering
+
+    chars = b"".join(
+        record(21, bytes(42) + struct.pack("<iI", 1000, flags) + bytes(24))
+        for flags in (0, 1, 2, 3)
+    )
+    change = record(
+        96, struct.pack("<I5HHHIII", kind, 2026, 12, 17, 4, 21, 1, 0, 4, 0, 0)
+    )
+    author = record(
+        97, struct.pack("<I", 9) + "OpenHanji".encode("utf-16le") + bytes(8)
+    )
+    source = bytearray()
+    paras = b"".join(
+        record(
+            25, struct.pack("<I", flags) + bytes(26) + struct.pack("<H", 1) + bytes(22)
+        )
+        for flags in (0, 12, 4, 28, 2 << 23)
+    )
+    first_shape = 4 if second_shape == 4 else 1
+    for text, shape in [("First", first_shape), ("Second", second_shape)]:
+        paragraph_data = bytearray(paragraph(
+            text + "\r", shape=shape if kind == 19 else 0,
+            runs=[(0, shape if kind == 18 else 0)],
+        ))
+        struct.pack_into("<H", paragraph_data, 4 + 14, 1)
+        paragraph_data += record(
+            70, struct.pack("<III", 0, len(text) + 1, kind << 24 | 1), 1
+        )
+        source.extend(paragraph_data)
+    path = make_hwp(
+        tmp_path / "shared-formatting-history.hwp",
+        body={0: bytes(source)},
+        docinfo=chars + paras + record(23, numbering()) + change + author,
+        flags=1 << 14, assets={"ViewText/Section0": raw_deflate(bytes(source))},
+    )
+    doc = openhanji.open(path)
+    before = doc.to_json(schema_version=2)
+    projected = doc._revision_projection("original")
+    if second_shape == 1 or (kind == 18 and second_shape in {2, 3}):
+        if kind == 18:
+            assert all(
+                not p.runs[0].italic and not p.runs[0].bold
+                for p in projected.paragraphs
+            )
+            assert all(p.runs[0].revision for p in doc.paragraphs)
+        else:
+            assert all(p.align == "justify" for p in projected.paragraphs)
+            assert all(
+                p.formatting["paragraph_shape_id"] == "0" for p in projected.paragraphs
+            )
+    else:
+        assert all(p.runs[0].revision is None for p in doc.paragraphs)
+        assert not any(
+            a.get("element_type") == "formatting_snapshot"
+            for a in doc.sections[0].annotations
+        )
+        assert [p.align for p in projected.paragraphs] == [
+            p.align for p in doc.paragraphs
+        ]
+        assert projected.to_markdown() == doc.to_markdown()
+        assert any(
+            "shared " in diagnostic.message and "history" in diagnostic.message
+            for diagnostic in doc.report.diagnostics
+        )
+    assert projected.to_text() == doc.to_text()
+    assert doc.to_json(schema_version=2) == before
 
 
 @pytest.mark.parametrize("valid_history", [True, False])

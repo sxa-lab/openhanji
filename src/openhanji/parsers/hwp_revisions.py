@@ -2,20 +2,19 @@
 
 from __future__ import annotations
 
-from openhanji.parsers.hwp_drawing_text import (
-    drawing_text_list,
-)
 import json
 import struct
 from bisect import bisect_left
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
 
 from openhanji.exceptions import NotSupportedError
+from openhanji.parsers.hwp_drawing_text import drawing_text_list
 from openhanji.parsers.hwp_records import TextToken, control_id, text_tokens
 
 if TYPE_CHECKING:
+    from openhanji.document import Paragraph, Run
     from openhanji.parsers.hwp import Node
     from openhanji.parsers.hwp_records import Limits
 
@@ -29,6 +28,106 @@ class History:
     ends: dict[str, dict[str, object]] = field(default_factory=dict)
     next_paragraph: dict[str, str] = field(default_factory=dict)
     annotations: list[dict[str, object]] = field(default_factory=list)
+    formatting: dict[str, tuple[int, int, dict[str, object]]] = field(
+        default_factory=dict
+    )
+
+
+    def finish_formatting_history(
+        self,
+        paragraphs: Iterable[Paragraph],
+        annotations: list[dict[str, object]],
+        checkpoint: Callable[[], None],
+    ) -> list[tuple[int, str]]:
+        counts: dict[tuple[int, str], int] = {}
+        for annotation in self.annotations:
+            checkpoint()
+            for item in cast(list[dict[str, object]], annotation.get("ranges", [])):
+                checkpoint()
+                kind = item.get("kind_raw")
+                if kind in {18, 19} and item.get("scope") != "paragraph_end":
+                    key = (kind, str(item["change_id"]))
+                    counts[key] = counts.get(key, 0) + 1
+        shared = {key: count for key, count in counts.items() if count > 1}
+        if not shared:
+            return []
+        runs: dict[tuple[int, str], list[Run]] = {key: [] for key in shared}
+        owners: dict[tuple[int, str], set[str | None]] = {key: set() for key in shared}
+        shapes: dict[tuple[int, str], set[str | None]] = {key: set() for key in shared}
+        paragraph_shapes: dict[str, str | None] = {}
+        paragraph_snapshots: dict[tuple[int, str], list[dict[str, object]]] = {
+            key: [] for key in shared
+        }
+        paragraph_groups = any(key[0] == 19 for key in shared)
+        for paragraph in paragraphs:
+            checkpoint()
+            if paragraph.source_ref is not None and paragraph_groups:
+                shape = (paragraph.formatting or {}).get("paragraph_shape_id")
+                shape = shape if isinstance(shape, str) else None
+                reference = paragraph.source_ref
+                if (
+                    reference in paragraph_shapes
+                    and paragraph_shapes[reference] != shape
+                ):
+                    paragraph_shapes[reference] = None
+                else:
+                    paragraph_shapes[reference] = shape
+            for run in paragraph.runs:
+                checkpoint()
+                snapshot = (run.revision or {}).get("formatting")
+                if not isinstance(snapshot, dict):
+                    continue
+                key = (18, str(snapshot.get("change_id")))
+                if key in shared:
+                    runs[key].append(run)
+                    owners[key].add(paragraph.source_ref)
+        for annotation in annotations if paragraph_groups else ():
+            checkpoint()
+            snapshot = annotation.get("formatting_revision")
+            if not isinstance(snapshot, dict) or snapshot.get("kind") != "paragraph":
+                continue
+            key = (19, str(snapshot.get("change_id")))
+            if key not in shared:
+                continue
+            paragraph_snapshots[key].append(annotation)
+            snapshot_reference = annotation.get("source_ref")
+            original = snapshot.get("original")
+            if (
+                isinstance(snapshot_reference, str)
+                and isinstance(original, dict)
+                and set(original) == {"align"}
+            ):
+                owners[key].add(snapshot_reference)
+                shapes[key].add(paragraph_shapes.get(snapshot_reference))
+        unresolved: list[tuple[int, str]] = []
+        discarded: set[int] = set()
+        for key, count in shared.items():
+            checkpoint()
+            if (
+                len(owners[key]) == count
+                and None not in owners[key]
+                and (
+                    key[0] == 18
+                    or (len(shapes[key]) == 1 and None not in shapes[key])
+                )
+            ):
+                continue
+            unresolved.append(key)
+            discarded.update(id(item) for item in paragraph_snapshots[key])
+            for run in runs[key]:
+                checkpoint()
+                assert run.revision is not None
+                del run.revision["formatting"]
+                if not run.revision.get("ranges"):
+                    run.revision = None
+        if discarded:
+            retained = []
+            for item in annotations:
+                checkpoint()
+                if id(item) not in discarded:
+                    retained.append(item)
+            annotations[:] = retained
+        return unresolved
 
 
 class UnsupportedHistory(NotSupportedError):
@@ -129,10 +228,18 @@ def section_history(
         for item in definitions
         if item.get("record_tag") == 96 and "revision_id" in item
     }
+    change_refs = {
+        str(item["revision_id"]): item.get("source_ref")
+        for item in definitions
+        if item.get("record_tag") == 96 and "revision_id" in item
+    }
+    formatting_candidates: dict[str, list[tuple[int, int, dict[str, object]]]] = {}
+    formatting_counts: dict[str, int] = {}
     result = History()
     merged_paragraphs: set[str] = set()
     deleted_paragraphs: set[str] = set()
     empty_body_paragraphs: set[str] = set()
+    paragraph_format_joins: set[str] = set()
     paragraphs, result.next_paragraph, cell_joins = _owned_paragraphs(
         roots, checkpoint, reserve
     )
@@ -220,7 +327,15 @@ def section_history(
                 checkpoint()
                 kind, identifier = tag >> 24, str(tag & 0xFFFFFF)
                 change = changes.get(identifier)
-                if (
+                character_end = (
+                    kind == 18
+                    and bool(tokens)
+                    and tokens[-1][1].code == 13
+                    and start == tokens[-1][0]
+                    and end == start + tokens[-1][1].units
+                )
+                unassigned_end = character_end and identifier == "0"
+                if not unassigned_end and (
                     kind not in {16, 17, 18, 19}
                     or not isinstance(change, dict)
                     or change.get("kind_raw") != kind
@@ -253,12 +368,44 @@ def section_history(
                     "kind_raw": kind,
                     "change_id": identifier,
                 }
+                if character_end:
+                    decoded_range["scope"] = "paragraph_end"
+                    if unassigned_end:
+                        decoded_range["status"] = "unassigned"
                 reserve(
                     len(json.dumps(decoded_range).encode("utf-8"))
                     + (2 if decoded else 0)
                 )
                 decoded.append(decoded_range)
+                if character_end:
+                    continue
+                assert isinstance(change, dict)
                 if kind in {18, 19}:
+                    reference = node.record.context
+                    formatting_counts[reference] = (
+                        formatting_counts.get(reference, 0) + 1
+                    )
+                    shape_id = change.get("formatting_id")
+                    change_ref = change_refs.get(identifier)
+                    if (
+                        change.get("formatting_status") == "resolved"
+                        and isinstance(shape_id, str)
+                        and isinstance(change_ref, str)
+                    ):
+                        descriptor: dict[str, object] = {
+                            "kind_raw": kind,
+                            "original_shape_id": shape_id,
+                            "change_id": identifier,
+                            "source": "DocInfo",
+                            "change_ref": change_ref,
+                        }
+                        reserve(len(json.dumps(descriptor).encode("utf-8")))
+                        formatting_candidates.setdefault(reference, []).append(
+                            (start, end, descriptor)
+                        )
+                        if kind == 19 and start == 0 and end == position:
+                            reserve(len(reference.encode("utf-8")))
+                            paragraph_format_joins.add(reference)
                     continue
                 value: dict[str, object] = {
                     "kind": "insert" if kind == 16 else "delete",
@@ -344,11 +491,16 @@ def section_history(
             entry["kind"] == "delete"
             for entry in cast(list[dict[str, object]], revision["ranges"])
         ):
-            # Hancom can omit the merged flag for cell joins or empty body targets.
+            # The successor can record a full paragraph-format change instead
+            # of a merged flag; cell and empty-body joins can omit both.
             if (
                 reference in deleted_paragraphs
                 or reference in cell_joins
                 or following in empty_body_paragraphs
+                or (
+                    following in paragraph_format_joins
+                    and formatting_counts[following] == 1
+                )
             ):
                 optional_merged.add(following)
             else:
@@ -360,5 +512,9 @@ def section_history(
         raise UnsupportedHistory(
             f"{mismatch}: inconsistent merged paragraph ownership or boundary"
         )
+    for reference, format_candidates in formatting_candidates.items():
+        checkpoint()
+        if formatting_counts[reference] == 1 and len(format_candidates) == 1:
+            result.formatting[reference] = format_candidates[0]
     result.annotations.sort(key=lambda item: int(str(item["record_offset"])))
     return result
