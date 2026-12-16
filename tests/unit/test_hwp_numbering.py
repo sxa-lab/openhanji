@@ -74,7 +74,7 @@ def test_native_empty_parent_counts_before_table_cells():
     assert [a["label"] for a in result] == ["1.", "2."]
 
 
-@pytest.mark.parametrize("kind", ["head", "gso "])
+@pytest.mark.parametrize("kind", ["head", "gso ", "fn  ", "en  "])
 def test_native_unverified_owner_poisoning_is_definition_local(kind):
     body = (
         paragraph("body")
@@ -90,6 +90,38 @@ def test_native_unverified_owner_poisoning_is_definition_local(kind):
         "resolved",
     ]
     assert result[-1]["label"] == "9."
+
+
+@pytest.mark.parametrize("kind", ["fn  ", "en  "])
+def test_native_note_list_uses_its_exclusive_definition(kind):
+    result = annotations(
+        state(),
+        paragraph("body")
+        + record(71, control(kind), 1)
+        + paragraph("Check the extraction report.", level=2, shape=1)
+        + paragraph("Retain the original document.", level=2, shape=1)
+        + paragraph("Independent body list.", shape=4),
+    )
+    assert [a["label"] for a in result] == ["1.", "2.", "9."]
+    assert all(a["status"] == "resolved" for a in result)
+
+
+@pytest.mark.parametrize("kind", ["fn  ", "en  "])
+def test_native_body_definition_is_not_reused_for_a_note_in_another_section(kind):
+    s = state()
+    assert annotations(s, paragraph("Body text.", shape=1))[0]["label"] == "1."
+    result = annotations(
+        s,
+        paragraph("Body text.")
+        + record(71, control(kind), 1)
+        + paragraph("Note text.", level=2, shape=1),
+    )
+    assert result[0]["status"] == "unsupported_owner"
+    assert "label" not in result[0]
+    assert (
+        annotations(s, paragraph("Body text.", shape=1))[0]["status"]
+        == "missing_context"
+    )
 
 
 def test_native_caption_does_not_count_as_table_cell():

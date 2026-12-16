@@ -29,6 +29,7 @@ class HwpNumberingState(NumberingCounters):
         self.outline_id: int | None = None
         self.revision_context = False
         self.ambiguous_context = False
+        self.reference_owners: dict[int, set[str]] = {}
 
     def section(
         self,
@@ -42,19 +43,43 @@ class HwpNumberingState(NumberingCounters):
         if not self.info.numberings:
             return []
         outline_ids = []
-        pending = list(reversed(roots))
+        pending = [(root, "body") for root in reversed(roots)]
+        note_paragraphs: set[str] = set()
         self.revision_context |= revision_context
         while pending:
             self.checkpoint()
-            node = pending.pop()
+            node, owner = pending.pop()
             record = node.record
+            if record.tag == 71:
+                name = control_id(record.payload)
+                if name in {"fn  ", "en  "}:
+                    owner = "note:" + record.context
+                elif name not in {"tbl ", "secd", "cold"}:
+                    owner = "other:" + record.context
+            elif record.tag == 66 and len(record.payload) >= 10:
+                reader = Reader(record.payload, record.context)
+                reader.take(8)
+                shape_id = reader.number("H")
+                if owner.startswith("note:"):
+                    note_paragraphs.add(record.context)
+                if 0 <= shape_id < len(self.info.paras):
+                    shape = self.info.paras[shape_id]
+                    if shape.kind == 2 and shape.numbering > 0:
+                        owners = self.reference_owners.setdefault(
+                            shape.numbering, set()
+                        )
+                        owners.add(owner)
+                        if len(owners) > 1 and any(
+                            value.startswith("note:") for value in owners
+                        ):
+                            self.uncertain.add(f"number:{shape.numbering}")
             if record.tag == 71 and control_id(record.payload) == "secd":
                 reader = Reader(record.payload, record.context)
                 reader.take(18)
                 outline_ids.append(reader.number("H"))
             if record.tag == 70:
                 self.revision_context = True
-            pending.extend(reversed(node.children))
+            pending.extend((child, owner) for child in reversed(node.children))
         outline_id = outline_ids[0] if len(outline_ids) == 1 else None
         if outline_id != self.outline_id:
             if outline_id is not None and 1 <= outline_id <= len(self.info.numberings):
@@ -89,7 +114,14 @@ class HwpNumberingState(NumberingCounters):
                             "definition_id": str(ref or ""),
                             "level": str(shape.level),
                         }
-                        if not owned:
+                        note = record.context in note_paragraphs
+                        if not owned or (
+                            note
+                            and (
+                                is_outline
+                                or len(self.reference_owners.get(ref or 0, set())) != 1
+                            )
+                        ):
                             status = "unsupported_owner"
                             self.uncertain.add(key)
                         elif (
@@ -131,6 +163,8 @@ class HwpNumberingState(NumberingCounters):
                             before_definition = False
                         children.append((child, owned and not before_definition))
                     stack.extend(reversed(children))
+                elif name in {"fn  ", "en  "}:
+                    stack.extend((child, owned) for child in reversed(node.children))
                 else:
                     stack.extend((child, False) for child in reversed(node.children))
             else:

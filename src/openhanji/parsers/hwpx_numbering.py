@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from openhanji.parsers.hwpx_revision_metadata import revision_key
 from openhanji.parsers.numbering import NumberingCounters, NumberingLevel
 
-NUMBERING_CONTAINERS = frozenset(
-    {"sec", "p", "run", "ctrl", "tbl", "tr", "tc", "subList"}
+NOTE_CONTAINERS = frozenset({"footNote", "endNote"})
+NUMBERING_CONTAINERS = (
+    frozenset({"sec", "p", "run", "ctrl", "tbl", "tr", "tc", "subList"})
+    | NOTE_CONTAINERS
 )
 
 
@@ -86,6 +88,7 @@ class NumberingState(NumberingCounters):
         self.outline_id: str | None = None
         self.revision_context = False
         self.ambiguous_context = False
+        self.reference_owners: dict[str, set[str]] = {}
 
     def section(
         self,
@@ -99,31 +102,68 @@ class NumberingState(NumberingCounters):
         paragraphs: Sequence[tuple[ET.Element, bool]] | None = None,
         outline_ids: list[str | None] | None = None,
         has_revisions: bool = False,
+        paragraph_owners: Mapping[int, str | None] | None = None,
     ) -> list[dict[str, object]]:
         if not self.index.shapes:
             return []
-        if paragraphs is None:
+        if paragraphs is None or paragraph_owners is None:
             collected = []
+            collected_owners: dict[int, str | None] = {}
             outlines = []
-            pending = [(root, True)]
+            pending: list[tuple[ET.Element, bool, str | None]] = [(root, True, "body")]
             while pending:
                 checkpoint()
-                element, owned = pending.pop()
+                element, owned, owner = pending.pop()
                 kind = tag(element)
-                if kind not in NUMBERING_CONTAINERS:
+                if kind in NOTE_CONTAINERS and owned:
+                    owner = "note:" + locations.get(id(element), str(id(element)))
+                elif kind not in NUMBERING_CONTAINERS:
                     owned = False
                 if kind == "p":
                     collected.append((element, owned))
+                    collected_owners[id(element)] = owner if owned else None
                 elif kind == "secPr":
                     outlines.append(element.get("outlineShapeIDRef"))
                 elif kind in {"insertBegin", "deleteBegin", "insertEnd", "deleteEnd"}:
                     self.revision_context = True
                 pending.extend(
-                    (child, owned and (tag(child) != "subList" or kind == "tc"))
+                    (
+                        child,
+                        owned
+                        and (
+                            tag(child) != "subList"
+                            or kind in {"tc", "footNote", "endNote"}
+                        ),
+                        owner,
+                    )
                     for child in reversed(element)
                 )
-            paragraphs = collected
-            outline_ids = outlines
+            if paragraphs is None:
+                paragraphs = collected
+                outline_ids = outlines
+            if paragraph_owners is None:
+                paragraph_owners = collected_owners
+        note_paragraphs: set[int] = set()
+        for element, _ in paragraphs:
+            checkpoint()
+            owner = paragraph_owners.get(id(element))
+            if owner is not None and owner.startswith("note:"):
+                note_paragraphs.add(id(element))
+                owner = "note:" + source + owner[5:]
+            elif owner is None:
+                owner = "other:" + source + locations.get(id(element), str(id(element)))
+            shape = self.index.shapes.get(
+                reference_key(element.get("paraPrIDRef", element.get("paraPrIdRef")))
+            )
+            if shape is not None and shape.get("type") == "NUMBER":
+                definition_ref = reference_key(shape.get("idRef"))
+                if definition_ref and definition_ref != "0":
+                    owners = self.reference_owners.setdefault(definition_ref, set())
+                    owners.add(owner)
+                    if len(owners) > 1 and any(
+                        value.startswith("note:") for value in owners
+                    ):
+                        self.uncertain.add("number:" + definition_ref)
         self.revision_context |= has_revisions
         outline_ids = outline_ids or []
         outline_id = (
@@ -171,6 +211,12 @@ class NumberingState(NumberingCounters):
                         "level": heading.get("level", "0"),
                     }
                     definition = self.index.definitions.get(reference_key(ref))
+                    note = id(element) in note_paragraphs
+                    if note:
+                        owned = not is_outline and (
+                            len(self.reference_owners.get(reference_key(ref), set()))
+                            == 1
+                        )
                     if not owned:
                         status = "unsupported_owner"
                         self.uncertain.add(key)

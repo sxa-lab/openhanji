@@ -673,7 +673,10 @@ use resolved source numbering annotations. The default `"generic"` keeps plain
 text unnumbered and uses generic Markdown list syntax. Source mode emits each
 resolved label once per source paragraph, including empty numbered table
 parents. It omits unresolved labels and suppresses generic ordered-list
-substitutes. Revision-bearing documents retain their source counters as
+substitutes. Explicit footnote/endnote definitions confined to one source owner are
+supported; shared body/note definitions and implicit zero references remain
+unresolved.
+Revision-bearing documents retain their source counters as
 annotations but do not apply them to readable projections: counter behavior
 under revision filtering is not established. Source nodes and JSON remain
 unchanged. Generic Markdown omits markers for empty text paragraphs.

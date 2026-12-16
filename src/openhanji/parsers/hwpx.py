@@ -48,6 +48,7 @@ from openhanji.parsers.hwpx_charts import (
     workbook_sources,
 )
 from openhanji.parsers.hwpx_numbering import (
+    NOTE_CONTAINERS,
     NUMBERING_CONTAINERS,
     NumberingIndex,
     NumberingState,
@@ -982,6 +983,7 @@ class HwpxParser(BaseParser):
                 self._source_part = section_path
                 numbering_paragraphs: list[tuple[ET.Element, bool]] = []
                 numbering_outlines: list[str | None] = []
+                numbering_owners: dict[int, str | None] = {}
                 revision_paragraphs: set[int] = set()
                 paragraph_next: dict[int, str] = {}
 
@@ -990,15 +992,21 @@ class HwpxParser(BaseParser):
                     location: str,
                     paragraph: int | None = None,
                     numbering_owned: bool = True,
+                    numbering_owner: str | None = "body",
                 ) -> None:
                     self._checkpoint()
                     self._source_locations[id(element)] = location
                     tag = _strip_ns(element.tag)
+                    if tag in NOTE_CONTAINERS and numbering_owned:
+                        numbering_owner = "note:" + location
                     if tag not in NUMBERING_CONTAINERS:
                         numbering_owned = False
                     if tag == "p":
                         paragraph = id(element)
                         numbering_paragraphs.append((element, numbering_owned))
+                        numbering_owners[id(element)] = (
+                            numbering_owner if numbering_owned else None
+                        )
                     elif tag == "secPr":
                         numbering_outlines.append(element.get("outlineShapeIDRef"))
                     elif tag in _REVISION_TAGS and paragraph is not None:
@@ -1009,7 +1017,11 @@ class HwpxParser(BaseParser):
                             f"{location}/{_strip_ns(child.tag)}[{child_index}]",
                             paragraph,
                             numbering_owned
-                            and (_strip_ns(child.tag) != "subList" or tag == "tc"),
+                            and (
+                                _strip_ns(child.tag) != "subList"
+                                or tag in {"tc", "footNote", "endNote"}
+                            ),
+                            numbering_owner,
                         )
                         if (
                             id(child) in revision_paragraphs
@@ -1041,6 +1053,7 @@ class HwpxParser(BaseParser):
                     paragraphs=numbering_paragraphs,
                     outline_ids=numbering_outlines,
                     has_revisions=bool(revision_paragraphs),
+                    paragraph_owners=numbering_owners,
                     context_complete=(
                         section_indices is None
                         or all(

@@ -245,7 +245,9 @@ def test_parser_metadata_budget_failure_does_not_contaminate_reuse(tmp_path):
     assert parser.parse(path).sections[0].annotations[0]["label"] == "1."
 
 
-@pytest.mark.parametrize("owner", ["header", "footNote", "drawText", "unknown"])
+@pytest.mark.parametrize(
+    "owner", ["header", "footNote", "endNote", "drawText", "unknown"]
+)
 def test_parser_source_walk_keeps_owned_numbering_out_of_body_counters(tmp_path, owner):
     import zipfile
 
@@ -274,14 +276,53 @@ def test_parser_source_walk_keeps_owned_numbering_out_of_body_counters(tmp_path,
     assert all("label" not in a for a in items)
 
 
-def test_extended_heading_uses_the_explicit_supported_namespace_case():
-    import xml.etree.ElementTree as ET
-    from openhanji.parsers.hwpx_numbering import NumberingIndex
+@pytest.mark.parametrize("kind", ["footNote", "endNote"])
+@pytest.mark.parametrize("preindexed", [False, True])
+def test_note_list_uses_its_exclusive_definition(kind, preindexed):
+    root = ET.fromstring(
+        f"<sec><p><run><ctrl><{kind}><subList>"
+        '<p paraPrIDRef="12"><run><t>Check the extraction report.</t></run></p>'
+        '<p paraPrIDRef="12"><run><t>Retain the original document.</t></run></p>'
+        f'</subList></{kind}></ctrl></run></p><p paraPrIDRef="15"/></sec>'
+    )
+    options = {}
+    if preindexed:
+        paragraphs = list(root.iter("p"))
+        note_paragraphs = list(root.find(f"./p/run/ctrl/{kind}/subList"))
+        options = {
+            "paragraphs": [(p, True) for p in paragraphs],
+            "paragraph_owners": {
+                id(p): "note:/note" if p in note_paragraphs else "body"
+                for p in paragraphs
+            },
+        }
+    result = NumberingState(index()).section(root, "s", {}, lambda: None, **options)
+    assert [a["label"] for a in result] == ["1.", "2.", "7."]
+    assert all(a["status"] == "resolved" for a in result)
 
-    root = ET.fromstring("""<head xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph">
+
+@pytest.mark.parametrize("kind", ["footNote", "endNote"])
+def test_body_definition_is_not_reused_for_a_note_in_another_section(kind):
+    state = NumberingState(index())
+    assert annotations(state, ["12"])[0]["label"] == "1."
+    root = ET.fromstring(
+        f'<sec><p><run><ctrl><{kind}><subList><p paraPrIDRef="12">'
+        f"<run><t>Note text.</t></run></p></subList></{kind}></ctrl></run></p></sec>"
+    )
+    result = state.section(root, "next", {}, lambda: None)
+    assert result[0]["status"] == "unsupported_owner"
+    assert "label" not in result[0]
+    assert annotations(state, ["12"])[0]["status"] == "missing_context"
+
+
+def test_extended_heading_uses_the_explicit_supported_namespace_case():
+    root = ET.fromstring(
+        """<head xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph">
     <paraPr id="3"><hp:switch><hp:case hp:required-namespace="http://www.hancom.co.kr/hwpml/2016/paragraph">
     <heading type="NUMBER" idRef="2" level="9"/></hp:case><hp:default>
-    <heading type="NONE" idRef="0" level="0"/></hp:default></hp:switch></paraPr></head>""")
+    <heading type="NONE" idRef="0" level="0"/></hp:default></hp:switch></paraPr></head>
+    """
+    )
     heading = NumberingIndex.from_header(root, lambda: None).shapes["3"]
     assert heading is not None
     assert heading.get("level") == "9"
