@@ -26,8 +26,9 @@ comments. Stored captions remain separate from image placeholders.
 | `LIST_ORDERED` | `1. text`, indented by nesting level |
 | `BODY` | Escaped text |
 
-`numbering="source"` on the document method emits resolved stored labels instead
-of generic list markers. Unresolved labels are omitted.
+`numbering="source"` on the document method uses resolved source labels instead
+of generic list markers, including [supported revision cases](document.md#source-numbering-in-readable-exports).
+Unresolved labels are omitted.
 
 ### Run-level formatting
 

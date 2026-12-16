@@ -99,7 +99,7 @@ as table cells, with independent hyperlink scope.
 ### Source numbering annotations
 
 HWP and HWPX section annotations with `type="numbering"` retain the owning source
-paragraph (XML location or native record context), definition ID, zero-based source level and `label_basis="source"`.
+paragraph (XML location or HWP record context), definition ID, zero-based source level and `label_basis="source"`.
 For supported source-numbering patterns, `status="resolved"` includes
 `counter`, `format`, `num_format` and `label`. Counters are per definition;
 outline counters continue across sections unless the source requests a restart.
@@ -109,7 +109,9 @@ These annotations describe source order, not renumbered final/original revision
 views. Missing preceding sections, ambiguous definitions, revisions, unverified
 owners and unsupported formats produce explicit unresolved statuses without a
 label. Schema 2 includes these annotations; readable exports use resolved labels
-when `numbering="source"`. Label generation obeys text limits and cancellation.
+when `numbering="source"`. Supported revision views can project labels separately
+under the [source-numbering limits](document.md#source-numbering-in-readable-exports).
+Label generation obeys text limits and cancellation.
 
 ### Strict mode behaviour
 

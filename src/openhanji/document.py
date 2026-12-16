@@ -1077,7 +1077,9 @@ class Document:
         from openhanji.converters.numbering import project_numbering
 
         return to_markdown(
-            project_numbering(self, numbering)._revision_projection(revision_view)
+            project_numbering(
+                self, numbering, revision_view=revision_view
+            )._revision_projection(revision_view)
         )
 
     def to_text(
@@ -1090,7 +1092,9 @@ class Document:
         from openhanji.converters.text import to_text
 
         return to_text(
-            project_numbering(self, numbering)._revision_projection(revision_view)
+            project_numbering(
+                self, numbering, revision_view=revision_view
+            )._revision_projection(revision_view)
         )
 
     def __repr__(self) -> str:

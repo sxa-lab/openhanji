@@ -48,10 +48,10 @@ from openhanji.parsers.hwpx_charts import (
     workbook_sources,
 )
 from openhanji.parsers.hwpx_numbering import (
-    NOTE_CONTAINERS,
-    NUMBERING_CONTAINERS,
     NumberingIndex,
     NumberingState,
+    numbering_child_owned,
+    numbering_scope,
     paragraph_heading,
 )
 from openhanji.parsers.hwpx_resources import ResourceIndex
@@ -997,10 +997,9 @@ class HwpxParser(BaseParser):
                     self._checkpoint()
                     self._source_locations[id(element)] = location
                     tag = _strip_ns(element.tag)
-                    if tag in NOTE_CONTAINERS and numbering_owned:
-                        numbering_owner = "note:" + location
-                    if tag not in NUMBERING_CONTAINERS:
-                        numbering_owned = False
+                    numbering_owned, numbering_owner = numbering_scope(
+                        tag, numbering_owned, numbering_owner, location
+                    )
                     if tag == "p":
                         paragraph = id(element)
                         numbering_paragraphs.append((element, numbering_owned))
@@ -1016,10 +1015,8 @@ class HwpxParser(BaseParser):
                             child,
                             f"{location}/{_strip_ns(child.tag)}[{child_index}]",
                             paragraph,
-                            numbering_owned
-                            and (
-                                _strip_ns(child.tag) != "subList"
-                                or tag in {"tc", "footNote", "endNote"}
+                            numbering_child_owned(
+                                tag, _strip_ns(child.tag), numbering_owned
                             ),
                             numbering_owner,
                         )
@@ -2303,7 +2300,7 @@ class HwpxParser(BaseParser):
                         self._parse_drawing(child, len(blocks), bindata, header_index)
                     )
                 elif tag in _INLINE_OBJECT_TAGS:
-                    image = self._parse_image(child, len(blocks), bindata)
+                    image = self._parse_image(child, len(blocks), bindata, header_index)
                     if image:
                         append_block(image)
                 else:

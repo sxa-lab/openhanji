@@ -52,6 +52,33 @@ def test_native_definition_counters_skipped_levels_and_source_locations():
     assert all(a["label_basis"] == "source" for a in result)
 
 
+
+@pytest.mark.parametrize("ancestor_pattern,ancestor_format", [("^1.", 2), ("", 0)])
+def test_native_level_paths_use_counters_independently_of_ancestor_display(
+    ancestor_pattern, ancestor_format
+):
+    numbering = state()
+    numbering.info.numberings[0] = Numbering(
+        (
+            NumberLevel(12 | ancestor_format << 5, 0, ancestor_pattern, 1),
+            NumberLevel(12 | 8 << 5, 0, "^n", 1),
+            NumberLevel(12, 0, "^N", 1),
+        ),
+        1,
+    )
+    result = annotations(
+        numbering, b"".join(paragraph("item", shape=i) for i in [1, 3, 2, 1, 3])
+    )
+    assert all(item["status"] == "resolved" for item in result)
+    assert [item["label"] for item in result] == [
+        "I." if ancestor_pattern else "",
+        "1.1",
+        "1.1.1.",
+        "II." if ancestor_pattern else "",
+        "2.1",
+    ]
+
+
 def test_native_outline_restart_and_continuation():
     s = state()
 
@@ -106,6 +133,34 @@ def test_native_note_list_uses_its_exclusive_definition(kind):
     assert all(a["status"] == "resolved" for a in result)
 
 
+@pytest.mark.parametrize(
+    "shape,tag,size",
+    [("$rec", 79, 33), ("$ell", 80, 60), ("$arc", 81, 25), ("$pol", 82, 8)],
+)
+@pytest.mark.parametrize("mode", ["exclusive", "shared", "invalid"])
+def test_drawing_numbering_requires_an_exclusive_definition_and_valid_list(
+    shape, tag, size, mode
+):
+    from tests.helpers.hwp_fixtures import drawing, shape_component
+
+    content = (
+        record(72, struct.pack("<iI", 3 if mode == "invalid" else 2, 0), 3)
+        + paragraph("First drawing item.\r", 3, shape=1)
+        + paragraph("Second drawing item.\r", 3, shape=1)
+        + record(tag, bytes(size), 3)
+    )
+    source = paragraph("Body item.\r", shape=1 if mode == "shared" else 0)
+    source += drawing(shape_component(shape, content, root=True))
+    source += paragraph("Independent list.\r", shape=4)
+    result = annotations(state(), source)
+    assert result[-1]["label"] == "9."
+    if mode == "exclusive":
+        assert [item["label"] for item in result] == ["1.", "2.", "9."]
+    else:
+        assert all("label" not in item for item in result[:-1])
+        assert all(item["status"] != "resolved" for item in result[:-1])
+
+
 @pytest.mark.parametrize("kind", ["fn  ", "en  "])
 def test_native_body_definition_is_not_reused_for_a_note_in_another_section(kind):
     s = state()
@@ -134,6 +189,23 @@ def test_native_caption_does_not_count_as_table_cell():
 
 def test_native_range_records_do_not_claim_revision_view_labels():
     result = annotations(state(), paragraph("x", shape=1) + record(70, bytes(12), 1))
+    assert result[0]["status"] == "revision_context"
+    assert "label" not in result[0]
+
+
+
+def test_formatting_history_does_not_clear_an_earlier_structural_counter_context():
+    numbering = state()
+    character = paragraph("item", shape=1) + record(
+        70, struct.pack("<III", 0, 4, 0x12000001), 1
+    )
+    first = annotations(numbering, character, formatting_history=True)[0]
+    assert first["label"] == "1."
+    structural = paragraph("item", shape=1) + record(
+        70, struct.pack("<III", 0, 4, 0x11000001), 1
+    )
+    assert annotations(numbering, structural)[0]["status"] == "revision_context"
+    result = annotations(numbering, character, formatting_history=True)
     assert result[0]["status"] == "revision_context"
     assert "label" not in result[0]
 

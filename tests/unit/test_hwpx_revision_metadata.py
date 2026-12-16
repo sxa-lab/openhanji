@@ -385,6 +385,25 @@ def test_shared_character_history_restores_text_runs_across_current_shapes(
     jsonschema.validate(json.loads(before), SCHEMA)
 
 
+def test_character_history_keeps_source_labels_across_text_elements():
+    header = HEADER.replace(
+        'type="Insert"', 'type="CharShape" charshapeID="0"'
+    ).replace(
+        "</head>",
+        '<charPr id="0" height="1000"/><charPr id="1" height="1000">'
+        '<italic/></charPr><numbering id="1" start="7">'
+        '<paraHead level="1" start="7" numFormat="DIGIT">^1.</paraHead></numbering>'
+        '<paraPr id="0"><heading type="NUMBER" idRef="1" level="0"/></paraPr></head>',
+    )
+    body = (
+        '<sec><p paraPrIDRef="0"><run charPrIDRef="1" charTcId="1">'
+        "<t>Before </t><t>after</t></run></p></sec>"
+    )
+    doc = load(header, body, strict=True)
+    assert doc.to_text(numbering="source") == "7. Before after\nlast"
+    assert doc.to_markdown(numbering="source", revision_view="original") == (
+        "7. Before after\n\nlast"
+    )
 
 
 @pytest.mark.parametrize("variant", ["unchanged", "different_shape", "control"])

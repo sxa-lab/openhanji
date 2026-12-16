@@ -100,8 +100,8 @@ Range metadata is charged incrementally before hexadecimal payloads and decoded
 range lists grow. Discarded unsupported-history metadata does not consume the
 `BodyText` fallback budget; already-read source bytes remain charged.
 Resource-limit and cancellation failures propagate. HWP tracking remains partial;
-strict parsing rejects its unimplemented fields. Revision-dependent numbering remains
-unresolved.
+strict parsing rejects its unimplemented fields. Revision-dependent numbering follows
+the [source-numbering limits](#source-numbering-in-readable-exports).
 
 Matched HWPX ranges also cover whole pictures. A following paragraph's stored
 `merged` flag confirms deletion of the preceding break when that preceding paragraph
@@ -413,11 +413,10 @@ The stored counter remains unchanged by display rollover. A nonempty format
 without a caret repeats its literal text. [Caret references](https://help.hancom.com/hoffice130_assistant/ko-KR/Hwp/format/numberbullet/numberbullet(form).htm) consume one code:
 `^10` means level one followed by literal `0`; `^:` references level ten.
 Unknown caret codes remain unresolved.
-Stored levels 8–10 are recognized in the demonstrated HWP 5.1 paragraph tail
-and HWPX HWPML 2016 heading cases, including the native `^:` level-ten placeholder.
+Stored levels 8–10 are recognized in the HWP 5.1 extended paragraph properties
+and HWPX HWPML 2016 heading cases, including the HWP `^:` level-ten placeholder.
 Empty source formats produce no invented label.
-Revision-dependent counters
-and additional restart relationships remain unsupported.
+Revision-dependent counters follow the [source-numbering limits](#source-numbering-in-readable-exports).
 
 ### Special run content
 
@@ -676,7 +675,14 @@ parents. It omits unresolved labels and suppresses generic ordered-list
 substitutes. Explicit footnote/endnote definitions confined to one source owner are
 supported; shared body/note definitions and implicit zero references remain
 unresolved.
-Revision-bearing documents retain their source counters as
-annotations but do not apply them to readable projections: counter behavior
-under revision filtering is not established. Source nodes and JSON remain
-unchanged. Generic Markdown omits markers for empty text paragraphs.
+
+For a continuous single-level decimal list with one definition and one validated
+whole-item deletion, final/original views number the surviving items. A single
+added first-level list item in an otherwise plain, flat section can also retain
+its final source label and omit it in the original view: HWP requires a
+resolved decimal start; HWPX uses its resolved current label. Additional list
+items, other active revisions and nested owners disable this counter projection.
+Other revision-dependent counters remain unresolved, including mixed text changes,
+multiple definitions and nested owners. The all view does not reconstruct
+revision-dependent labels. Source nodes and JSON remain unchanged. Generic
+Markdown omits markers for empty text paragraphs.

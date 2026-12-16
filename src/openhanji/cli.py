@@ -119,8 +119,8 @@ def _resolve_single_out(
     type=click.Choice(["generic", "source"]),
     default="generic",
     show_default=True,
-    help="Ordered labels for text/Markdown: source uses verified stored counters; "
-    "unresolved or revision-dependent labels are omitted.",
+    help="Ordered labels for text/Markdown: source uses resolved source labels, "
+    "including supported revision cases; unresolved labels are omitted.",
 )
 @click.option(
     "--schema-version",

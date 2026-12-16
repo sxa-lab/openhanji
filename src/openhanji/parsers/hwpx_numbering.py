@@ -10,10 +10,34 @@ from openhanji.parsers.hwpx_revision_metadata import revision_key
 from openhanji.parsers.numbering import NumberingCounters, NumberingLevel
 
 NOTE_CONTAINERS = frozenset({"footNote", "endNote"})
+DRAWING_CONTAINERS = frozenset({"rect", "ellipse", "arc", "polygon"})
 NUMBERING_CONTAINERS = (
-    frozenset({"sec", "p", "run", "ctrl", "tbl", "tr", "tc", "subList"})
+    frozenset({"sec", "p", "run", "ctrl", "tbl", "tr", "tc", "subList", "drawText"})
     | NOTE_CONTAINERS
+    | DRAWING_CONTAINERS
 )
+
+
+def numbering_scope(
+    kind: str, owned: bool, owner: str | None, location: str
+) -> tuple[bool, str | None]:
+    if owned and kind in NOTE_CONTAINERS:
+        owner = "note:" + location
+    elif owned and kind in DRAWING_CONTAINERS:
+        owner = "drawing:" + location
+    elif kind == "drawText":
+        owned = owned and owner is not None and owner.startswith("drawing:")
+    elif kind not in NUMBERING_CONTAINERS:
+        owned = False
+    return owned, owner
+
+
+def numbering_child_owned(kind: str, child: str, owned: bool) -> bool:
+    if kind in DRAWING_CONTAINERS:
+        return owned and child == "drawText"
+    if kind == "drawText":
+        return owned and child == "subList"
+    return owned and (child != "subList" or kind in {"tc", "footNote", "endNote"})
 
 
 def reference_key(value: str | None) -> str:
@@ -115,10 +139,9 @@ class NumberingState(NumberingCounters):
                 checkpoint()
                 element, owned, owner = pending.pop()
                 kind = tag(element)
-                if kind in NOTE_CONTAINERS and owned:
-                    owner = "note:" + locations.get(id(element), str(id(element)))
-                elif kind not in NUMBERING_CONTAINERS:
-                    owned = False
+                owned, owner = numbering_scope(
+                    kind, owned, owner, locations.get(id(element), str(id(element)))
+                )
                 if kind == "p":
                     collected.append((element, owned))
                     collected_owners[id(element)] = owner if owned else None
@@ -129,11 +152,7 @@ class NumberingState(NumberingCounters):
                 pending.extend(
                     (
                         child,
-                        owned
-                        and (
-                            tag(child) != "subList"
-                            or kind in {"tc", "footNote", "endNote"}
-                        ),
+                        numbering_child_owned(kind, tag(child), owned),
                         owner,
                     )
                     for child in reversed(element)
@@ -143,13 +162,14 @@ class NumberingState(NumberingCounters):
                 outline_ids = outlines
             if paragraph_owners is None:
                 paragraph_owners = collected_owners
-        note_paragraphs: set[int] = set()
+        isolated_paragraphs: set[int] = set()
         for element, _ in paragraphs:
             checkpoint()
             owner = paragraph_owners.get(id(element))
-            if owner is not None and owner.startswith("note:"):
-                note_paragraphs.add(id(element))
-                owner = "note:" + source + owner[5:]
+            if owner is not None and owner.startswith(("note:", "drawing:")):
+                isolated_paragraphs.add(id(element))
+                kind, reference = owner.split(":", 1)
+                owner = kind + ":" + source + reference
             elif owner is None:
                 owner = "other:" + source + locations.get(id(element), str(id(element)))
             shape = self.index.shapes.get(
@@ -161,7 +181,7 @@ class NumberingState(NumberingCounters):
                     owners = self.reference_owners.setdefault(definition_ref, set())
                     owners.add(owner)
                     if len(owners) > 1 and any(
-                        value.startswith("note:") for value in owners
+                        value.startswith(("note:", "drawing:")) for value in owners
                     ):
                         self.uncertain.add("number:" + definition_ref)
         self.revision_context |= has_revisions
@@ -211,8 +231,8 @@ class NumberingState(NumberingCounters):
                         "level": heading.get("level", "0"),
                     }
                     definition = self.index.definitions.get(reference_key(ref))
-                    note = id(element) in note_paragraphs
-                    if note:
+                    isolated = id(element) in isolated_paragraphs
+                    if isolated:
                         owned = not is_outline and (
                             len(self.reference_owners.get(reference_key(ref), set()))
                             == 1
@@ -228,6 +248,30 @@ class NumberingState(NumberingCounters):
                         status = "missing_context"
                     elif self.revision_context:
                         status = "revision_context"
+                        if (
+                            not is_outline
+                            and heading.get("level", "0") == "0"
+                            and definition is not None
+                            and len(definition) <= 10
+                            and revision_key(definition.get("start", "0")) is not None
+                        ):
+                            heads = [
+                                head
+                                for head in definition
+                                if tag(head) == "paraHead" and head.get("level") == "1"
+                            ]
+                            if len(heads) == 1:
+                                head = heads[0]
+                                start = revision_key(
+                                    head.get("start", definition.get("start", "1"))
+                                )
+                                if (
+                                    head.text == "^1."
+                                    and head.get("numFormat", "DIGIT") == "DIGIT"
+                                    and start is not None
+                                    and start > 0
+                                ):
+                                    item["revision_counter_start"] = start
                     elif definition is None:
                         status = "unresolved_definition"
                         self.uncertain.add(key)

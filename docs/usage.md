@@ -71,8 +71,9 @@ Schema 2 retains ownership, source annotations, resource references and the repo
 `to_json()` defaults to schema 1 for existing consumers; see
 [JSON options](api/document.md#to_json).
 
-Text and Markdown apply supported revision views. Source numbering emits resolved
-stored labels; unresolved or revision-dependent labels are omitted.
+Text and Markdown apply supported revision views. Source numbering uses resolved
+labels, including [supported revision cases](api/document.md#source-numbering-in-readable-exports).
+Unresolved labels are omitted.
 
 ## Notes, drawings and equations
 

@@ -83,6 +83,32 @@ def test_empty_table_parent_counts_before_cells():
     assert all(a["label_basis"] == "source" for a in result)
 
 
+@pytest.mark.parametrize("kind", ["rect", "ellipse", "arc", "polygon"])
+@pytest.mark.parametrize("mode", ["exclusive", "shared", "misplaced"])
+def test_drawing_numbering_keeps_other_owners_and_unverified_paths_separate(
+    kind, mode
+):
+    content = (
+        '<subList><p paraPrIDRef="12"><run><t>First drawing item.</t></run></p>'
+        '<p paraPrIDRef="12"><run><t>Second drawing item.</t></run></p></subList>'
+    )
+    if mode != "misplaced":
+        content = "<drawText>" + content + "</drawText>"
+    body = '<p paraPrIDRef="12"/>' if mode == "shared" else ""
+    root = ET.fromstring(
+        f"<sec>{body}<p><run><{kind}>{content}</{kind}></run></p>"
+        '<p paraPrIDRef="15"/></sec>'
+    )
+    locations = {id(e): str(i) for i, e in enumerate(root.iter())}
+    result = NumberingState(index()).section(root, "s", locations, lambda: None)
+    assert result[-1]["label"] == "7."
+    if mode == "exclusive":
+        assert [item["label"] for item in result] == ["1.", "2.", "7."]
+    else:
+        assert all("label" not in item for item in result[:-1])
+        assert all(item["status"] != "resolved" for item in result[:-1])
+
+
 @pytest.mark.parametrize("change", ["duplicate", "invalid_start", "unknown_format"])
 def test_invalid_definitions_never_choose_or_guess(change):
     raw = (

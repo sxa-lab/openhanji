@@ -53,9 +53,183 @@ def test_unresolved_source_labels_are_not_replaced_with_generic_counters(status)
     assert doc.to_markdown(numbering="source") == "stored"
 
 
-def test_revision_dependent_source_numbering_is_not_recalculated():
+def test_unverified_revision_numbering_remains_unresolved():
     doc = document(revision=True)
     assert doc.to_markdown(numbering="source") == "stored"
+
+
+def character_numbering_document(native=False):
+    doc = document()
+    run = doc.paragraphs[0].runs[0]
+    run.italic = True
+    run.revision = {
+        "ranges": [],
+        "formatting": {
+            "kind": "character",
+            "source": "header",
+            "change_ref": "change",
+            "original_character_shape_id": "0",
+            "original": {"italic": False},
+        },
+    }
+    doc.sections[0].annotations.extend([
+        {
+            "type": "revision_metadata",
+            "element_type": "trackChange",
+            "source": "header",
+            "source_ref": "change",
+            "attributes": {"type": "CharShape"},
+            "formatting_status": "resolved",
+        },
+        {
+            "type": "revision",
+            "element_type": "run",
+            "attributes": {"charTcId": "1"},
+            "change_status": "resolved",
+            "change_source": "header",
+            "change_ref": "change",
+        },
+    ])
+    if native:
+        doc.sections[0].annotations[-2:] = [
+            {
+                "type": "native_record", "record_tag": 96,
+                "source": "header", "source_ref": "change", "revision_id": "1",
+                "revision_metadata": {"kind_raw": 18, "formatting_status": "resolved"},
+            },
+            {
+                "type": "revision", "element_type": "native_range_record",
+                "ranges": [{"kind_raw": 18, "change_id": "1"}],
+            },
+        ]
+    return doc
+
+
+@pytest.mark.parametrize("view", ["final", "original", "all"])
+@pytest.mark.parametrize("native", [False, True])
+def test_character_history_preserves_source_labels_in_each_view(view, native):
+    doc = character_numbering_document(native)
+    before = doc.to_json(schema_version=2)
+    assert doc.to_text(numbering="source", revision_view=view) == "7. stored"
+    assert doc.to_markdown(numbering="source", revision_view=view) == (
+        "7. stored" if view == "original" else "7. _stored_"
+    )
+    assert doc.to_json(schema_version=2) == before
+
+
+@pytest.mark.parametrize(
+    "variant",
+    ["unresolved", "missing_snapshot", "missing_definition", "unmatched_change",
+     "paragraph_change", "run_paragraph_change", "text_range"],
+)
+def test_incomplete_or_structural_history_does_not_reuse_source_labels(variant):
+    doc = character_numbering_document()
+    annotations = doc.sections[0].annotations
+    if variant == "unresolved":
+        annotations[-1]["change_status"] = "missing_change"
+    elif variant == "missing_snapshot":
+        doc.paragraphs[0].runs[0].revision = None
+    elif variant == "missing_definition":
+        del annotations[-2]
+    elif variant == "unmatched_change":
+        annotations.append({**annotations[-1], "change_ref": "unmatched"})
+    elif variant == "paragraph_change":
+        annotations[-2]["attributes"]["type"] = "ParaShape"
+    elif variant == "run_paragraph_change":
+        annotations[-1]["attributes"]["paraTcId"] = "2"
+    else:
+        doc.paragraphs[0].runs[0].revision["ranges"] = [
+            {"kind": "insert", "change_id": "2"}
+        ]
+    assert doc.to_text(numbering="source") == "stored"
+
+
+@pytest.mark.parametrize(
+    "variant", ["structural", "unresolved", "missing", "duplicate"]
+)
+def test_native_character_history_requires_unambiguous_matching_definitions(variant):
+    doc = character_numbering_document(native=True)
+    definitions, marker = doc.sections[0].annotations[-2:]
+    if variant == "structural":
+        marker["ranges"][0]["kind_raw"] = 19
+    elif variant == "unresolved":
+        definitions["revision_metadata"]["formatting_status"] = "missing_definition"
+    elif variant == "missing":
+        marker["ranges"][0]["change_id"] = "2"
+    else:
+        doc.sections[0].annotations.append(dict(definitions))
+    assert doc.to_text(numbering="source") == "stored"
+
+
+@pytest.mark.parametrize(
+    "variant",
+    ["whole_item", "mixed_text", "missing_terminator", "different_definition"],
+)
+def test_decimal_list_views_count_only_verified_surviving_items(variant):
+    span = {"kind": "delete", "change_id": "1"}
+    paragraphs = [
+        Paragraph(
+            text=text,
+            source_ref=f"p{index}",
+            style=ParagraphStyle.LIST_ORDERED,
+            runs=[Run(text)],
+        )
+        for index, text in enumerate(
+            ["Read documents.", "Inspect tables.", "Export text."]
+        )
+    ]
+    paragraphs[1].runs = [
+        Run("Inspect tables.", revision={"ranges": [span]}),
+        Run(
+            "",
+            semantic={"type": "paragraph_end", "next_source_ref": "p2"},
+            revision={"ranges": [span]},
+        ),
+    ]
+    annotations = [
+        {
+            "type": "numbering",
+            "source": "section",
+            "source_ref": f"p{index}",
+            "status": "revision_context",
+            "kind": "NUMBER",
+            "level": "0",
+            "definition_id": "1",
+            "revision_counter_start": 1,
+        }
+        for index in range(3)
+    ]
+    annotations.append(
+        {
+            "type": "revision",
+            "element_type": "native_range_record",
+            "ranges": [{"kind_raw": 17, "change_id": "1"}],
+        }
+    )
+    if variant == "mixed_text":
+        paragraphs[1].runs.insert(0, Run("Retained text. "))
+        paragraphs[1].text = "Retained text. Inspect tables."
+    elif variant == "missing_terminator":
+        paragraphs[1].runs.pop()
+    elif variant == "different_definition":
+        annotations[2]["definition_id"] = "2"
+    doc = Document(
+        sections=[
+            Section(source_path="section", blocks=paragraphs, annotations=annotations)
+        ]
+    )
+    before = doc.to_json(schema_version=2)
+    if variant == "whole_item":
+        assert doc.to_text(numbering="source") == "1. Read documents.\n2. Export text."
+        assert doc.to_text(numbering="source", revision_view="original") == (
+            "1. Read documents.\n2. Inspect tables.\n3. Export text."
+        )
+        assert doc.to_markdown(numbering="source") == (
+            "1. Read documents.\n\n2. Export text."
+        )
+    else:
+        assert doc.to_text(numbering="source") == doc.to_text()
+    assert doc.to_json(schema_version=2) == before
 
 
 def test_source_label_is_emitted_once_for_split_paragraph_fragments():
@@ -242,6 +416,47 @@ def test_unknown_number_notation_stays_unresolved_at_large_counters():
     assert "label" not in annotation
 
 
+def test_decimal_level_paths_follow_ancestor_counters_and_restarts():
+    from openhanji.parsers.numbering import NumberingCounters, NumberingLevel
+
+    state = NumberingCounters()
+    heads = {
+        0: NumberingLevel("^n", "DIGIT", 2),
+        1: NumberingLevel("(^N)", "DIGIT", 3),
+        2: NumberingLevel("^n", "DIGIT", 4),
+    }
+    labels = []
+    for level in (0, 2, 2, 0, 1):
+        item = {}
+        assert state.advance(item, heads, level, "list", False) == "resolved"
+        labels.append(item["label"])
+    assert labels == ["2", "2.3.4", "2.3.5", "3", "(3.3.)"]
+
+
+def test_level_paths_ignore_ancestor_display_formats_and_enforce_text_limits():
+    from openhanji.exceptions import NotSupportedError
+    from openhanji.parsers.numbering import NumberingCounters, NumberingLevel
+
+    heads = {
+        0: NumberingLevel("^1.", "ROMAN_CAPITAL", 1),
+        1: NumberingLevel("^n", "DIGIT", 1),
+    }
+    item = {}
+    assert NumberingCounters().advance(item, heads, 1, "list", False) == "resolved"
+    assert item["label"] == "1.1"
+    heads[0] = NumberingLevel("", "DIGIT", 1)
+    assert NumberingCounters().advance(item, heads, 1, "list", False) == "resolved"
+    assert item["label"] == "1.1"
+    heads[0] = NumberingLevel("^1.", "UNKNOWN", 1)
+    assert (
+        NumberingCounters().advance({}, heads, 1, "list", False)
+        == "unsupported_format"
+    )
+    heads[0] = NumberingLevel("^1.", "DIGIT", 1)
+    with pytest.raises(NotSupportedError, match="label text unit limit"):
+        NumberingCounters(max_text_units=2).advance({}, heads, 1, "list", False)
+
+
 @pytest.mark.parametrize(
     "kind,start,expected",
     [
@@ -311,6 +526,8 @@ def test_literal_numbering_template_repeats_without_mutating_its_source():
         ("IDEOGRAPH", 99, "^1.", ["九十九.", "一.", "二."]),
         ("ROMAN_CAPITAL", 1, "^10)", ["I0)", "II0)", "III0)"]),
         ("DIGIT", 3, "1.", ["1.", "1.", "1."]),
+        ("DIGIT", 3, "^n", ["3", "4", "5"]),
+        ("DIGIT", 3, "(^N)", ["(3.)", "(4.)", "(5.)"]),
     ],
 )
 def test_number_shape_rules_survive_both_parsers_schema_and_exports(
@@ -353,7 +570,10 @@ def test_number_shape_rules_survive_both_parsers_schema_and_exports(
         with zipfile.ZipFile(path, "w") as archive:
             archive.writestr(
                 "Contents/header.xml",
-                f'<head><numbering id="1" start="0"><paraHead level="1" start="{start}" numFormat="{kind}">{pattern}</paraHead></numbering><paraPr id="1"><heading type="NUMBER" idRef="1" level="0"/></paraPr></head>',
+                '<head><numbering id="1" start="0">'
+                f'<paraHead level="1" start="{start}" numFormat="{kind}">'
+                f'{pattern}</paraHead></numbering><paraPr id="1">'
+                '<heading type="NUMBER" idRef="1" level="0"/></paraPr></head>',
             )
             archive.writestr(
                 "Contents/section0.xml",
@@ -396,3 +616,81 @@ def test_inline_symbol_number_sequence(value, expected):
     from openhanji.parsers.numbering import format_auto_number
 
     assert format_auto_number(value, "SYMBOL") == expected
+
+
+@pytest.mark.parametrize("format_name", ["hwp", "hwpx"])
+@pytest.mark.parametrize("other_counter", [False, True])
+def test_added_numbering_original_view_restores_plain_paragraph(
+    tmp_path, format_name, other_counter
+):
+    import json
+    import struct
+    import zipfile
+
+    import jsonschema
+
+    import openhanji
+    from tests.helpers.hwp_fixtures import make_hwp, paragraph, raw_deflate, record
+    from tests.unit.test_hwp_docinfo import numbering
+    from tests.unit.test_rich_document import SCHEMA
+
+    if format_name == "hwp":
+        current = bytearray(54)
+        struct.pack_into("<I", current, 0, 2 << 23)
+        struct.pack_into("<H", current, 30, 1)
+        source = bytearray(paragraph("Read\r", shape=1))
+        struct.pack_into("<H", source, 4 + 14, 1)
+        source += record(70, struct.pack("<III", 0, 4, 19 << 24 | 1), 1)
+        source += paragraph("More\r", shape=int(other_counter))
+        definitions = record(23, numbering()) + record(25, bytes(54))
+        definitions += record(25, bytes(current))
+        definitions += record(
+            96, struct.pack("<I5HHHIII", 19, 2026, 12, 15, 4, 21, 1, 0, 4, 0, 0)
+        )
+        definitions += record(
+            97, struct.pack("<I", 9) + "OpenHanji".encode("utf-16le") + bytes(8)
+        )
+        path = make_hwp(
+            tmp_path / "numbering-history.hwp",
+            docinfo=definitions,
+            body={0: paragraph("Read\r", shape=1)},
+            flags=1 << 14,
+            assets={"ViewText/Section0": raw_deflate(bytes(source))},
+        )
+    else:
+        path = tmp_path / "numbering-history.hwpx"
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr(
+                "Contents/header.xml",
+                '<head><numbering id="1" start="1"><paraHead level="1" start="1" '
+                'numFormat="DIGIT">^1.</paraHead></numbering>'
+                '<paraPr id="0"><align horizontal="JUSTIFY"/></paraPr>'
+                '<paraPr id="1"><align horizontal="JUSTIFY"/>'
+                '<heading type="NUMBER" idRef="1" level="0"/></paraPr>'
+                '<trackChanges><trackChange id="1" type="ParaShape" '
+                'parashapeID="0" authorID="1"/></trackChanges><trackChangeAuthors>'
+                '<trackChangeAuthor id="1" name="OpenHanji"/>'
+                '</trackChangeAuthors></head>',
+            )
+            archive.writestr(
+                "Contents/section0.xml",
+                '<sec><p paraPrIDRef="1" paraTcId="1"><run><t>Read</t></run></p>'
+                f'<p paraPrIDRef="{int(other_counter)}">'
+                '<run><t>More</t></run></p></sec>',
+            )
+    doc = openhanji.open(path)
+    before = doc.to_json(schema_version=2)
+    assert doc.to_markdown().splitlines()[0] == "1. Read"
+    assert doc.to_markdown(revision_view="original").splitlines()[0] == "Read"
+    original = doc._revision_projection("original").paragraphs[0]
+    assert original.style == ParagraphStyle.BODY and original.level == 0
+    assert original.formatting["paragraph_shape_id"] == "0"
+    expected = "Read" if other_counter else "1. Read"
+    for export in [doc.to_text, doc.to_markdown]:
+        assert export(numbering="source").splitlines()[0] == expected
+        assert (
+            export(numbering="source", revision_view="original").splitlines()[0]
+            == "Read"
+        )
+    assert doc.to_json(schema_version=2) == before
+    jsonschema.validate(json.loads(before), SCHEMA)

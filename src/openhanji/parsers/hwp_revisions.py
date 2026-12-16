@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from openhanji.document import Paragraph, Run
     from openhanji.parsers.hwp import Node
     from openhanji.parsers.hwp_records import Limits
+    from openhanji.parsers.hwp_support import DocInfo
 
 
 @dataclass
@@ -32,6 +33,52 @@ class History:
         default_factory=dict
     )
 
+    def preserves_numbering(
+        self, roots: list[Node], info: DocInfo, checkpoint: Callable[[], None]
+    ) -> bool:
+        if not self.formatting or not self.annotations:
+            return False
+        paragraph_ranges = 0
+        for annotation in self.annotations:
+            checkpoint()
+            ranges = annotation.get("ranges")
+            if (
+                annotation.get("element_type") != "native_range_record"
+                or not isinstance(ranges, list)
+                or not ranges
+            ):
+                return False
+            for item in ranges:
+                checkpoint()
+                if not isinstance(item, dict) or item.get("kind_raw") not in {18, 19}:
+                    return False
+                paragraph_ranges += item.get("kind_raw") == 19
+        if not paragraph_ranges:
+            return True
+        checked = 0
+        pending = list(roots)
+        while pending:
+            checkpoint()
+            node = pending.pop()
+            candidate = self.formatting.get(node.record.context)
+            if candidate is not None and candidate[2]["kind_raw"] == 19:
+                original_ref = int(str(candidate[2]["original_shape_id"]))
+                current_ref = struct.unpack_from("<H", node.record.payload, 8)[0]
+                if not (
+                    0 <= original_ref < len(info.paras)
+                    and 0 <= current_ref < len(info.paras)
+                ):
+                    return False
+                original, current = info.paras[original_ref], info.paras[current_ref]
+                if (original.kind, original.level, original.numbering) != (
+                    current.kind,
+                    current.level,
+                    current.numbering,
+                ):
+                    return False
+                checked += 1
+            pending.extend(node.children)
+        return checked == paragraph_ranges
 
     def finish_formatting_history(
         self,

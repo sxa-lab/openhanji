@@ -309,6 +309,11 @@ class HwpParser(BaseParser):
                             ),
                             revision_context=bool(flags & (1 << 14)),
                             reserve=reserve_numbering,
+                            formatting_history=ctx.history.preserves_numbering(
+                                roots,
+                                ctx.info,
+                                lambda: check_cancelled(self._poll_cancellation)
+                            ),
                         )
                     )
                     if not definitions_emitted:

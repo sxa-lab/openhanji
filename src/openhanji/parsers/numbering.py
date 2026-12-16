@@ -1,4 +1,4 @@
-"""Bounded source-order counters shared by the native parsers."""
+"""Bounded source-order counters shared by the HWP and HWPX parsers."""
 
 from __future__ import annotations
 
@@ -198,20 +198,38 @@ class NumberingCounters:
                 raise NotSupportedError("Numbering label text unit limit")
             parts.append(part)
 
-        for match in re.finditer(r"\^([1-9:])", pattern):
+        text: str | None
+        for match in re.finditer(r"\^([1-9:nN])", pattern):
             self.checkpoint()
-            target = 9 if match[1] == ":" else int(match[1]) - 1
-            head = heads.get(target)
-            value = counters[target]
-            if "^" in pattern[offset : match.start()] or head is None or value is None:
+            if "^" in pattern[offset : match.start()]:
                 return "unsupported_format"
-            text = format_number(value, head.num_format)
+            if match[1] in {"n", "N"}:
+                path = []
+                for target in range(level + 1):
+                    self.checkpoint()
+                    head = heads.get(target)
+                    value = counters[target]
+                    if (
+                        head is None
+                        or head.num_format not in NUMBER_FORMATS
+                        or value is None
+                    ):
+                        return "unsupported_format"
+                    path.append(str(value))
+                text = ".".join(path) + ("." if match[1] == "N" else "")
+            else:
+                target = 9 if match[1] == ":" else int(match[1]) - 1
+                head = heads.get(target)
+                value = counters[target]
+                if head is None or value is None:
+                    return "unsupported_format"
+                text = format_number(value, head.num_format)
             if text is None:
                 return "unsupported_format"
             append(pattern[offset : match.start()])
             append(text)
             offset = match.end()
-        if not pattern or "^" in pattern[offset:]:
+        if "^" in pattern[offset:]:
             return "unsupported_format"
         append(pattern[offset:])
         item["label"] = "".join(parts)

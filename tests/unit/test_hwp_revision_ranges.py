@@ -482,6 +482,11 @@ def test_native_stored_formatting_history_keeps_source_and_original_views(
         assert projected.paragraphs[0].formatting["paragraph_shape_id"] == "0"
         assert getattr(projected.paragraphs[0].runs[0], property_name) is True
     assert doc.to_text(revision_view="original") == doc.to_text()
+    source_text = "\n".join(
+        f"{index + 1}. Read" for index in range(len(doc.paragraphs))
+    )
+    for view in ("final", "original", "all"):
+        assert doc.to_text(numbering="source", revision_view=view) == source_text
     assert doc.to_json(schema_version=2) == before
     schema = json.loads(
         (

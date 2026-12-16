@@ -1,10 +1,11 @@
-"""Native record adapters for source-order numbering annotations."""
+"""HWP record adapters for source-order numbering annotations."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from openhanji.parsers.hwp_drawing_text import drawing_text_list
 from openhanji.parsers.hwp_records import Reader, control_id
 from openhanji.parsers.hwp_support import DocInfo
 from openhanji.parsers.numbering import (
@@ -39,13 +40,14 @@ class HwpNumberingState(NumberingCounters):
         context_complete: bool,
         revision_context: bool,
         reserve: Callable[[dict[str, object]], None],
+        formatting_history: bool = False,
     ) -> list[dict[str, object]]:
         if not self.info.numberings:
             return []
         outline_ids = []
         pending = [(root, "body") for root in reversed(roots)]
-        note_paragraphs: set[str] = set()
-        self.revision_context |= revision_context
+        isolated_paragraphs: set[str] = set()
+        self.revision_context |= revision_context and not formatting_history
         while pending:
             self.checkpoint()
             node, owner = pending.pop()
@@ -54,14 +56,22 @@ class HwpNumberingState(NumberingCounters):
                 name = control_id(record.payload)
                 if name in {"fn  ", "en  "}:
                     owner = "note:" + record.context
+                elif name == "gso ":
+                    owner = "drawing-control:" + record.context
                 elif name not in {"tbl ", "secd", "cold"}:
                     owner = "other:" + record.context
+            elif (
+                record.tag == 76
+                and owner.startswith("drawing-control:")
+                and drawing_text_list(node, self.checkpoint) is not None
+            ):
+                owner = "drawing:" + record.context
             elif record.tag == 66 and len(record.payload) >= 10:
                 reader = Reader(record.payload, record.context)
                 reader.take(8)
                 shape_id = reader.number("H")
-                if owner.startswith("note:"):
-                    note_paragraphs.add(record.context)
+                if owner.startswith(("note:", "drawing:")):
+                    isolated_paragraphs.add(record.context)
                 if 0 <= shape_id < len(self.info.paras):
                     shape = self.info.paras[shape_id]
                     if shape.kind == 2 and shape.numbering > 0:
@@ -70,14 +80,14 @@ class HwpNumberingState(NumberingCounters):
                         )
                         owners.add(owner)
                         if len(owners) > 1 and any(
-                            value.startswith("note:") for value in owners
+                            value.startswith(("note:", "drawing:")) for value in owners
                         ):
                             self.uncertain.add(f"number:{shape.numbering}")
             if record.tag == 71 and control_id(record.payload) == "secd":
                 reader = Reader(record.payload, record.context)
                 reader.take(18)
                 outline_ids.append(reader.number("H"))
-            if record.tag == 70:
+            if record.tag == 70 and not formatting_history:
                 self.revision_context = True
             pending.extend((child, owner) for child in reversed(node.children))
         outline_id = outline_ids[0] if len(outline_ids) == 1 else None
@@ -114,9 +124,9 @@ class HwpNumberingState(NumberingCounters):
                             "definition_id": str(ref or ""),
                             "level": str(shape.level),
                         }
-                        note = record.context in note_paragraphs
+                        isolated = record.context in isolated_paragraphs
                         if not owned or (
-                            note
+                            isolated
                             and (
                                 is_outline
                                 or len(self.reference_owners.get(ref or 0, set())) != 1
@@ -132,6 +142,21 @@ class HwpNumberingState(NumberingCounters):
                             status = "missing_context"
                         elif self.revision_context:
                             status = "revision_context"
+                            if (
+                                not is_outline
+                                and shape.level == 0
+                                and ref is not None
+                                and 1 <= ref <= len(self.info.numberings)
+                                and self.info.numberings[ref - 1].levels
+                            ):
+                                head = self.info.numberings[ref - 1].levels[0]
+                                if (
+                                    head.format == "^1."
+                                    and ((head.flags >> 5) & 255) == 0
+                                    and head.start is not None
+                                    and head.start > 0
+                                ):
+                                    item["revision_counter_start"] = head.start
                         elif ref is None or not 1 <= ref <= len(self.info.numberings):
                             status = "unresolved_definition"
                             self.uncertain.add(key)
@@ -163,10 +188,20 @@ class HwpNumberingState(NumberingCounters):
                             before_definition = False
                         children.append((child, owned and not before_definition))
                     stack.extend(reversed(children))
+                elif name == "gso ":
+                    stack.extend(
+                        (child, owned and child.record.tag == 76)
+                        for child in reversed(node.children)
+                    )
                 elif name in {"fn  ", "en  "}:
                     stack.extend((child, owned) for child in reversed(node.children))
                 else:
                     stack.extend((child, False) for child in reversed(node.children))
+            elif record.tag == 76:
+                stack.extend(
+                    (child, owned and child.record.context in isolated_paragraphs)
+                    for child in reversed(node.children)
+                )
             else:
                 stack.extend(
                     (child, owned and record.tag in {66, 72})

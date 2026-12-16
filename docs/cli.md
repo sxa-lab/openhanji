@@ -31,7 +31,7 @@ existing files are rejected.
 | `--with-images` | Off | Load supported image payloads. |
 | `--heading-detection` | `structural` | Explicit headings; `none` suppresses headings but retains lists; `auto` is a deprecated structural alias. |
 | `--revision-view` | `final` | `final`, `original` or `all` for readable exports; JSON retains source history. |
-| `--numbering` | `generic` | `source` includes resolved stored labels in text/Markdown; unavailable with JSON. |
+| `--numbering` | `generic` | `source` uses [resolved source labels](api/document.md#source-numbering-in-readable-exports) in text/Markdown; unavailable with JSON. |
 | `--schema-version` | `1` | JSON schema `1` or `2`. |
 | `--section` | All | Zero-based section index; repeat to select multiple sections. |
 | `--large-document` | Off | Larger finite resource limits. |
