@@ -42,7 +42,10 @@ The test suite is split into:
   synthetic inputs and repository fixtures.
 
 Project document fixtures are in `tests/test_files/documents/`.
-`manifest.json` contains hashes and source expectations for 24 comment fixtures.
+Consolidated documents are at the root; revision results and distinct comment,
+formatting, numbering and drawing cases have separate directories.
+`manifest.json` contains source expectations and references to independently
+saved revision results.
 
 Any parser change must keep the integration tests passing. Files
 that surface new bugs become regression test files.
