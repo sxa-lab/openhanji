@@ -72,16 +72,31 @@ and projects notes and supported chart caches into readable content.
 "original" | "all")` and `to_markdown()` project insertion/deletion ranges without
 changing source nodes. The default is `"final"`.
 
-For a single resolved bold change, `Run.revision.formatting` retains the prior
+For a resolved character-formatting change, `Run.revision.formatting` retains the prior
 supported run properties, character-shape ID and change source reference.
 The original view applies that snapshot; final/all retain current formatting.
-HWP bold or italic support is limited to body paragraphs without mixed text history; simultaneous changes to both flags remain uninterpreted.
-A single resolved paragraph-shape change retains a `formatting_revision` section
+HWPX runs sharing a change ID require consistent decoded character properties in
+nonempty text runs and resolved prior shapes for every reference. Empty text runs do not
+conflict with visible text. Conflicting properties or unsupported controls keep the
+shared change uninterpreted.
+HWP character snapshots support body, table-cell, footnote, endnote, header, footer and
+rectangle-, ellipse-, arc- and polygon-text paragraphs without mixed text history;
+a range may include its final paragraph terminator. A zero-ID character range
+confined to that terminator is retained as unassigned source metadata. Other
+covered controls remain uninterpreted.
+A resolved paragraph-shape change retains a `formatting_revision` section
 annotation with its prior alignment and paragraph-shape ID; original views apply
-it when numbering properties agree. A plain-to-first-level-numbered
+it when numbering properties agree. All six stored alignment modes are accepted.
+HWP represents both distribution modes as `distribute`; the original shape
+definition preserves their distinct flags. A plain-to-first-level-numbered
 change with a resolved prior paragraph shape also retains the prior `BODY` kind and level zero, so its original view
-removes the added list formatting. Shared change IDs, multiple HWP formatting
-ranges and other unverified historical properties remain uninterpreted.
+removes the added list formatting. HWP paragraph-shape snapshots use the validated
+body, cell, note, header, footer and drawing-text owner paths. Shared HWP
+character-change IDs require supported snapshots for every content range; their
+current shapes may differ. Shared paragraph-change IDs in both formats additionally require
+alignment-only prior properties. Incomplete coverage or conflicting shapes leave
+the whole group uninterpreted. Multiple HWP content-formatting ranges in one
+paragraph and other unverified historical properties remain uninterpreted.
 Spacing and other properties remain in the referenced stored definitions.
 
 HWP run ranges carry `kind`, `change_id`, `source_ref` and half-open UTF-16
@@ -123,6 +138,26 @@ spellings are retained and identified by `unsigned_coordinates`, without guessin
 negative placement. Invalid fields remain under `unparsed` with partial/strict
 diagnostics. Missing fields do not inherit guessed values from a parent group.
 
+HWP line definitions retain signed `start` and `end` coordinate pairs and the
+stored `line_flags` value. The documented 18-byte record and the observed
+20-byte layout with a zero suffix are supported; other extensions retain raw
+records with diagnostics. HWPX `startPt` and `endPt` use the same coordinate keys.
+These points are local source values; direction flags and transforms are not
+applied to them.
+
+HWP arcs with a type-zero 25-byte definition expose `center`, `axis1` and
+`axis2`. The first byte is the stored arc type; the following signed coordinate
+pairs agree with the corresponding HWPX `center`, `ax1` and `ax2` elements in
+project-authored originals. Other types, lengths and inconsistent text-list boundaries retain raw
+records with diagnostics and are rejected in strict mode. No arc angles or
+rendered paths are calculated.
+
+Rectangle corners use `point0` through `point3` in stored order. HWP decodes the
+33-byte rectangle definition and retains its raw record, including the corner
+curvature byte. Extended or duplicate definitions keep their raw records and
+produce diagnostics; strict mode rejects them. HWPX uses the corresponding
+`pt0` through `pt3` elements.
+
 HWP ellipse definitions with the documented 60-byte layout expose
 `center`, `axis1`, `axis2`, `start1`, `end1`, `start2` and `end2` as stored signed
 coordinate pairs in `Drawing.geometry`. HWPX exposes the corresponding direct
@@ -130,16 +165,34 @@ point elements using the same keys. These local points remain separate from
 stored display dimensions and anchor offsets; no ellipse rendering or matrix
 composition is performed. HWP source records remain available.
 
-An HWP ellipse text list requires one header, a matching signed 32-bit paragraph
-count and paragraphs before the ellipse definition. Its paragraphs belong to
+HWP ellipse and arc text lists require one header, a matching signed 32-bit
+paragraph count and paragraphs before the corresponding shape definition. Their paragraphs belong to
 `Drawing.children` and participate in paragraph APIs and readable exports.
-An ellipse with a supported definition and text has kind `textbox`; one without
-text has kind `shape`.
-Arc flags, extended definitions and unknown children retain an unsupported member
+An ellipse or arc with a supported definition and text has kind `textbox`; one
+without text has kind `shape`.
+Ellipse arc flags, extended definitions and unknown children retain an unsupported member
 with diagnostics. A text list that satisfies the header, paragraph-count and ordering checks can still expose
 text from such a member. Missing, duplicate, truncated or inconsistent list
-boundaries keep the text raw. Memo-number checks use the same ownership rule;
-comment-body associations inside ellipses remain unresolved.
+boundaries keep the text raw. Memo-number checks use the same ownership rule.
+Ellipse, arc and polygon comments resolve their separate bodies by memo number
+and retain the corresponding shape as their anchor owner.
+
+Stored HWP text-revision ranges inside validated ellipse, arc and polygon text lists
+support the final/original/all views. Invalid list counts or ordering disable
+history interpretation for the section; the stored `BodyText` and diagnostics
+remain available. Revision boundaries do not join different drawing owners.
+
+Validated HWP polygon text lists retain their paragraphs in `Drawing.children`,
+with one list header, a matching paragraph count and paragraphs before the
+polygon definition. `geometry.points` retains the ordered local coordinate pairs.
+HWP requires a signed 32-bit count, exactly that many interleaved x/y pairs and
+a four-byte zero suffix. Other lengths, nonzero suffixes and inconsistent text
+lists retain raw records with diagnostics and are rejected in strict mode.
+HWPX uses the direct `pt` elements; a missing or invalid coordinate leaves the
+whole point sequence unparsed. Closing points are retained as stored; no path
+closure or rendered shape is inferred. Caption blocks remain separate from the owned text.
+Polygon point metadata consumes `ResourceLimits.document_bytes` as it is decoded;
+the budget is cumulative across selected sections.
 
 ### Body ordering
 
@@ -412,11 +465,20 @@ labels. Roman forms repeat after 999; Korean/Chinese spoken forms repeat after
 The stored counter remains unchanged by display rollover. A nonempty format
 without a caret repeats its literal text. [Caret references](https://help.hancom.com/hoffice130_assistant/ko-KR/Hwp/format/numberbullet/numberbullet(form).htm) consume one code:
 `^10` means level one followed by literal `0`; `^:` references level ten.
-Unknown caret codes remain unresolved.
+`^n` expands the decimal counters from level one through the current level,
+joined by dots; `^N` adds a trailing dot, as defined in
+[HWP 5.0 revision 1.3](https://cdn.hancom.com/link/docs/한글문서파일형식_5.0_revision1.3.pdf).
+Path counters remain decimal when ancestor levels use other supported number
+shapes or empty templates. Unknown number shapes and caret codes remain unresolved.
 Stored levels 8–10 are recognized in the HWP 5.1 extended paragraph properties
 and HWPX HWPML 2016 heading cases, including the HWP `^:` level-ten placeholder.
-Empty source formats produce no invented label.
-Revision-dependent counters follow the [source-numbering limits](#source-numbering-in-readable-exports).
+An empty source format resolves to an empty label while retaining its counter.
+Fully resolved character and paragraph alignment history preserves stored source
+labels in every revision view when the prior and current numbering properties
+agree. HWP requires validated formatting-only ranges and matching DocInfo
+definitions; HWPX requires matching formatting-change references. Incomplete
+snapshot coverage, text revisions and numbering-changing paragraph revisions follow the
+[source-numbering limits](#source-numbering-in-readable-exports).
 
 ### Special run content
 
@@ -427,7 +489,7 @@ traversal and schema 2 JSON expose them; body text and Markdown omit comment bod
 `text` projection. Raw field parameters/instructions remain available through
 `iter_fields()` and semantic runs.
 HWP field starts expose `name` from a flat field-name parameter
-set with IDs `0x021B` and `0x4000`, one string value and no trailing bytes; other child-record variants retain their raw records and diagnostics.
+set with IDs `0x021B` and `0x4000`, one string value and no trailing bytes; other child-record variants retain their raw records and diagnostics. HWP non-memo field headers accept the four zero extension bytes emitted by hwplib and retained in the source payload; other trailing bytes remain unsupported.
 
 Unique endpoints within one source region link through `anchor_status`,
 `anchor_end_source` and `anchor_end_ref`. Explicit HWP `MemoExtended` records and
@@ -436,14 +498,17 @@ have `thread_status="root"`; resolved replies include `parent_source` and
 `parent_ref`. Missing, duplicate, cyclic, excessively deep or cross-owner links
 remain unresolved and produce partial/strict diagnostics. An unsupported extended
 part makes thread status `unavailable`; no roots are inferred from incomplete data.
-Global duplicate IDs are checked when section iteration is exhausted. Reply depth counts parent links to a root, using the configured depth budget in both formats. Resolution is independent of stored comment order; over-budget replies retain their explicit parent IDs without claiming resolved parent references.
+Duplicate IDs are checked across parsed sections when section iteration is exhausted.
+Relationships whose reply is outside the selected sections are validated only when
+all sections are parsed. Reply depth counts parent links to a root, using the configured depth budget in both formats. Resolution is independent of stored comment order; over-budget replies retain their explicit parent IDs without claiming resolved parent references.
 
-The HWP adapter currently recognizes the `MEMO` command layout, matching
-memo body numbers and explicit numbered endpoints in section paragraphs and
-table cells. Cell anchors retain distinct source owners even when bodies are
+The HWP parser recognizes the `MEMO` command layout, matching
+memo body numbers and explicit numbered endpoints in section paragraphs,
+table cells and supported rectangle, ellipse, arc and polygon text lists.
+Cell anchors retain distinct source owners even when bodies are
 stored alongside section paragraphs. Author values stored in the command, including empty
 names, are retained. Duplicate-number checks include parsed notes, captions,
-text boxes, ellipse text lists with matching header and paragraph counts, headers and footers. Headers/footers parsed without inline anchors
+text boxes, ellipse/arc/polygon text lists with matching header and paragraph counts, headers and footers. Headers/footers parsed without inline anchors
 still compete for bodies; unparsed unanchored notes/drawings remain opaque.
 Other nested HWP anchors have unresolved ownership and
 cannot claim those bodies or establish cross-region replies. Unclaimed HWP memo bodies
@@ -672,9 +737,10 @@ use resolved source numbering annotations. The default `"generic"` keeps plain
 text unnumbered and uses generic Markdown list syntax. Source mode emits each
 resolved label once per source paragraph, including empty numbered table
 parents. It omits unresolved labels and suppresses generic ordered-list
-substitutes. Explicit footnote/endnote definitions confined to one source owner are
-supported; shared body/note definitions and implicit zero references remain
-unresolved.
+substitutes. Explicit numbered-list definitions confined to one footnote, endnote,
+rectangle, ellipse, arc or polygon text owner are supported. Drawing lists retain their own stored
+starts and paragraph order. Definitions shared between these owners or with the
+body, implicit zero references and drawing outline counters remain unresolved.
 
 For a continuous single-level decimal list with one definition and one validated
 whole-item deletion, final/original views number the surviving items. A single

@@ -2,12 +2,32 @@
 
 ## Unreleased
 
+### Added
+
+- HWP 5.x parsing alongside HWPX, including supported distribution documents.
+- JSON schema 2, recursive document traversal, revision views, comments,
+  source numbering and embedded resource extraction.
+- Section selection, streaming, resource limits and extraction diagnostics.
+- CLI inspection, standard output and relative output paths.
+
+### Changed
+
+- Heading detection uses structural metadata. `auto` is a deprecated alias
+  of `structural`.
+- `DocumentProtocol` and `MetadataProtocol` replace the deprecated
+  `HancomDocument` and `HancomMetadata` names.
+
 ### Fixed
 
+- Preserve inline HWPX footnotes and endnotes in control elements
+  ([#8](https://github.com/sxa-lab/openhanji/pull/8)).
+- Keep leading and trailing spaces outside Markdown emphasis markers
+  ([#9](https://github.com/sxa-lab/openhanji/pull/9)).
 - Text after a soft line break (Shift+Enter), tab or other inline element
   inside `<hp:t>` was dropped. Hancom Office writes these as mixed content
   (`<hp:t>first<hp:lineBreak/>second</hp:t>`); the text that follows is now
-  kept, with line breaks as `\n` and tabs as spaces.
+  kept, with line breaks as `\n` and tabs as spaces
+  ([#6](https://github.com/sxa-lab/openhanji/pull/6)).
 
 ## 0.1.0 - 2026-05-11
 

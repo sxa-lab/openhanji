@@ -168,4 +168,4 @@ Use `DocumentProtocol` and `MetadataProtocol` for structural typing; `Document`
 is the concrete document model. The published `HancomDocument` import paths and
 `openhanji.parsers.base.HancomMetadata` remain aliases of the same protocols and
 emit `DeprecationWarning`. Their support period ends one calendar month after
-`0.1.1` is published. No release or retirement date is set.
+`0.1.1` is published.
