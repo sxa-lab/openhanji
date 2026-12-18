@@ -892,293 +892,6 @@
       }
     },
     {
-      "path": "revisions/openhanji-character-italic.hwp",
-      "sha256": "8431cf9edf389f22823811f925555f2d07c508a91ff1f539cae7101695ac48fc",
-      "comments_expected": [
-        {
-          "id": "1275158783",
-          "author": "OpenHanji",
-          "text": "Copyright property of OpenHanji.",
-          "paragraph": "Export JSON, Markdown or plain text.",
-          "owner_path": "sections/0/blocks/2",
-          "source": {
-            "source": "ViewText/Section0",
-            "source_ref": "ViewText/Section0, offset 655, tag 71",
-            "anchor_owner_ref": "ViewText/Section0",
-            "anchor_end_source": "ViewText/Section0",
-            "anchor_end_ref": "ViewText/Section0, offset 505, tag 66, text offset 15"
-          },
-          "parent": null,
-          "thread_status": "root"
-        }
-      ],
-      "character_revision_expected": [
-        {
-          "owner_path": "sections/0/blocks/1",
-          "text": "Read documents into a typed model.",
-          "italic": true,
-          "original_italic": false,
-          "original_shape_id": "0",
-          "markdown_final": "1. _Read documents into a typed model._",
-          "markdown_original": "1. Read documents into a typed model.",
-          "source_markdown_final": "1. _Read documents into a typed model._",
-          "source_markdown_original": "1. Read documents into a typed model."
-        }
-      ]
-    },
-    {
-      "path": "revisions/openhanji-character-italic.hwpx",
-      "sha256": "92a59c27be81dc5ead20a8fec52d19448d1b882e26a56e305d8464deb18b348c",
-      "comments_expected": [
-        {
-          "id": "1275155503",
-          "author": "OpenHanji",
-          "text": "Copyright property of OpenHanji.",
-          "paragraph": "Export JSON, Markdown or plain text.",
-          "owner_path": "sections/0/blocks/2",
-          "source": {
-            "source": "Contents/section0.xml",
-            "source_ref": "/sec/p[2]/run[0]/ctrl[0]/fieldBegin[0]",
-            "anchor_owner_ref": "/sec",
-            "anchor_end_source": "Contents/section0.xml",
-            "anchor_end_ref": "/sec/p[2]/run[0]/ctrl[2]/fieldEnd[0]"
-          },
-          "parent": null,
-          "thread_status": "root"
-        }
-      ],
-      "character_revision_expected": [
-        {
-          "owner_path": "sections/0/blocks/1",
-          "text": "Read documents into a typed model.",
-          "italic": true,
-          "original_italic": false,
-          "original_shape_id": "0",
-          "markdown_final": "1. _Read documents into a typed model._",
-          "markdown_original": "1. Read documents into a typed model."
-        }
-      ]
-    },
-    {
-      "path": "revisions/openhanji-character-italic-rejected.hwpx",
-      "sha256": "3ea0bd28eb271345010e0f9b850cce67f21378dc9e6f982948c2a601dc2f8df8",
-      "comments_expected": [
-        {
-          "id": "1275159119",
-          "author": "OpenHanji",
-          "text": "Copyright property of OpenHanji.",
-          "paragraph": "Export JSON, Markdown or plain text.",
-          "owner_path": "sections/0/blocks/2",
-          "source": {
-            "source": "Contents/section0.xml",
-            "source_ref": "/sec/p[2]/run[0]/ctrl[0]/fieldBegin[0]",
-            "anchor_owner_ref": "/sec",
-            "anchor_end_source": "Contents/section0.xml",
-            "anchor_end_ref": "/sec/p[2]/run[0]/ctrl[2]/fieldEnd[0]"
-          },
-          "parent": null,
-          "thread_status": "root"
-        }
-      ],
-      "character_revision_expected": [
-        {
-          "owner_path": "sections/0/blocks/1",
-          "text": "Read documents into a typed model.",
-          "italic": false,
-          "original_italic": false,
-          "original_shape_id": null,
-          "markdown_final": "1. Read documents into a typed model.",
-          "markdown_original": "1. Read documents into a typed model."
-        }
-      ]
-    },
-    {
-      "path": "revisions/openhanji-shared-italic-revisions.hwpx",
-      "sha256": "53667fa4b4cdec7a56ededdfb13b9c55160b67d7e37d4aa8961cd805feb2696a",
-      "metadata_expected": {
-        "author": "OpenHanji",
-        "subject": "Copyright property of OpenHanji"
-      },
-      "comments_expected": [],
-      "character_revision_expected": [
-        {
-          "owner_path": "sections/0/blocks/1",
-          "text": "Read documents into a typed model.",
-          "italic": true,
-          "original_italic": false,
-          "original_shape_id": "0",
-          "markdown_final": "1. _Read documents into a typed model._",
-          "markdown_original": "1. Read documents into a typed model.",
-          "source_markdown_final": "1. _Read documents into a typed model._",
-          "source_markdown_original": "1. Read documents into a typed model."
-        },
-        {
-          "owner_path": "sections/0/blocks/2",
-          "text": "Export JSON, Markdown or plain text.",
-          "italic": true,
-          "original_italic": false,
-          "original_shape_id": "0",
-          "markdown_final": "1. _Export JSON, Markdown or plain text._",
-          "markdown_original": "1. Export JSON, Markdown or plain text.",
-          "source_markdown_final": "2. _Export JSON, Markdown or plain text._",
-          "source_markdown_original": "2. Export JSON, Markdown or plain text."
-        }
-      ]
-    },
-    {
-      "path": "revisions/openhanji-shared-italic-rejected.hwpx",
-      "sha256": "2e644d3c5ab93729b8b19fea30cb78250012374b4f94b413eb167ebaaa96ef48",
-      "metadata_expected": {
-        "author": "OpenHanji",
-        "subject": "Copyright property of OpenHanji"
-      },
-      "comments_expected": [],
-      "character_revision_expected": [
-        {
-          "owner_path": "sections/0/blocks/1",
-          "text": "Read documents into a typed model.",
-          "italic": false,
-          "original_italic": false,
-          "original_shape_id": null,
-          "markdown_final": "1. Read documents into a typed model.",
-          "markdown_original": "1. Read documents into a typed model.",
-          "source_markdown_final": "1. Read documents into a typed model.",
-          "source_markdown_original": "1. Read documents into a typed model."
-        },
-        {
-          "owner_path": "sections/0/blocks/2",
-          "text": "Export JSON, Markdown or plain text.",
-          "italic": false,
-          "original_italic": false,
-          "original_shape_id": null,
-          "markdown_final": "1. Export JSON, Markdown or plain text.",
-          "markdown_original": "1. Export JSON, Markdown or plain text.",
-          "source_markdown_final": "2. Export JSON, Markdown or plain text.",
-          "source_markdown_original": "2. Export JSON, Markdown or plain text."
-        }
-      ]
-    },
-    {
-      "path": "revisions/openhanji-cell-italic-revisions.hwp",
-      "sha256": "7693b1182bc8aac927055e3f009abbcd1a1ae6de3a7093265764db5a45e99a86",
-      "metadata_expected": {
-        "author": "OpenHanji",
-        "subject": "Copyright property of OpenHanji"
-      },
-      "comments_expected": [],
-      "character_revision_expected": [
-        {
-          "owner_path": "sections/0/blocks/9/rows/0/cells/0/0",
-          "text": "Text remains in its original cell.",
-          "italic": true,
-          "original_italic": false,
-          "original_shape_id": "0",
-          "markdown_final": "<td><p><em>Text remains in its original cell.</em></p><p>Cell ownership is preserved.</p></td>",
-          "markdown_original": "<td><p>Text remains in its original cell.</p><p>Cell ownership is preserved.</p></td>"
-        }
-      ]
-    },
-    {
-      "path": "revisions/openhanji-cell-italic-rejected.hwp",
-      "sha256": "61cddd66650c2c57d37f10a7063e43af54d339ed7a0f3245507a982343f18c61",
-      "metadata_expected": {
-        "author": "OpenHanji",
-        "subject": "Copyright property of OpenHanji"
-      },
-      "comments_expected": [],
-      "character_revision_expected": [
-        {
-          "owner_path": "sections/0/blocks/9/rows/0/cells/0/0",
-          "text": "Text remains in its original cell.",
-          "italic": false,
-          "original_italic": false,
-          "original_shape_id": null,
-          "markdown_final": "<td><p>Text remains in its original cell.</p><p>Cell ownership is preserved.</p></td>",
-          "markdown_original": "<td><p>Text remains in its original cell.</p><p>Cell ownership is preserved.</p></td>"
-        }
-      ]
-    },
-    {
-      "path": "revisions/openhanji-note-italic-revisions.hwp",
-      "sha256": "7bfdcc424ec881203e255f5487f58bf2fab365dddd43b406d95a6436a50871ad",
-      "metadata_expected": {
-        "author": "OpenHanji",
-        "subject": "Copyright property of OpenHanji"
-      },
-      "comments_expected": [],
-      "character_revision_expected": [
-        {
-          "owner_path": "sections/0/blocks/9/rows/0/cells/1/1/runs/1/children/0",
-          "text": "OpenHanji parses HWP and HWPX documents.",
-          "italic": true,
-          "original_italic": false,
-          "original_shape_id": "0",
-          "markdown_final": "<td><p>Notes remain attached to their owner.</p><p>Exports retain the document structure.<aside data-type=\"footnote\"><p><em>OpenHanji parses HWP and HWPX documents.</em></p><p>It exports JSON, Markdown and plain text.</p><p>Unsupported content produces diagnostics.</p></aside></p></td>",
-          "markdown_original": "<td><p>Notes remain attached to their owner.</p><p>Exports retain the document structure.<aside data-type=\"footnote\"><p>OpenHanji parses HWP and HWPX documents.</p><p>It exports JSON, Markdown and plain text.</p><p>Unsupported content produces diagnostics.</p></aside></p></td>"
-        }
-      ]
-    },
-    {
-      "path": "revisions/openhanji-note-italic-rejected.hwp",
-      "sha256": "c67d444da0066d7b65b70f61b10462f8013e101b24767dba163d8c0702af50b7",
-      "metadata_expected": {
-        "author": "OpenHanji",
-        "subject": "Copyright property of OpenHanji"
-      },
-      "comments_expected": [],
-      "character_revision_expected": [
-        {
-          "owner_path": "sections/0/blocks/9/rows/0/cells/1/1/runs/1/children/0",
-          "text": "OpenHanji parses HWP and HWPX documents.",
-          "italic": false,
-          "original_italic": false,
-          "original_shape_id": null,
-          "markdown_final": "<td><p>Notes remain attached to their owner.</p><p>Exports retain the document structure.<aside data-type=\"footnote\"><p>OpenHanji parses HWP and HWPX documents.</p><p>It exports JSON, Markdown and plain text.</p><p>Unsupported content produces diagnostics.</p></aside></p></td>",
-          "markdown_original": "<td><p>Notes remain attached to their owner.</p><p>Exports retain the document structure.<aside data-type=\"footnote\"><p>OpenHanji parses HWP and HWPX documents.</p><p>It exports JSON, Markdown and plain text.</p><p>Unsupported content produces diagnostics.</p></aside></p></td>"
-        }
-      ]
-    },
-    {
-      "path": "revisions/openhanji-cell-italic-revisions.hwpx",
-      "sha256": "d2affbd2aff017176a26c9178d6bbc63d232b7d078c1f2ab5e1f6872f4721405",
-      "metadata_expected": {
-        "author": "OpenHanji",
-        "subject": "Copyright property of OpenHanji"
-      },
-      "comments_expected": [],
-      "character_revision_expected": [
-        {
-          "owner_path": "sections/0/blocks/9/rows/0/cells/0/0",
-          "text": "Text remains in its original cell.",
-          "italic": true,
-          "original_italic": false,
-          "original_shape_id": "0",
-          "markdown_final": "<td><p><em>Text remains in its original cell.</em></p><p>Cell ownership is preserved.</p></td>",
-          "markdown_original": "<td><p>Text remains in its original cell.</p><p>Cell ownership is preserved.</p></td>"
-        }
-      ]
-    },
-    {
-      "path": "revisions/openhanji-cell-italic-rejected.hwpx",
-      "sha256": "2473837554c5d04db3a5252a047bdd5a520b675ec23bacacf6a12e7643c6d70c",
-      "metadata_expected": {
-        "author": "OpenHanji",
-        "subject": "Copyright property of OpenHanji"
-      },
-      "comments_expected": [],
-      "character_revision_expected": [
-        {
-          "owner_path": "sections/0/blocks/9/rows/0/cells/0/0",
-          "text": "Text remains in its original cell.",
-          "italic": false,
-          "original_italic": false,
-          "original_shape_id": null,
-          "markdown_final": "<td><p>Text remains in its original cell.</p><p>Cell ownership is preserved.</p></td>",
-          "markdown_original": "<td><p>Text remains in its original cell.</p><p>Cell ownership is preserved.</p></td>"
-        }
-      ]
-    },
-    {
       "path": "revisions/openhanji-note-italic-revisions.hwpx",
       "sha256": "26f2bdae05bd1eca052a6440d641b1ff78d1a579bb715e3fb07efdf362eec203",
       "metadata_expected": {
@@ -1219,46 +932,6 @@
       ]
     },
     {
-      "path": "revisions/openhanji-endnote-italic-revisions.hwp",
-      "sha256": "ec1bcc3d437194ace7258fe1dd732b75b3bedb517d0c68e4cdf6a16fc2bc3cce",
-      "metadata_expected": {
-        "author": "OpenHanji",
-        "subject": "Copyright property of OpenHanji"
-      },
-      "comments_expected": [],
-      "character_revision_expected": [
-        {
-          "owner_path": "sections/0/blocks/1/runs/1/children/0",
-          "text": "Check the extraction report.",
-          "italic": true,
-          "original_italic": false,
-          "original_shape_id": "0",
-          "markdown_final": "The parser preserves text, tables and notes.<aside data-type=\"endnote\"><p><em>Check the extraction report.</em></p><p>Retain the original source document.</p></aside>",
-          "markdown_original": "The parser preserves text, tables and notes.<aside data-type=\"endnote\"><p>Check the extraction report.</p><p>Retain the original source document.</p></aside>"
-        }
-      ]
-    },
-    {
-      "path": "revisions/openhanji-endnote-italic-rejected.hwp",
-      "sha256": "db72e2dced66ab9479d5f4f1545ac15a68b6cb39983041be77a4854bbd7db33a",
-      "metadata_expected": {
-        "author": "OpenHanji",
-        "subject": "Copyright property of OpenHanji"
-      },
-      "comments_expected": [],
-      "character_revision_expected": [
-        {
-          "owner_path": "sections/0/blocks/1/runs/1/children/0",
-          "text": "Check the extraction report.",
-          "italic": false,
-          "original_italic": false,
-          "original_shape_id": null,
-          "markdown_final": "The parser preserves text, tables and notes.<aside data-type=\"endnote\"><p>Check the extraction report.</p><p>Retain the original source document.</p></aside>",
-          "markdown_original": "The parser preserves text, tables and notes.<aside data-type=\"endnote\"><p>Check the extraction report.</p><p>Retain the original source document.</p></aside>"
-        }
-      ]
-    },
-    {
       "path": "revisions/openhanji-endnote-italic-revisions.hwpx",
       "sha256": "fb0a73249fcf942f471eb62325ca34b0001e5bcf858a7931e9f70366897a43f4",
       "metadata_expected": {
@@ -1295,86 +968,6 @@
           "original_shape_id": null,
           "markdown_final": "The parser preserves text, tables and notes.<aside data-type=\"endnote\"><p>Check the extraction report.</p><p>Retain the original source document.</p></aside>",
           "markdown_original": "The parser preserves text, tables and notes.<aside data-type=\"endnote\"><p>Check the extraction report.</p><p>Retain the original source document.</p></aside>"
-        }
-      ]
-    },
-    {
-      "path": "revisions/openhanji-header-italic-revisions.hwp",
-      "sha256": "ed9d62574377c6e9ca5b9a5bc61af93839c83badd77cb70bc714c5bdef59f1a9",
-      "metadata_expected": {
-        "author": "OpenHanji",
-        "subject": "Copyright property of OpenHanji"
-      },
-      "comments_expected": [],
-      "character_revision_expected": [
-        {
-          "owner_path": "sections/0/headers/0",
-          "text": "OpenHanji document reference",
-          "italic": true,
-          "original_italic": false,
-          "original_shape_id": "0",
-          "markdown_final": "<!-- header: OpenHanji document reference | Copyright property of OpenHanji -->",
-          "markdown_original": "<!-- header: OpenHanji document reference | Copyright property of OpenHanji -->"
-        }
-      ]
-    },
-    {
-      "path": "revisions/openhanji-header-italic-rejected.hwp",
-      "sha256": "3b6ddeecbfd769a83ab38294fc73d068ff0e514a2bba8a0f178a4003824d1b9e",
-      "metadata_expected": {
-        "author": "OpenHanji",
-        "subject": "Copyright property of OpenHanji"
-      },
-      "comments_expected": [],
-      "character_revision_expected": [
-        {
-          "owner_path": "sections/0/headers/0",
-          "text": "OpenHanji document reference",
-          "italic": false,
-          "original_italic": false,
-          "original_shape_id": null,
-          "markdown_final": "<!-- header: OpenHanji document reference | Copyright property of OpenHanji -->",
-          "markdown_original": "<!-- header: OpenHanji document reference | Copyright property of OpenHanji -->"
-        }
-      ]
-    },
-    {
-      "path": "revisions/openhanji-header-italic-revisions.hwpx",
-      "sha256": "32aab2ce2565946d4c3d195dde6b22a008c93c914951fa9d9dbce9a39e11d241",
-      "metadata_expected": {
-        "author": "OpenHanji",
-        "subject": "Copyright property of OpenHanji"
-      },
-      "comments_expected": [],
-      "character_revision_expected": [
-        {
-          "owner_path": "sections/0/headers/0",
-          "text": "OpenHanji document reference",
-          "italic": true,
-          "original_italic": false,
-          "original_shape_id": "0",
-          "markdown_final": "<!-- header: OpenHanji document reference | Copyright property of OpenHanji -->",
-          "markdown_original": "<!-- header: OpenHanji document reference | Copyright property of OpenHanji -->"
-        }
-      ]
-    },
-    {
-      "path": "revisions/openhanji-header-italic-rejected.hwpx",
-      "sha256": "c7c50068c63ba5d104e397cab899d8867117995358793e36cfeb1f792dbbf516",
-      "metadata_expected": {
-        "author": "OpenHanji",
-        "subject": "Copyright property of OpenHanji"
-      },
-      "comments_expected": [],
-      "character_revision_expected": [
-        {
-          "owner_path": "sections/0/headers/0",
-          "text": "OpenHanji document reference",
-          "italic": false,
-          "original_italic": false,
-          "original_shape_id": null,
-          "markdown_final": "<!-- header: OpenHanji document reference | Copyright property of OpenHanji -->",
-          "markdown_original": "<!-- header: OpenHanji document reference | Copyright property of OpenHanji -->"
         }
       ]
     },
@@ -2465,162 +2058,6 @@
       ]
     },
     {
-      "path": "revisions/openhanji-footer-character-revisions.hwpx",
-      "sha256": "c9d51cdf13f6d36a5c4deef45447f10fc4abe54b6815495d23a85478734880d7",
-      "metadata_expected": {
-        "author": "OpenHanji",
-        "subject": "Copyright property of OpenHanji"
-      },
-      "comments_expected": [],
-      "character_revision_expected": [
-        {
-          "owner_path": "sections/0/footers/1",
-          "text": "OpenHanji retains footer text.",
-          "italic": true,
-          "original_italic": false,
-          "original_shape_id": "0",
-          "markdown_final": "<!-- footer: OpenHanji keeps document ownership. | OpenHanji retains footer text. | Source text remains in its document region. -->",
-          "markdown_original": "<!-- footer: OpenHanji keeps document ownership. | OpenHanji retains footer text. | Source text remains in its document region. -->"
-        }
-      ]
-    },
-    {
-      "path": "revisions/openhanji-footer-character-rejected.hwpx",
-      "sha256": "953c80b02263192e6cdbbb3c8f06fd5daa8c2b1eab35b2505d460cdd39c2adeb",
-      "metadata_expected": {
-        "author": "OpenHanji",
-        "subject": "Copyright property of OpenHanji"
-      },
-      "comments_expected": [],
-      "character_revision_expected": [
-        {
-          "owner_path": "sections/0/footers/1",
-          "text": "OpenHanji retains footer text.",
-          "italic": false,
-          "original_italic": false,
-          "original_shape_id": null,
-          "markdown_final": "<!-- footer: OpenHanji keeps document ownership. | OpenHanji retains footer text. | Source text remains in its document region. -->",
-          "markdown_original": "<!-- footer: OpenHanji keeps document ownership. | OpenHanji retains footer text. | Source text remains in its document region. -->"
-        }
-      ]
-    },
-    {
-      "path": "revisions/openhanji-shared-alignment-revisions.hwp",
-      "sha256": "aa1998bdd31f00ef41084295909915917d1925e8e75a9dc31e3332c05a496d5a",
-      "metadata_expected": {
-        "author": "OpenHanji",
-        "subject": "Copyright property of OpenHanji"
-      },
-      "comments_expected": [],
-      "paragraph_revision_expected": [
-        {
-          "owner_path": "sections/0/blocks/2",
-          "text": "OpenHanji preserves document structure.",
-          "align": "center",
-          "original_align": "justify",
-          "current_shape_id": "0",
-          "original_shape_id": "1",
-          "change_id": "1"
-        },
-        {
-          "owner_path": "sections/0/blocks/3",
-          "text": "OpenHanji retains stored formatting.",
-          "align": "center",
-          "original_align": "justify",
-          "current_shape_id": "0",
-          "original_shape_id": "1",
-          "change_id": "1"
-        }
-      ]
-    },
-    {
-      "path": "revisions/openhanji-shared-alignment-rejected.hwp",
-      "sha256": "42d2ee536a0492fd1a02560e38385b2bc021b1295b0f585515730975aa610a78",
-      "metadata_expected": {
-        "author": "OpenHanji",
-        "subject": "Copyright property of OpenHanji"
-      },
-      "comments_expected": [],
-      "paragraph_revision_expected": [
-        {
-          "owner_path": "sections/0/blocks/2",
-          "text": "OpenHanji preserves document structure.",
-          "align": "justify",
-          "original_align": "justify",
-          "current_shape_id": "0",
-          "original_shape_id": "0",
-          "change_id": null
-        },
-        {
-          "owner_path": "sections/0/blocks/3",
-          "text": "OpenHanji retains stored formatting.",
-          "align": "justify",
-          "original_align": "justify",
-          "current_shape_id": "0",
-          "original_shape_id": "0",
-          "change_id": null
-        }
-      ]
-    },
-    {
-      "path": "revisions/openhanji-shared-alignment-revisions.hwpx",
-      "sha256": "d118303e1ba920be240a73abf67b9e6e80e080ffc430de2271ccc9375d03605b",
-      "metadata_expected": {
-        "author": "OpenHanji",
-        "subject": "Copyright property of OpenHanji"
-      },
-      "comments_expected": [],
-      "paragraph_revision_expected": [
-        {
-          "owner_path": "sections/0/blocks/2",
-          "text": "OpenHanji preserves document structure.",
-          "align": "CENTER",
-          "original_align": "JUSTIFY",
-          "current_shape_id": "0",
-          "original_shape_id": "1",
-          "change_id": "1"
-        },
-        {
-          "owner_path": "sections/0/blocks/3",
-          "text": "OpenHanji retains stored formatting.",
-          "align": "CENTER",
-          "original_align": "JUSTIFY",
-          "current_shape_id": "0",
-          "original_shape_id": "1",
-          "change_id": "1"
-        }
-      ]
-    },
-    {
-      "path": "revisions/openhanji-shared-alignment-rejected.hwpx",
-      "sha256": "8f926051d6592dc62cc456911f2c1e1ef9537c2c0664f0aa810d9a2bc926394c",
-      "metadata_expected": {
-        "author": "OpenHanji",
-        "subject": "Copyright property of OpenHanji"
-      },
-      "comments_expected": [],
-      "paragraph_revision_expected": [
-        {
-          "owner_path": "sections/0/blocks/2",
-          "text": "OpenHanji preserves document structure.",
-          "align": "JUSTIFY",
-          "original_align": "JUSTIFY",
-          "current_shape_id": "0",
-          "original_shape_id": "0",
-          "change_id": null
-        },
-        {
-          "owner_path": "sections/0/blocks/3",
-          "text": "OpenHanji retains stored formatting.",
-          "align": "JUSTIFY",
-          "original_align": "JUSTIFY",
-          "current_shape_id": "0",
-          "original_shape_id": "0",
-          "change_id": null
-        }
-      ]
-    },
-    {
       "path": "revisions/openhanji-note-alignment-revisions.hwp",
       "sha256": "65a1c6fe86c8c761bf1ce152d9668d93171d8872ccf4ef98f71b33b3b9db9a85",
       "comments_expected": [
@@ -2695,7 +2132,7 @@
       ]
     },
     {
-      "path": "revisions/openhanji-caption-character-baseline.hwp",
+      "path": "formatting/openhanji-caption-character-baseline.hwp",
       "sha256": "088f1e2344806303109354e082a7dd7a5cd1c0505e594f7ef2008bc2b4279df8",
       "comments_expected": [
         {
@@ -3046,7 +2483,7 @@
       ]
     },
     {
-      "path": "revisions/openhanji-caption-character-baseline.hwpx",
+      "path": "formatting/openhanji-caption-character-baseline.hwpx",
       "sha256": "a44dba7e580e451b11fdf951c2eb0198e701ef6609f92c010dada6b4acdcfd32",
       "comments_expected": [
         {
@@ -3395,6 +2832,107 @@
           "markdown_original": "OpenHanji retains caption text."
         }
       ]
+    },
+    {
+      "path": "revisions/openhanji-character-italic.hwp",
+      "sha256": "8431cf9edf389f22823811f925555f2d07c508a91ff1f539cae7101695ac48fc",
+      "comments_expected": [
+        {
+          "id": "1275158783",
+          "author": "OpenHanji",
+          "text": "Copyright property of OpenHanji.",
+          "paragraph": "Export JSON, Markdown or plain text.",
+          "owner_path": "sections/0/blocks/2",
+          "source": {
+            "source": "ViewText/Section0",
+            "source_ref": "ViewText/Section0, offset 655, tag 71",
+            "anchor_owner_ref": "ViewText/Section0",
+            "anchor_end_source": "ViewText/Section0",
+            "anchor_end_ref": "ViewText/Section0, offset 505, tag 66, text offset 15"
+          },
+          "parent": null,
+          "thread_status": "root"
+        }
+      ],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/1",
+          "text": "Read documents into a typed model.",
+          "italic": true,
+          "original_italic": false,
+          "original_shape_id": "0",
+          "markdown_final": "1. _Read documents into a typed model._",
+          "markdown_original": "1. Read documents into a typed model.",
+          "source_markdown_final": "1. _Read documents into a typed model._",
+          "source_markdown_original": "1. Read documents into a typed model."
+        }
+      ]
+    },
+    {
+      "path": "revisions/openhanji-shared-italic-revisions.hwpx",
+      "sha256": "53667fa4b4cdec7a56ededdfb13b9c55160b67d7e37d4aa8961cd805feb2696a",
+      "metadata_expected": {
+        "author": "OpenHanji",
+        "subject": "Copyright property of OpenHanji"
+      },
+      "comments_expected": [],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/1",
+          "text": "Read documents into a typed model.",
+          "italic": true,
+          "original_italic": false,
+          "original_shape_id": "0",
+          "markdown_final": "1. _Read documents into a typed model._",
+          "markdown_original": "1. Read documents into a typed model.",
+          "source_markdown_final": "1. _Read documents into a typed model._",
+          "source_markdown_original": "1. Read documents into a typed model."
+        },
+        {
+          "owner_path": "sections/0/blocks/2",
+          "text": "Export JSON, Markdown or plain text.",
+          "italic": true,
+          "original_italic": false,
+          "original_shape_id": "0",
+          "markdown_final": "1. _Export JSON, Markdown or plain text._",
+          "markdown_original": "1. Export JSON, Markdown or plain text.",
+          "source_markdown_final": "2. _Export JSON, Markdown or plain text._",
+          "source_markdown_original": "2. Export JSON, Markdown or plain text."
+        }
+      ]
+    },
+    {
+      "path": "revisions/openhanji-shared-italic-rejected.hwpx",
+      "sha256": "2e644d3c5ab93729b8b19fea30cb78250012374b4f94b413eb167ebaaa96ef48",
+      "metadata_expected": {
+        "author": "OpenHanji",
+        "subject": "Copyright property of OpenHanji"
+      },
+      "comments_expected": [],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/1",
+          "text": "Read documents into a typed model.",
+          "italic": false,
+          "original_italic": false,
+          "original_shape_id": null,
+          "markdown_final": "1. Read documents into a typed model.",
+          "markdown_original": "1. Read documents into a typed model.",
+          "source_markdown_final": "1. Read documents into a typed model.",
+          "source_markdown_original": "1. Read documents into a typed model."
+        },
+        {
+          "owner_path": "sections/0/blocks/2",
+          "text": "Export JSON, Markdown or plain text.",
+          "italic": false,
+          "original_italic": false,
+          "original_shape_id": null,
+          "markdown_final": "1. Export JSON, Markdown or plain text.",
+          "markdown_original": "1. Export JSON, Markdown or plain text.",
+          "source_markdown_final": "2. Export JSON, Markdown or plain text.",
+          "source_markdown_original": "2. Export JSON, Markdown or plain text."
+        }
+      ]
     }
   ],
   "revision_cases": [
@@ -3522,6 +3060,120 @@
     {
       "tracked": "revisions/openhanji-table-caption-revisions.hwpx",
       "rejected": "revisions/openhanji-table-caption-rejected.hwpx"
+    }
+  ],
+  "owned_formatting_cases": [
+    {
+      "owners": [
+        {
+          "path": "sections/0/headers/0",
+          "text": "OpenHanji document reference"
+        },
+        {
+          "path": "sections/0/blocks/5",
+          "text": "Read documents into a typed model."
+        },
+        {
+          "path": "sections/0/blocks/6",
+          "text": "Export JSON, Markdown or plain text."
+        },
+        {
+          "path": "sections/0/blocks/13/rows/0/cells/0/0",
+          "text": "Text remains in its original cell."
+        },
+        {
+          "path": "sections/0/blocks/13/rows/0/cells/1/1/runs/1/children/2",
+          "text": "Retain the original source document."
+        },
+        {
+          "path": "sections/0/blocks/42/children/1",
+          "text": "OpenHanji retains the source document."
+        },
+        {
+          "path": "sections/0/blocks/53/runs/1/children/1",
+          "text": "OpenHanji parses HWP and HWPX documents."
+        },
+        {
+          "path": "sections/0/blocks/53/runs/2/children/1",
+          "text": "Endnotes retain their source owner."
+        },
+        {
+          "path": "sections/0/footers/0",
+          "text": "OpenHanji keeps document ownership."
+        }
+      ],
+      "tracked": "revisions/openhanji-owned-formatting-tracked.hwp",
+      "tracked_sha256": "042bdb3ad748297c4a64469120ab913bbd043344e67abf82837f9ce4d3f12aa4",
+      "rejected": "revisions/openhanji-owned-formatting-rejected.hwp",
+      "rejected_sha256": "79537f3b17ca670a05afd6b661206a1deb851f36b4a6534e87e22fd72ca87652",
+      "paragraph_owners": [
+        {
+          "path": "sections/0/blocks/25",
+          "text": "SECTION_ANCHOR alpha beta gamma."
+        },
+        {
+          "path": "sections/0/blocks/26",
+          "text": "OpenHanji preserves document structure."
+        },
+        {
+          "path": "sections/0/blocks/27",
+          "text": "OpenHanji retains stored formatting."
+        },
+        {
+          "path": "sections/0/blocks/53/runs/1/children/2",
+          "text": "Notes retain paragraph alignment."
+        }
+      ]
+    },
+    {
+      "owners": [
+        {
+          "path": "sections/0/headers/0",
+          "text": "OpenHanji document reference"
+        },
+        {
+          "path": "sections/0/blocks/5",
+          "text": "Read documents into a typed model."
+        },
+        {
+          "path": "sections/0/blocks/6",
+          "text": "Export JSON, Markdown or plain text."
+        },
+        {
+          "path": "sections/0/blocks/13/rows/0/cells/0/0",
+          "text": "Text remains in its original cell."
+        },
+        {
+          "path": "sections/0/blocks/42/children/1",
+          "text": "OpenHanji retains the source document."
+        },
+        {
+          "path": "sections/0/footers/0",
+          "text": "OpenHanji keeps document ownership."
+        }
+      ],
+      "tracked": "revisions/openhanji-owned-formatting-tracked.hwpx",
+      "tracked_sha256": "7712e8fa52de68d6d2f67f990421f68a5c9e15b915fdac7ccbae46b0eb1d09c5",
+      "rejected": "revisions/openhanji-owned-formatting-rejected.hwpx",
+      "rejected_sha256": "9c13d57720c779303d89421481037770299e3f338fbc6395c3ec671877e95eee",
+      "paragraph_owners": [
+        {
+          "path": "sections/0/blocks/25",
+          "text": "SECTION_ANCHOR alpha beta gamma."
+        },
+        {
+          "path": "sections/0/blocks/26",
+          "text": "OpenHanji preserves document structure."
+        },
+        {
+          "path": "sections/0/blocks/27",
+          "text": "OpenHanji retains stored formatting."
+        },
+        {
+          "path": "sections/0/blocks/53/runs/1/children/2",
+          "text": "Notes retain paragraph alignment."
+        }
+      ]
     }
   ]
 }

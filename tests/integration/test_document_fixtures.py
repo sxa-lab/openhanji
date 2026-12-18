@@ -656,6 +656,127 @@ def test_vendor_comments_preserve_authors_anchors_and_owned_bodies(entry):
 
 
 @pytest.mark.parametrize(
+    "entry", MANIFEST["owned_formatting_cases"], ids=lambda entry: entry["tracked"]
+)
+def test_owned_formatting_history_matches_editor_rejection(entry):
+    paths = {
+        state: FIXTURES / entry[state] for state in ("tracked", "rejected")
+    }
+    sources = {state: path.read_bytes() for state, path in paths.items()}
+    documents = {
+        state: openhanji.open(data, with_images=True)
+        for state, data in sources.items()
+    }
+    tracked, rejected = documents["tracked"], documents["rejected"]
+    before = tracked.to_json(schema_version=2)
+    original = tracked._revision_projection("original")
+    visits = {
+        state: {visit.node_id: visit.node for visit in doc.walk()}
+        for state, doc in (
+            ("tracked", tracked), ("rejected", rejected), ("original", original)
+        )
+    }
+    properties = ("bold", "italic", "underline", "font_size", "font_face", "color")
+    for expected in entry["owners"]:
+        paragraphs = {
+            state: nodes[expected["path"]] for state, nodes in visits.items()
+        }
+        assert all(
+            isinstance(paragraph, openhanji.Paragraph)
+            and paragraph.text == expected["text"]
+            for paragraph in paragraphs.values()
+        )
+        runs = {}
+        for state, paragraph in paragraphs.items():
+            (runs[state],) = paragraph.runs
+        assert runs["tracked"].italic
+        assert not runs["rejected"].italic
+        assert runs["rejected"].revision is None
+        snapshot = runs["tracked"].revision["formatting"]
+        assert snapshot["original_character_shape_id"] == "0"
+        for name in properties:
+            assert snapshot["original"][name] == getattr(runs["rejected"], name)
+            assert getattr(runs["original"], name) == getattr(runs["rejected"], name)
+        for doc in (tracked, original, rejected):
+            assert expected["text"] in doc.to_markdown()
+        if "/headers/" not in expected["path"] and "/footers/" not in expected["path"]:
+            emphasis = (
+                "<em>" + expected["text"] + "</em>"
+                if "/rows/" in expected["path"] or "/runs/" in expected["path"]
+                else "_" + expected["text"] + "_"
+            )
+            assert emphasis in tracked.to_markdown()
+    body_changes = [
+        visits["tracked"][f"sections/0/blocks/{index}"].runs[0].revision[
+            "formatting"
+        ]["change_id"]
+        for index in (5, 6)
+    ]
+    assert len(set(body_changes)) == 1
+    paragraph_changes = []
+    for expected in entry["paragraph_owners"]:
+        current = visits["tracked"][expected["path"]]
+        projected = visits["original"][expected["path"]]
+        saved = visits["rejected"][expected["path"]]
+        assert current.text == projected.text == saved.text == expected["text"]
+        assert current.align.lower() == "center"
+        assert projected.align == saved.align
+        assert saved.align.lower() == "justify"
+        assert (projected.style, projected.level) == (saved.style, saved.level)
+        (snapshot,) = [
+            item["formatting_revision"]
+            for section in tracked.sections for item in section.annotations
+            if item.get("source_ref") == current.source_ref
+            and item.get("formatting_revision", {}).get("kind") == "paragraph"
+        ]
+        assert snapshot["original_paragraph_shape_id"] == (
+            projected.formatting["paragraph_shape_id"]
+        )
+        paragraph_changes.append(snapshot["change_id"])
+    assert len(set(paragraph_changes[:3])) == 1
+    assert paragraph_changes[3] != paragraph_changes[0]
+    comment_owners = {}
+    for state, doc in documents.items():
+        fields = {
+            field["field_id"]: field
+            for field in doc.iter_fields() if field.get("field_type") == "MEMO"
+        }
+        comments = list(doc.iter_comments())
+        assert len(comments) == 18
+        comment_owners[state] = Counter(
+            (
+                comment["author"], comment["text"],
+                fields[comment["comment_id"]]["owner_id"],
+            )
+            for comment in comments
+        )
+        (comment,) = [
+            comment for comment in comments
+            if comment["text"] == "Please review this paragraph."
+        ]
+        assert comment["author"] == "OpenHanji"
+        assert comment["anchor_status"] == comment["body_status"] == "resolved"
+        assert comment.get("parent_id") is None
+        assert comment["thread_status"] == "root"
+        owner = fields[comment["comment_id"]]["owner_id"]
+        assert visits[state][owner].text == "SECOND_PARAGRAPH delta epsilon zeta."
+    assert comment_owners["tracked"] == comment_owners["rejected"]
+    for state, doc in documents.items():
+        assert hashlib.sha256(sources[state]).hexdigest() == entry[state + "_sha256"]
+        assert doc.metadata.author == "OpenHanji"
+        assert doc.metadata.subject == "Copyright property of OpenHanji"
+        VALIDATOR.validate(json.loads(doc.to_json(schema_version=2)))
+    VALIDATOR.validate(json.loads(original.to_json(schema_version=2)))
+    assert [image.data for image in original.iter_images()] == [
+        image.data for image in rejected.iter_images()
+    ]
+    assert original.to_text() == rejected.to_text()
+    assert original.to_markdown() == rejected.to_markdown()
+    assert tracked.to_json(schema_version=2) == before
+    assert all(path.read_bytes() == sources[state] for state, path in paths.items())
+
+
+@pytest.mark.parametrize(
     "entry", MANIFEST["table_caption_cases"], ids=lambda entry: entry["tracked"]
 )
 def test_table_caption_formatting_matches_editor_rejection(entry):
