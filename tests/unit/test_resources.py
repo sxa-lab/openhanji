@@ -363,6 +363,7 @@ def test_hwplib_length_footer_preserves_document_image_bytes_and_references(tmp_
     import zlib
 
     import olefile
+
     import openhanji
     from tests.helpers.hwp_fixtures import anchor, picture, write_ole
 

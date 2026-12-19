@@ -4,9 +4,10 @@ import json
 import pathlib
 import zipfile
 
+from click.testing import CliRunner
+
 import openhanji
 from openhanji.cli import main
-from click.testing import CliRunner
 
 TEST_FILES = pathlib.Path(__file__).parent.parent / "test_files"
 BUSINESS = TEST_FILES / "hwpx" / "sxa_business-plan-90p-19tbl-7img.hwpx"

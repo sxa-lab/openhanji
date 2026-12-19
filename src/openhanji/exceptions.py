@@ -9,4 +9,3 @@ class ProtectedDocumentError(NotSupportedError):
 
 class ExtractionCancelledError(OpenHanjiError):
     """Extraction stopped at a cooperative cancellation checkpoint."""
-

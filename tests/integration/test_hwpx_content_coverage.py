@@ -36,7 +36,10 @@ def test_drawing_keeps_nested_blocks(tmp_path, location):
     if location == "cell":
         content = table(content)
     elif location in ("header", "footer"):
-        content = f"<p><run><ctrl><{location}><subList>{content}</subList></{location}></ctrl></run></p>"
+        content = (
+            f"<p><run><ctrl><{location}><subList>{content}</subList>"
+            f"</{location}></ctrl></run></p>"
+        )
     doc = load(tmp_path, content)
     section = doc.sections[0]
     blocks = section.blocks
@@ -92,7 +95,8 @@ def test_link_continues_across_paragraphs_without_leaking_into_cells(tmp_path):
 def test_equation_script_is_preserved(tmp_path):
     doc = load(
         tmp_path,
-        "<p><run><equation><script>x = {-b +- sqrt {b^2-4ac}} over {2a}</script></equation></run></p>",
+        "<p><run><equation><script>x = {-b +- sqrt {b^2-4ac}} over {2a}"
+        "</script></equation></run></p>",
     )
     assert doc.paragraphs[0].text == "[수식: x = {-b +- sqrt {b^2-4ac}} over {2a}]"
 
@@ -168,7 +172,8 @@ def test_document_type_declaration_rejected(tmp_path):
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr(
             "Contents/section0.xml",
-            '<!DOCTYPE sec [<!ENTITY a "expanded">]><sec><p><run><t>&a;</t></run></p></sec>',
+            '<!DOCTYPE sec [<!ENTITY a "expanded">]>'
+            '<sec><p><run><t>&a;</t></run></p></sec>',
         )
     with pytest.raises(openhanji.NotSupportedError, match="DTD"):
         openhanji.open(path)
@@ -234,7 +239,9 @@ def test_header_table_survives_every_exporter(tmp_path):
 def test_automatic_decimal_number_preserves_suffix(tmp_path):
     doc = load(
         tmp_path,
-        '<p><run><ctrl><autoNum num="4"><autoNumFormat type="DIGIT" prefixChar="(" suffixChar=")"/></autoNum></ctrl><t>note</t></run></p>',
+        '<p><run><ctrl><autoNum num="4"><autoNumFormat type="DIGIT" '
+        'prefixChar="(" suffixChar=")"/></autoNum></ctrl>'
+        '<t>note</t></run></p>',
     )
     assert doc.paragraphs[0].text == "(4)note"
 
@@ -257,7 +264,8 @@ def test_malformed_chart_does_not_discard_surrounding_text(tmp_path):
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr(
             "Contents/section0.xml",
-            '<sec><p><run><t>before</t><chart chartIDRef="Chart/chart.xml"/><t>after</t></run></p></sec>',
+            '<sec><p><run><t>before</t><chart chartIDRef="Chart/chart.xml"/>'
+            '<t>after</t></run></p></sec>',
         )
         archive.writestr("Chart/chart.xml", "<bad")
     doc = openhanji.open(path)
@@ -507,7 +515,8 @@ def test_malformed_chart_relationship_keeps_cached_values_and_strict_rejects(tmp
     list(
         zip(
             (
-                "DIGIT CIRCLED_DIGIT ROMAN_CAPITAL ROMAN_SMALL LATIN_CAPITAL LATIN_SMALL "
+                "DIGIT CIRCLED_DIGIT ROMAN_CAPITAL ROMAN_SMALL "
+                "LATIN_CAPITAL LATIN_SMALL "
                 "CIRCLED_LATIN_CAPITAL CIRCLED_LATIN_SMALL HANGUL_SYLLABLE "
                 "CIRCLED_HANGUL_SYLLABLE HANGUL_JAMO CIRCLED_HANGUL_JAMO "
                 "HANGUL_PHONETIC IDEOGRAPH CIRCLED_IDEOGRAPH DECAGON_CIRCLE "

@@ -404,13 +404,6 @@ def test_native_ellipse_without_text_exposes_source_size_and_points(tmp_path):
     assert doc.report.status == "complete"
 
 
-@pytest.mark.parametrize("text", ["\r", " \r"])
-def test_native_ellipse_retains_empty_and_whitespace_source_paragraphs(tmp_path, text):
-    doc = parse_drawing(tmp_path, ellipse_component(text), strict=False)
-    (owner,) = [v.node for v in doc.walk() if isinstance(v.node, Drawing)]
-    assert len(owner.children) == 1 and owner.children[0].text == text[:-1]
-
-
 @pytest.mark.parametrize("kind", ["polygon", "arc"])
 @pytest.mark.parametrize("variant", ["valid", "count", "order"])
 def test_drawing_text_list_keeps_paragraphs_separate_from_geometry_and_caption(
@@ -619,6 +612,13 @@ def test_unknown_line_record_extension_keeps_raw_member_and_diagnostic(
     assert doc.report.status == "partial"
     with pytest.raises(UnknownRecordError):
         parse_drawing(tmp_path, component)
+
+
+@pytest.mark.parametrize("text", ["\r", " \r"])
+def test_native_ellipse_retains_empty_and_whitespace_source_paragraphs(tmp_path, text):
+    doc = parse_drawing(tmp_path, ellipse_component(text), strict=False)
+    (owner,) = [v.node for v in doc.walk() if isinstance(v.node, Drawing)]
+    assert len(owner.children) == 1 and owner.children[0].text == text[:-1]
 
 
 def test_native_drawing_text_list_checkpoint_error_retains_identity(tmp_path):

@@ -250,7 +250,8 @@ class TestErrorHandling:
     def test_footnote_inlined(self, tmp_path):
         sec = self._sec(
             "<hp:p><hp:run><hp:t>본문 텍스트</hp:t></hp:run>"
-            "<hp:footnote><hp:p><hp:run><hp:t>각주 내용</hp:t></hp:run></hp:p></hp:footnote>"
+            "<hp:footnote><hp:p><hp:run><hp:t>각주 내용</hp:t></hp:run>"
+            "</hp:p></hp:footnote>"
             "</hp:p>"
         )
         doc = openhanji.open(self._make_hwpx(tmp_path, "fn.hwpx", sec))
@@ -262,7 +263,8 @@ class TestErrorHandling:
     def test_endnote_inlined(self, tmp_path):
         sec = self._sec(
             "<hp:p><hp:run><hp:t>본문</hp:t></hp:run>"
-            "<hp:endnote><hp:p><hp:run><hp:t>미주 내용</hp:t></hp:run></hp:p></hp:endnote>"
+            "<hp:endnote><hp:p><hp:run><hp:t>미주 내용</hp:t></hp:run>"
+            "</hp:p></hp:endnote>"
             "</hp:p>"
         )
         doc = openhanji.open(self._make_hwpx(tmp_path, "en.hwpx", sec))
@@ -398,8 +400,10 @@ class TestErrorHandling:
     def test_simple_table_markdown_stays_gfm(self, tmp_path):
         sec = self._sec(
             '<ht:tbl repeatHeader="1">'
-            "<ht:tr><ht:tc header='1'><hp:p><hp:run><hp:t>A</hp:t></hp:run></hp:p></ht:tc>"
-            "<ht:tc header='1'><hp:p><hp:run><hp:t>B</hp:t></hp:run></hp:p></ht:tc></ht:tr>"
+            "<ht:tr><ht:tc header='1'><hp:p><hp:run><hp:t>A</hp:t></hp:run>"
+            "</hp:p></ht:tc>"
+            "<ht:tc header='1'><hp:p><hp:run><hp:t>B</hp:t></hp:run>"
+            "</hp:p></ht:tc></ht:tr>"
             "<ht:tr><ht:tc><hp:p><hp:run><hp:t>C</hp:t></hp:run></hp:p></ht:tc>"
             "<ht:tc><hp:p><hp:run><hp:t>D</hp:t></hp:run></hp:p></ht:tc></ht:tr>"
             "</ht:tbl>"
@@ -502,7 +506,8 @@ class TestErrorHandling:
             '<?xml version="1.0" encoding="UTF-8"?>'
             '<hh:head xmlns:hh="http://www.hancom.co.kr/hwpml/2011/head" '
             'version="1.5" secCnt="1">'
-            '<hh:beginNum page="1" footnote="1" endnote="1" pic="1" tbl="1" equation="1"/>'
+            '<hh:beginNum page="1" footnote="1" endnote="1" '
+            'pic="1" tbl="1" equation="1"/>'
             "<hh:refList>"
             '<hh:fontfaces itemCnt="2">'
             '<hh:fontface lang="HANGUL" fontCnt="2">'

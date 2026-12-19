@@ -6,9 +6,8 @@ import re
 
 import pytest
 
-from openhanji.document import ParagraphStyle
-
 import openhanji
+from openhanji.document import ParagraphStyle
 
 FIXTURE = (
     pathlib.Path(__file__).parent.parent
@@ -137,7 +136,7 @@ class DescribeOutputFormats:
         assert doc.to_markdown().strip()
 
     def it_to_markdown_has_hash_headings(self, doc):
-        assert any(l.startswith("#") for l in doc.to_markdown().splitlines())
+        assert any(line.startswith("#") for line in doc.to_markdown().splitlines())
 
     def it_to_text_is_non_empty(self, doc):
         assert doc.to_text().strip()
@@ -172,7 +171,8 @@ class DescribeHeadingDetection:
             if p.style != ParagraphStyle.BODY
         )
         struct = sum(
-            1 for p in openhanji.open(FIXTURE, heading_detection="structural").paragraphs
+            1
+            for p in openhanji.open(FIXTURE, heading_detection="structural").paragraphs
             if p.style != ParagraphStyle.BODY
         )
         assert struct <= auto

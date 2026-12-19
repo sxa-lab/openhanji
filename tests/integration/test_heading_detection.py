@@ -115,6 +115,7 @@ class DescribeCliHeadingDetection:
     @pytest.mark.parametrize("mode", ["none", "structural"])
     def it_preserves_unmarked_text(self, tmp_path: pathlib.Path, mode: str) -> None:
         from click.testing import CliRunner
+
         from openhanji.cli import main
 
         path = _make_hwpx(tmp_path, "HY헤드라인M", 2000, False, "대제목")
@@ -126,6 +127,7 @@ class DescribeCliHeadingDetection:
 
     def it_default_uses_structural_headings(self, tmp_path: pathlib.Path) -> None:
         from click.testing import CliRunner
+
         from openhanji.cli import main
 
         path = _make_hwpx(tmp_path, "HY헤드라인M", 2000, False, "대제목")

@@ -5,9 +5,8 @@ import pathlib
 
 import pytest
 
-from openhanji.document import ImageRef, Paragraph, ParagraphStyle
-
 import openhanji
+from openhanji.document import ImageRef, Paragraph, ParagraphStyle
 
 FIXTURE = (
     pathlib.Path(__file__).parent.parent
@@ -181,7 +180,7 @@ class DescribeOutputFormats:
         assert "<!-- footer -->" in doc.to_markdown()
 
     def it_to_markdown_has_hash_headings(self, doc):
-        assert any(l.startswith("#") for l in doc.to_markdown().splitlines())
+        assert any(line.startswith("#") for line in doc.to_markdown().splitlines())
 
     def it_to_markdown_footer_contains_link_text(self, doc):
         # Mixed footer blocks retain links and images in Markdown.
@@ -192,5 +191,7 @@ class DescribeOutputFormats:
 
     def it_to_json_block_types_are_valid(self, doc):
         data = json.loads(doc.to_json())
-        bad = [b for b in data["body"] if b["type"] not in {"paragraph", "table", "image"}]
+        bad = [
+            b for b in data["body"] if b["type"] not in {"paragraph", "table", "image"}
+        ]
         assert not bad

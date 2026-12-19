@@ -6,7 +6,6 @@ import struct
 import zipfile
 
 import pytest
-from openhanji.parsers.hwp_records import Limits, records
 
 import openhanji
 from openhanji import (
@@ -15,6 +14,7 @@ from openhanji import (
     ParseOptions,
     ResourceLimits,
 )
+from openhanji.parsers.hwp_records import Limits, records
 
 
 def _record(payload, *, level=0, extended=False):
@@ -167,8 +167,8 @@ def test_hwpx_text_budget_is_enforced():
 
 def test_hwp_part_count_limit_precedes_parser_stream_reads(tmp_path, monkeypatch):
     import olefile
-    from openhanji.parsers.hwp import HwpParser
 
+    from openhanji.parsers.hwp import HwpParser
     from tests.helpers.hwp_fixtures import make_hwp
 
     path = make_hwp(tmp_path / "parts.hwp")

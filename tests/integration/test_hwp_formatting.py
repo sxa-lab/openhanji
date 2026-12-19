@@ -1,7 +1,7 @@
 import pytest
-from openhanji.document import ParagraphStyle
 
 import openhanji
+from openhanji.document import ParagraphStyle
 from tests.helpers.hwp_fixtures import anchor, formatting_docinfo, make_hwp, paragraph
 
 
@@ -70,7 +70,6 @@ def test_ordered_list_uses_definition_and_reports_missing_reference(tmp_path, ca
     import struct
 
     from openhanji.document import ParagraphStyle
-
     from tests.helpers.hwp_fixtures import record
     from tests.unit.test_hwp_docinfo import numbering
 

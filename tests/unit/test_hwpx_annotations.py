@@ -10,8 +10,13 @@ from openhanji.parsers.hwpx import HwpxParser
 def load(tmp_path, content, strict=False):
     path = tmp_path / 'annotations.hwpx'
     with zipfile.ZipFile(path, 'w') as archive:
-        archive.writestr('Contents/section0.xml', '<sec><p><run>' + content + '</run></p></sec>')
-        archive.writestr('Contents/header.xml', '<head><memoProperties><memoPr id="1"/></memoProperties></head>')
+        archive.writestr(
+            'Contents/section0.xml', '<sec><p><run>' + content + '</run></p></sec>'
+        )
+        archive.writestr(
+            'Contents/header.xml',
+            '<head><memoProperties><memoPr id="1"/></memoProperties></head>',
+        )
     return HwpxParser(strict=strict).parse(path)
 
 
@@ -34,13 +39,18 @@ def test_unsupported_content_retains_annotation_and_diagnostic(tmp_path, tag):
 
 
 def test_nested_comment_source_text_retained_without_duplicate_body(tmp_path):
-    doc = load(tmp_path, '<comment id="7"><p><run><t>comment text</t></run></p></comment><t>body</t>')
+    doc = load(
+        tmp_path,
+        '<comment id="7"><p><run><t>comment text</t></run></p></comment><t>body</t>',
+    )
     assert 'comment text' in doc.sections[0].annotations[0]['xml']
     assert doc.to_text().count('comment text') <= 1
     assert doc.to_text().count('body') == 1
 
 
 def test_style_configuration_and_shape_description_are_not_revisions(tmp_path):
-    doc = load(tmp_path, '<shapeComment>description</shapeComment><t>body</t>', strict=True)
+    doc = load(
+        tmp_path, '<shapeComment>description</shapeComment><t>body</t>', strict=True
+    )
     assert doc.sections[0].annotations == []
     assert doc.report.status == 'complete'

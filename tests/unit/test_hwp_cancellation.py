@@ -91,6 +91,7 @@ def test_cancel_during_large_matrix_sequence_closes_source_and_allows_reuse(
     tmp_path, monkeypatch
 ):
     import struct
+
     from openhanji.parsers import hwp
     from tests.helpers.hwp_fixtures import anchor, control, drawing
 
@@ -122,7 +123,9 @@ def test_cancel_during_large_matrix_sequence_closes_source_and_allows_reuse(
     with pytest.raises(ExtractionCancelledError):
         parser.parse(path)
     assert decoded < 1 + 2 * count
-    assert archives and all(archive.fp is None or archive.fp.closed for archive in archives)
+    assert archives and all(
+        archive.fp is None or archive.fp.closed for archive in archives
+    )
     parser.cancelled = None
     doc = parser.parse(path)
     assert len(doc.sections[0].blocks[0].geometry["transforms"]) == 1 + 2 * count

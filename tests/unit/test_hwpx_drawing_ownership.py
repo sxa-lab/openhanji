@@ -325,18 +325,6 @@ def test_invalid_or_duplicate_geometry_is_not_arbitrarily_selected(property_xml,
     assert json.loads(source)["nodes"][0]["geometry"] == geometry
 
 
-def test_unsigned_coordinate_encoding_is_retained_without_guessed_signed_placement():
-    doc = load(
-        '<rect><offset x="4294967295" y="-2"/>'
-        '<pos horzOffset="4294967294" vertOffset="3"/></rect>'
-    )
-    geometry = doc.sections[0].blocks[0].geometry
-    assert geometry["offset"] == {"x": 4294967295, "y": -2}
-    assert geometry["anchor"] == {"x": 4294967294, "y": 3}
-    assert geometry["unsigned_coordinates"] == ["offset.x", "anchor.x"]
-    assert "unparsed" not in geometry
-
-
 def test_line_endpoints_retain_signed_local_coordinates():
     from tests.unit.test_rich_document import VALIDATOR
 
@@ -362,6 +350,18 @@ def test_rectangle_retains_the_order_of_its_four_corner_points():
         {"x": -10, "y": 800},
     ]
     VALIDATOR.validate(json.loads(doc.to_json(schema_version=2)))
+
+
+def test_unsigned_coordinate_encoding_is_retained_without_guessed_signed_placement():
+    doc = load(
+        '<rect><offset x="4294967295" y="-2"/>'
+        '<pos horzOffset="4294967294" vertOffset="3"/></rect>'
+    )
+    geometry = doc.sections[0].blocks[0].geometry
+    assert geometry["offset"] == {"x": 4294967295, "y": -2}
+    assert geometry["anchor"] == {"x": 4294967294, "y": 3}
+    assert geometry["unsigned_coordinates"] == ["offset.x", "anchor.x"]
+    assert "unparsed" not in geometry
 
 
 def test_polygon_retains_ordered_points_without_signed_coordinate_inference():

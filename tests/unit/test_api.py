@@ -22,12 +22,13 @@ from openhanji.document import (
 )
 from openhanji.exceptions import NotSupportedError
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _para(text: str, style: ParagraphStyle = ParagraphStyle.BODY, level: int = 0) -> Paragraph:
+def _para(
+    text: str, style: ParagraphStyle = ParagraphStyle.BODY, level: int = 0
+) -> Paragraph:
     return Paragraph(text=text, style=style, level=level, runs=[Run(text=text)])
 
 
@@ -152,9 +153,15 @@ def test_repr():
 #LIST_ORDERED
 def test_to_markdown_ordered_list():
     doc = Document(body=[
-        Paragraph(text="First item", style=ParagraphStyle.LIST_ORDERED, level=0, index=0),
-        Paragraph(text="Second item", style=ParagraphStyle.LIST_ORDERED, level=0, index=1),
-        Paragraph(text="Nested item", style=ParagraphStyle.LIST_ORDERED, level=1, index=2),
+        Paragraph(
+            text="First item", style=ParagraphStyle.LIST_ORDERED, level=0, index=0
+        ),
+        Paragraph(
+            text="Second item", style=ParagraphStyle.LIST_ORDERED, level=0, index=1
+        ),
+        Paragraph(
+            text="Nested item", style=ParagraphStyle.LIST_ORDERED, level=1, index=2
+        ),
     ])
     md = doc.to_markdown()
     assert "1. First item" in md
@@ -203,7 +210,9 @@ class DescribeMarkdownHeadings:
             (6, "제목 6",  "###### 제목 6"),
         ],
     )
-    def it_renders_each_heading_level(self, level: int, text: str, expected_line: str) -> None:
+    def it_renders_each_heading_level(
+        self, level: int, text: str, expected_line: str
+    ) -> None:
         doc = Document(body=[_heading(level, text)])
         assert expected_line in doc.to_markdown().splitlines()
 
@@ -224,8 +233,14 @@ class DescribeMarkdownRunFormatting:
             (True,  True,  "***굵고 기울임***"),
         ],
     )
-    def it_wraps_runs_with_correct_markers(self, bold: bool, italic: bool, expected_substr: str) -> None:
-        text = "굵게" if bold and not italic else "기울임" if italic and not bold else "굵고 기울임"
+    def it_wraps_runs_with_correct_markers(
+        self, bold: bool, italic: bool, expected_substr: str
+    ) -> None:
+        text = (
+            "굵게" if bold and not italic
+            else "기울임" if italic and not bold
+            else "굵고 기울임"
+        )
         doc = Document(body=[
             Paragraph(
                 text=text,
@@ -333,7 +348,9 @@ class DescribeJsonSerialization:
             ("color",     "#FF0000", "#FF0000"),
         ],
     )
-    def it_includes_non_default_run_fields(self, field: str, value: object, expected: object) -> None:
+    def it_includes_non_default_run_fields(
+        self, field: str, value: object, expected: object
+    ) -> None:
         run = Run(text="텍스트", **{field: value})  # type: ignore[arg-type]
         para = Paragraph(text="텍스트", runs=[run])
         doc = Document(body=[para])
@@ -389,7 +406,11 @@ class DescribeBoundaryDefaults:
 class DescribeSections:
 
     def it_constructs_from_sections_kwarg(self) -> None:
-        sec = Section(blocks=[Paragraph(text="hello")], index=0, source_path="Contents/section0.xml")
+        sec = Section(
+            blocks=[Paragraph(text="hello")],
+            index=0,
+            source_path="Contents/section0.xml",
+        )
         doc = Document(sections=[sec])
         assert len(doc.sections) == 1
         assert doc.sections[0].source_path == "Contents/section0.xml"
@@ -421,8 +442,12 @@ class DescribeSections:
         assert doc.images[1].caption == "B"
 
     def it_headers_and_footers_flatten_across_sections(self) -> None:
-        s1 = Section(headers=[Paragraph(text="header1")], footers=[Paragraph(text="footer1")])
-        s2 = Section(headers=[Paragraph(text="header2")], footers=[Paragraph(text="footer2")])
+        s1 = Section(
+            headers=[Paragraph(text="header1")], footers=[Paragraph(text="footer1")]
+        )
+        s2 = Section(
+            headers=[Paragraph(text="header2")], footers=[Paragraph(text="footer2")]
+        )
         doc = Document(sections=[s1, s2])
         assert len(doc.headers) == 2
         assert len(doc.footers) == 2
@@ -473,8 +498,12 @@ class DescribeSections:
 class DescribeStructuredJson:
 
     def it_structured_mode_has_sections_key(self) -> None:
-        s1 = Section(blocks=[Paragraph(text="a")], index=0, source_path="Contents/section0.xml")
-        s2 = Section(blocks=[Paragraph(text="b")], index=1, source_path="Contents/section1.xml")
+        s1 = Section(
+            blocks=[Paragraph(text="a")], index=0, source_path="Contents/section0.xml"
+        )
+        s2 = Section(
+            blocks=[Paragraph(text="b")], index=1, source_path="Contents/section1.xml"
+        )
         doc = Document(sections=[s1, s2])
         data = json.loads(doc.to_json(mode="structured"))
         assert "sections" in data
