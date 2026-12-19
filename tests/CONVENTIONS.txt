@@ -1,17 +1,15 @@
-Document file naming (tests/test_files/hwpx/)
-==============================================
+Document fixtures (tests/test_files/)
+====================================
 
-sxa_*.hwpx  — Synthetic documents
-    Built programmatically (Python + zipfile) for targeted parser testing on edge-cases and stress-testing.
-    These files are intentionally minimal and cannot be opened in Hancom Office —
-    they lack the full ZIP package metadata and semantic XML that Hancom Office
-    requires (mimetype, META-INF/container.xml, secPr, fully resolved ID tables).
+shared/   Paired HWP and HWPX inputs for the same scenario.
+hwp/      HWP-only inputs.
+hwpx/     HWPX-only inputs.
+png/      Source images.
 
-lab_*.hwpx  — Lab (real) documents
-    Created using Hancom Office and committed as ground-truth regression files.
-    These reflect the full HWPX structure including proper package metadata, style tables, and numbering
-    definitions.
-
+openhanji-*  Project documents. Keep comment text separate from attribution
+             in document properties. Preserve author identities and anchors.
+sxa_*        Synthetic inputs for specific parser cases.
+lab_*        Editor-created inputs with known expected content.
 
 Binary HWP fixtures
 ===================

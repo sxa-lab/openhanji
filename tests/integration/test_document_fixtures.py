@@ -9,9 +9,10 @@ import pytest
 import openhanji
 from tests.unit.test_rich_document import VALIDATOR
 
-FIXTURES = Path(__file__).parents[1] / "test_files" / "documents"
+FIXTURES = Path(__file__).parents[1] / "test_files"
+SHARED = FIXTURES / "shared"
 MANIFEST = json.loads((FIXTURES / "manifest.json").read_text(encoding="utf-8"))
-COMMENT_CASES = MANIFEST["files"]
+RUN_PROPERTIES = ("bold", "italic", "underline", "font_size", "font_face", "color")
 
 
 @pytest.mark.parametrize("extension", ["hwp", "hwpx"])
@@ -35,9 +36,8 @@ COMMENT_CASES = MANIFEST["files"]
 def test_chart_series_preserve_source_orientation_and_values(
     extension, stem, names, categories, values
 ):
-    path = FIXTURES / f"openhanji-{stem}.{extension}"
-    source = path.read_bytes()
-    doc = openhanji.open(source)
+    path = SHARED / f"openhanji-{stem}.{extension}"
+    doc = openhanji.open(path.read_bytes())
     (chart,) = [
         visit.node for visit in doc.walk() if isinstance(visit.node, openhanji.Chart)
     ]
@@ -53,7 +53,6 @@ def test_chart_series_preserve_source_orientation_and_values(
     for render in (doc.to_text, doc.to_markdown):
         assert chart.data["title"] in render()
     VALIDATOR.validate(json.loads(doc.to_json(schema_version=2)))
-    assert path.read_bytes() == source
 
 
 @pytest.mark.parametrize("extension", ["hwp", "hwpx"])
@@ -96,7 +95,7 @@ def test_chart_series_preserve_source_orientation_and_values(
 def test_source_numbering_preserves_labels_and_independent_owners(
     extension, stem, expected
 ):
-    doc = openhanji.open(FIXTURES / f"openhanji-{stem}.{extension}")
+    doc = openhanji.open(SHARED / f"openhanji-{stem}.{extension}")
     visits = {visit.node.source_ref: visit for visit in doc.walk()}
     labels = [
         item for section in doc.sections for item in section.annotations
@@ -139,9 +138,8 @@ def test_source_numbering_preserves_labels_and_independent_owners(
 
 @pytest.mark.parametrize("extension", ["hwp", "hwpx"])
 def test_content_preserves_nested_notes_captions_and_resources(extension):
-    path = FIXTURES / f"openhanji-content.{extension}"
-    source = path.read_bytes()
-    doc = openhanji.open(source, with_images=True)
+    path = SHARED / f"openhanji-content.{extension}"
+    doc = openhanji.open(path.read_bytes(), with_images=True)
     before = doc.to_json(schema_version=2)
     VALIDATOR.validate(json.loads(before))
     visits = list(doc.walk())
@@ -237,12 +235,11 @@ def test_content_preserves_nested_notes_captions_and_resources(extension):
         ):
             assert output.count(text) == 1
     assert doc.to_json(schema_version=2) == before
-    assert path.read_bytes() == source
 
 
 @pytest.mark.parametrize("extension", ["hwp", "hwpx"])
 def test_drawing_geometry_preserves_vertices_and_axes(extension):
-    doc = openhanji.open(FIXTURES / f"openhanji-comments-and-drawings.{extension}")
+    doc = openhanji.open(SHARED / f"openhanji-comments-and-drawings.{extension}")
     rectangle = {
         "point0": {"x": 0, "y": 0},
         "point1": {"x": 8504, "y": 0},
@@ -308,7 +305,7 @@ def test_drawing_geometry_preserves_vertices_and_axes(extension):
 @pytest.mark.parametrize("extension", ["hwp", "hwpx"])
 def test_drawing_sizes_preserve_distinct_stored_dimensions(extension):
     doc = openhanji.open(
-        FIXTURES / "drawings" / f"openhanji-drawing-dimensions.{extension}"
+        SHARED / "drawings" / f"openhanji-drawing-dimensions.{extension}"
     )
     (_, shape) = [
         visit.node for visit in doc.walk()
@@ -327,14 +324,14 @@ def test_drawing_sizes_preserve_distinct_stored_dimensions(extension):
 
 
 @pytest.mark.parametrize("name,property_name,expected", [
-    ("color-changed.hwp", "color", ["#FF0000", None]),
-    ("size-changed.hwp", "font_size", [12.0, 10.0]),
-    ("size-changed.hwpx", "font_size", [12.0, 10.0]),
+    ("hwp/formatting/openhanji-color-changed.hwp", "color", ["#FF0000", None]),
+    ("shared/formatting/openhanji-size-changed.hwp", "font_size", [12.0, 10.0]),
+    ("shared/formatting/openhanji-size-changed.hwpx", "font_size", [12.0, 10.0]),
 ])
 def test_character_properties_preserve_adjacent_run_boundaries(
     name, property_name, expected
 ):
-    doc = openhanji.open(FIXTURES / "formatting" / f"openhanji-{name}")
+    doc = openhanji.open(FIXTURES / name)
     paragraph = doc.sections[0].blocks[0]
     runs = [run for run in paragraph.runs if run.text]
     assert [run.text for run in runs] == [
@@ -350,7 +347,7 @@ def test_character_properties_preserve_adjacent_run_boundaries(
     ("revisions/openhanji-list-format-rejected.hwpx", "malgun gothic"),
 ])
 def test_named_style_reference_preserves_resolved_font(path, expected_font):
-    doc = openhanji.open(FIXTURES / path)
+    doc = openhanji.open(SHARED / path)
     first, second = doc.sections[0].blocks[:2]
     assert first.formatting["style_id"] == "1"
     assert second.formatting["style_id"] == "0"
@@ -359,19 +356,23 @@ def test_named_style_reference_preserves_resolved_font(path, expected_font):
 
 
 @pytest.mark.parametrize("name", [
-    "endnote-numbering.hwp", "endnote-numbering.hwpx",
-    "note-numbering-continuation.hwp", "note-numbering-continuation.hwpx",
-    "note-numbering-restart.hwp", "numbering-start-five.hwpx",
+    "shared/numbering/openhanji-endnote-numbering.hwp",
+    "shared/numbering/openhanji-endnote-numbering.hwpx",
+    "shared/numbering/openhanji-note-numbering-continuation.hwp",
+    "shared/numbering/openhanji-note-numbering-continuation.hwpx",
+    "hwp/numbering/openhanji-note-numbering-restart.hwp",
+    "hwpx/numbering/openhanji-numbering-start-five.hwpx",
 ])
 def test_numbering_preserves_owner_counters_and_unresolved_context(name):
-    doc = openhanji.open(FIXTURES / "numbering" / f"openhanji-{name}")
+    doc = openhanji.open(FIXTURES / name)
     visits = {visit.node.source_ref: visit for visit in doc.walk()}
     labels = [
         (visits[item["source_ref"]], item)
         for section in doc.sections for item in section.annotations
         if item.get("type") == "numbering" and item.get("source_ref") in visits
     ]
-    if name.startswith("endnote-numbering"):
+    name = Path(name).stem.removeprefix("openhanji-")
+    if name == "endnote-numbering":
         (note,) = [
             run for visit in doc.walk()
             if isinstance(visit.node, openhanji.Paragraph)
@@ -385,7 +386,7 @@ def test_numbering_preserves_owner_counters_and_unresolved_context(name):
             ("Check the extraction report.", "1."),
             ("Retain the original source document.", "2."),
         ]
-    elif name.startswith("note-numbering-continuation"):
+    elif name == "note-numbering-continuation":
         unresolved = {
             visit.node.text: item for visit, item in labels
             if item["status"] != "resolved"
@@ -399,7 +400,7 @@ def test_numbering_preserves_owner_counters_and_unresolved_context(name):
         assert all(item.get("label") is None for item in unresolved.values())
         output = doc.to_text(numbering="source")
         assert all(output.count(text) == 1 for text in unresolved)
-    elif name.startswith("note-numbering-restart"):
+    elif name == "note-numbering-restart":
         (restarted,) = [
             item for visit, item in labels
             if visit.node.text == "Read documents into a typed model."
@@ -422,16 +423,15 @@ def test_numbering_preserves_owner_counters_and_unresolved_context(name):
         output = doc.to_text(numbering="source")
         assert "5. Read an HWP or HWPX document." in output
         assert "10. Review extraction diagnostics." in output
-    if not name.startswith("note-numbering-continuation"):
+    if name != "note-numbering-continuation":
         assert all(item["status"] == "resolved" for _, item in labels)
     VALIDATOR.validate(json.loads(doc.to_json(schema_version=2)))
 
 
 @pytest.mark.parametrize("extension", ["hwp", "hwpx"])
 def test_comments_preserve_each_author_and_content_owner(extension):
-    path = FIXTURES / f"openhanji-comments-and-drawings.{extension}"
-    source = path.read_bytes()
-    doc = openhanji.open(source)
+    path = SHARED / f"openhanji-comments-and-drawings.{extension}"
+    doc = openhanji.open(path.read_bytes())
     assert doc.metadata.author == "OpenHanji"
     assert doc.metadata.subject == "Copyright property of OpenHanji"
     before = doc.to_json(schema_version=2)
@@ -507,82 +507,43 @@ def test_comments_preserve_each_author_and_content_owner(extension):
             output = render(revision_view=view)
             assert all(comment["text"] not in output for comment in comments)
     assert doc.to_json(schema_version=2) == before
-    assert path.read_bytes() == source
 
-@pytest.mark.parametrize("entry", COMMENT_CASES, ids=lambda entry: entry["path"])
-def test_vendor_comments_preserve_authors_anchors_and_owned_bodies(entry):
-    path = FIXTURES / entry["path"]
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    assert digest == entry["sha256"]
-    doc = openhanji.open(path)
-    for name, value in entry.get("metadata_expected", {}).items():
-        assert getattr(doc.metadata, name) == value
-    before = doc.to_json(schema_version=2)
-    VALIDATOR.validate(json.loads(before))
+def _assert_root_comments(doc, visits, expected_comments):
     records = list(doc.iter_comments())
-    assert len(records) == len(entry["comments_expected"])
+    assert len(records) == len(expected_comments)
     comments = {comment["comment_id"]: comment for comment in records}
     fields = {
         field["field_id"]: field
         for field in doc.iter_fields()
         if field.get("field_type") == "MEMO"
     }
-    visits = {visit.node_id: visit for visit in doc.walk()}
-    if "drawing_geometry_expected" in entry:
-        drawings = [
-            visit.node
-            for visit in visits.values()
-            if isinstance(visit.node, openhanji.Drawing)
-        ]
-        expected_drawings = entry["drawing_geometry_expected"]
-        assert len(drawings) == len(expected_drawings)
-        for drawing, expected in zip(drawings, expected_drawings):
-            assert {key: drawing.geometry[key] for key in expected} == expected
-    assert comments.keys() == {
-        expected["id"] for expected in entry["comments_expected"]
-    }
+    assert comments.keys() == {expected["id"] for expected in expected_comments}
     exports = [
         render(revision_view=view)
         for view in ("final", "original", "all")
         for render in (doc.to_text, doc.to_markdown)
     ]
-    for view, expected in entry.get("revision_text_expected", {}).items():
-        assert doc.to_text(revision_view=view) == expected
-        assert doc.to_markdown(revision_view=view) == expected.replace(
-            "_", "\\_"
-        ).replace("\n", "\n\n")
-    if "numbering_expected" in entry:
-        numbering = {
-            item["source_ref"]: item
-            for section in doc.sections
-            for item in section.annotations
-            if item.get("type") == "numbering"
-        }
-        assert len(numbering) == len(entry["numbering_expected"])
-        numbered_exports = [
-            doc.to_text(numbering="source"),
-            doc.to_markdown(numbering="source"),
-        ]
-        for expected in entry["numbering_expected"]:
-            item = numbering[expected["source_ref"]]
-            assert item["status"] == "resolved"
-            assert item["label"] == expected["label"]
-            assert item["definition_id"] == expected["definition_id"]
-            owner = visits[expected["owner_path"]].node
-            assert owner.source_ref == expected["source_ref"]
-            assert owner.text == expected["text"]
-            prefix = expected["label"] + " " if expected["label"] else ""
-            assert numbered_exports[0].count(prefix + expected["text"]) == 1
-            assert (
-                numbered_exports[1].count(prefix + expected["text"].replace("_", "\\_"))
-                == 1
-            )
-    for expected in entry.get("character_revision_expected", []):
+    for expected in expected_comments:
+        comment = comments[expected["id"]]
+        assert comment["author"] == expected["author"]
+        assert comment["text"] == expected["text"]
+        assert comment["body_status"] == comment["anchor_status"] == "resolved"
+        assert comment.get("parent_id") is None
+        assert comment["thread_status"] == "root"
+        for name, value in expected["source"].items():
+            assert comment[name] == value
+        owner_id = fields[expected["id"]]["owner_id"]
+        assert owner_id == expected["owner_path"]
+        assert visits[owner_id].node.text == expected["paragraph"]
+        assert all(comment["text"] not in output for output in exports)
+
+
+def _assert_character_revisions(doc, visits, cases):
+    for expected in cases:
         paragraph = visits[expected["owner_path"]].node
         assert paragraph.text == expected["text"]
         (run,) = paragraph.runs
-        properties = ("bold", "italic", "underline", "font_size", "font_face", "color")
-        for name in properties:
+        for name in RUN_PROPERTIES:
             if name in expected:
                 assert getattr(run, name) == expected[name]
         if expected["original_shape_id"] is None:
@@ -592,7 +553,7 @@ def test_vendor_comments_preserve_authors_anchors_and_owned_bodies(entry):
             assert (
                 snapshot["original_character_shape_id"] == expected["original_shape_id"]
             )
-            for name in properties:
+            for name in RUN_PROPERTIES:
                 if "original_" + name in expected:
                     assert snapshot["original"][name] == expected["original_" + name]
         assert expected["markdown_final"] in doc.to_markdown().splitlines()
@@ -609,63 +570,85 @@ def test_vendor_comments_preserve_authors_anchors_and_owned_bodies(entry):
                         revision_view=view, numbering="source"
                     ).splitlines()
                 )
-    if entry.get("paragraph_revision_expected"):
-        original = {
-            visit.node_id: visit.node
-            for visit in doc._revision_projection("original").walk()
-        }
-        for expected in entry["paragraph_revision_expected"]:
-            paragraph = visits[expected["owner_path"]].node
-            projected = original[expected["owner_path"]]
-            assert paragraph.text == projected.text == expected["text"]
-            assert paragraph.align == expected["align"]
-            assert projected.align == expected["original_align"]
-            assert (
-                paragraph.formatting["paragraph_shape_id"]
-                == expected["current_shape_id"]
-            )
-            assert (
-                projected.formatting["paragraph_shape_id"]
-                == expected["original_shape_id"]
-            )
-            snapshots = [
-                item["formatting_revision"]
-                for section in doc.sections
-                for item in section.annotations
-                if item.get("formatting_revision", {}).get("kind") == "paragraph"
-                and item.get("source_ref") == paragraph.source_ref
-            ]
-            assert len(snapshots) == (1 if expected["change_id"] is not None else 0)
-            if snapshots:
-                assert snapshots[0]["change_id"] == expected["change_id"]
-    for expected in entry["comments_expected"]:
-        comment = comments[expected["id"]]
-        assert comment["author"] == expected["author"]
-        assert comment["text"] == expected["text"]
-        assert comment["body_status"] == comment["anchor_status"] == "resolved"
-        assert comment.get("parent_id") == expected["parent"]
-        assert comment["thread_status"] == expected["thread_status"]
-        for name, value in expected["source"].items():
-            assert comment[name] == value
-        owner_id = fields[expected["id"]]["owner_id"]
-        assert owner_id == expected["owner_path"]
-        assert visits[owner_id].node.text == expected["paragraph"]
-        assert all(comment["text"] not in output for output in exports)
-    assert doc.to_json(schema_version=2) == before
-    assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
 
 
-@pytest.mark.parametrize(
-    "entry", MANIFEST["owned_formatting_cases"], ids=lambda entry: entry["tracked"]
-)
-def test_owned_formatting_history_matches_editor_rejection(entry):
-    paths = {
-        state: FIXTURES / entry[state] for state in ("tracked", "rejected")
+def _assert_paragraph_revisions(doc, visits, cases):
+    original = {
+        visit.node_id: visit.node
+        for visit in doc._revision_projection("original").walk()
     }
-    sources = {state: path.read_bytes() for state, path in paths.items()}
+    for expected in cases:
+        paragraph = visits[expected["owner_path"]].node
+        projected = original[expected["owner_path"]]
+        assert paragraph.text == projected.text == expected["text"]
+        assert paragraph.align == expected["align"]
+        assert projected.align == expected["original_align"]
+        assert (
+            paragraph.formatting["paragraph_shape_id"]
+            == expected["current_shape_id"]
+        )
+        assert (
+            projected.formatting["paragraph_shape_id"]
+            == expected["original_shape_id"]
+        )
+        snapshots = [
+            item["formatting_revision"]
+            for section in doc.sections
+            for item in section.annotations
+            if item.get("formatting_revision", {}).get("kind") == "paragraph"
+            and item.get("source_ref") == paragraph.source_ref
+        ]
+        assert len(snapshots) == (1 if expected["change_id"] is not None else 0)
+        if snapshots:
+            assert snapshots[0]["change_id"] == expected["change_id"]
+
+
+@pytest.mark.parametrize("entry", MANIFEST["files"], ids=lambda entry: entry["path"])
+def test_document_preserves_source_expectations(entry):
+    path = FIXTURES / entry["path"]
+    source = path.read_bytes()
+    doc = openhanji.open(path)
+    before = doc.to_json(schema_version=2)
+    VALIDATOR.validate(json.loads(before))
+    visits = {visit.node_id: visit for visit in doc.walk()}
+    for name, value in entry.get("metadata_expected", {}).items():
+        assert getattr(doc.metadata, name) == value
+    _assert_root_comments(doc, visits, entry["comments_expected"])
+    if "character_revision_expected" in entry:
+        _assert_character_revisions(doc, visits, entry["character_revision_expected"])
+    if "paragraph_revision_expected" in entry:
+        _assert_paragraph_revisions(doc, visits, entry["paragraph_revision_expected"])
+    if "drawing_geometry" in entry:
+        drawings = [
+            visit.node
+            for visit in visits.values()
+            if isinstance(visit.node, openhanji.Drawing)
+        ]
+        expected_drawings = MANIFEST["drawing_geometry"][entry["drawing_geometry"]]
+        assert len(drawings) == len(expected_drawings)
+        for drawing, expected in zip(drawings, expected_drawings):
+            assert {key: drawing.geometry[key] for key in expected} == expected
+    for view, expected in entry.get("revision_text_expected", {}).items():
+        assert doc.to_text(revision_view=view) == expected
+        assert doc.to_markdown(revision_view=view) == expected.replace(
+            "_", "\\_"
+        ).replace("\n", "\n\n")
+    assert doc.to_json(schema_version=2) == before
+    assert path.read_bytes() == source
+
+
+def _revision_bytes(name, extension):
+    return (SHARED / "revisions" / f"openhanji-{name}.{extension}").read_bytes()
+
+
+@pytest.mark.parametrize("extension", ["hwp", "hwpx"])
+def test_owned_formatting_history_matches_editor_rejection(extension):
+    entry = MANIFEST["owned_formatting"]
     documents = {
-        state: openhanji.open(data, with_images=True)
-        for state, data in sources.items()
+        state: openhanji.open(
+            _revision_bytes(f"owned-formatting-{state}", extension), with_images=True
+        )
+        for state in ("tracked", "rejected")
     }
     tracked, rejected = documents["tracked"], documents["rejected"]
     before = tracked.to_json(schema_version=2)
@@ -676,8 +659,7 @@ def test_owned_formatting_history_matches_editor_rejection(entry):
             ("tracked", tracked), ("rejected", rejected), ("original", original)
         )
     }
-    properties = ("bold", "italic", "underline", "font_size", "font_face", "color")
-    for expected in entry["owners"]:
+    for expected in entry["character_owners"][extension]:
         paragraphs = {
             state: nodes[expected["path"]] for state, nodes in visits.items()
         }
@@ -694,7 +676,7 @@ def test_owned_formatting_history_matches_editor_rejection(entry):
         assert runs["rejected"].revision is None
         snapshot = runs["tracked"].revision["formatting"]
         assert snapshot["original_character_shape_id"] == "0"
-        for name in properties:
+        for name in RUN_PROPERTIES:
             assert snapshot["original"][name] == getattr(runs["rejected"], name)
             assert getattr(runs["original"], name) == getattr(runs["rejected"], name)
         for doc in (tracked, original, rejected):
@@ -761,8 +743,7 @@ def test_owned_formatting_history_matches_editor_rejection(entry):
         owner = fields[comment["comment_id"]]["owner_id"]
         assert visits[state][owner].text == "SECOND_PARAGRAPH delta epsilon zeta."
     assert comment_owners["tracked"] == comment_owners["rejected"]
-    for state, doc in documents.items():
-        assert hashlib.sha256(sources[state]).hexdigest() == entry[state + "_sha256"]
+    for doc in documents.values():
         assert doc.metadata.author == "OpenHanji"
         assert doc.metadata.subject == "Copyright property of OpenHanji"
         VALIDATOR.validate(json.loads(doc.to_json(schema_version=2)))
@@ -773,16 +754,16 @@ def test_owned_formatting_history_matches_editor_rejection(entry):
     assert original.to_text() == rejected.to_text()
     assert original.to_markdown() == rejected.to_markdown()
     assert tracked.to_json(schema_version=2) == before
-    assert all(path.read_bytes() == sources[state] for state, path in paths.items())
 
 
-@pytest.mark.parametrize(
-    "entry", MANIFEST["table_caption_cases"], ids=lambda entry: entry["tracked"]
-)
-def test_table_caption_formatting_matches_editor_rejection(entry):
-    paths = {state: FIXTURES / name for state, name in entry.items()}
-    sources = {state: path.read_bytes() for state, path in paths.items()}
-    documents = {state: openhanji.open(data) for state, data in sources.items()}
+@pytest.mark.parametrize("extension", ["hwp", "hwpx"])
+def test_table_caption_formatting_matches_editor_rejection(extension):
+    documents = {
+        state: openhanji.open(
+            _revision_bytes(f"table-caption-{suffix}", extension)
+        )
+        for state, suffix in (("tracked", "revisions"), ("rejected", "rejected"))
+    }
     captions = {}
     for state, doc in documents.items():
         visits = {visit.node_id: visit for visit in doc.walk()}
@@ -798,87 +779,100 @@ def test_table_caption_formatting_matches_editor_rejection(entry):
     assert captions["tracked"].bold
     assert not captions["rejected"].bold
     snapshot = captions["tracked"].revision["formatting"]["original"]
-    for name in ("bold", "italic", "underline", "font_size", "font_face", "color"):
+    for name in RUN_PROPERTIES:
         assert snapshot[name] == getattr(captions["rejected"], name)
     assert documents["tracked"].to_markdown(revision_view="original") == (
         documents["rejected"].to_markdown()
     )
     assert documents["tracked"].to_text() == documents["rejected"].to_text()
-    assert all(path.read_bytes() == sources[state] for state, path in paths.items())
+
+
+def _normalize_image_ids(markdown):
+    return re.sub(
+        r'(?<=!\[)image_\d+(?=\])|(?<=alt=")image_\d+(?=")', "image", markdown
+    )
+
+
+def _assert_revision_views(documents, *, normalize_image_ids=False):
+    tracked = documents["tracked"]
+    before = tracked.to_json(schema_version=2)
+    VALIDATOR.validate(json.loads(before))
+    projections = {}
+    for view, state in (("final", "accepted"), ("original", "rejected")):
+        expected = documents[state]
+        assert tracked.to_text(revision_view=view) == expected.to_text()
+        actual_md = tracked.to_markdown(revision_view=view)
+        expected_md = expected.to_markdown()
+        if normalize_image_ids:
+            actual_md = _normalize_image_ids(actual_md)
+            expected_md = _normalize_image_ids(expected_md)
+        assert actual_md == expected_md
+        projected = tracked._revision_projection(view)
+        projections[view] = projected
+        VALIDATOR.validate(json.loads(projected.to_json(schema_version=2)))
+        assert [image.data for image in projected.iter_images()] == [
+            image.data for image in expected.iter_images()
+        ]
+    assert tracked.to_json(schema_version=2) == before
+    return projections
+
+
+@pytest.mark.parametrize("extension", ["hwp", "hwpx"])
+@pytest.mark.parametrize("tracked,stem", [
+    ("document-revisions", "document"),
+    ("consecutive-empty-revisions", "consecutive-empty"),
+    ("picture-deletion", "picture-deletion"),
+    ("note-revisions", "note"),
+    ("italic-revisions", "italic"),
+    ("paragraph-spacing", "paragraph-spacing"),
+    ("character-formatting", "character"),
+    ("paragraph-formatting", "paragraph"),
+    ("list-revisions", "list"),
+    ("list-format-history", "list-format"),
+])
+def test_shared_revision_views_match_saved_results(extension, tracked, stem):
+    documents = {
+        state: openhanji.open(_revision_bytes(name, extension), with_images=True)
+        for state, name in (
+            ("tracked", tracked),
+            ("accepted", f"{stem}-accepted"),
+            ("rejected", f"{stem}-rejected"),
+        )
+    }
+    _assert_revision_views(documents, normalize_image_ids=True)
 
 
 @pytest.mark.parametrize(
     "entry", MANIFEST["revision_cases"], ids=lambda entry: entry["tracked"]
 )
 def test_revision_views_match_saved_results(entry):
-    paths = {state: FIXTURES / name for state, name in entry.items()}
-    source = {state: path.read_bytes() for state, path in paths.items()}
     documents = {
-        state: openhanji.open(data, with_images=True) for state, data in source.items()
+        state: openhanji.open((FIXTURES / name).read_bytes(), with_images=True)
+        for state, name in entry.items()
     }
-    tracked = documents["tracked"]
-    before = tracked.to_json(schema_version=2)
-    VALIDATOR.validate(json.loads(before))
-    for view, state in (("final", "accepted"), ("original", "rejected")):
-        expected = documents[state]
-        assert tracked.to_text(revision_view=view) == expected.to_text()
-        actual_md, expected_md = [
-            re.sub(
-                r'(?<=!\[)image_\d+(?=\])|(?<=alt=")image_\d+(?=")',
-                "image",
-                markdown,
-            )
-            for markdown in (
-                tracked.to_markdown(revision_view=view), expected.to_markdown()
-            )
-        ]
-        assert actual_md == expected_md
-        projected = tracked._revision_projection(view)
-        VALIDATOR.validate(json.loads(projected.to_json(schema_version=2)))
-        assert [image.data for image in projected.iter_images()] == [
-            image.data for image in expected.iter_images()
-        ]
-    assert tracked.to_json(schema_version=2) == before
-    assert all(path.read_bytes() == source[state] for state, path in paths.items())
+    _assert_revision_views(documents, normalize_image_ids=True)
 
 
 @pytest.mark.parametrize("extension", ["hwp", "hwpx"])
 def test_revision_views_match_independent_editor_results(extension):
-    paths = {
-        state: FIXTURES / f"openhanji-revisions-{state}.{extension}"
+    documents = {
+        state: openhanji.open(
+            (SHARED / f"openhanji-revisions-{state}.{extension}").read_bytes(),
+            with_images=True,
+        )
         for state in ("baseline", "tracked", "accepted", "rejected")
     }
-    source = {state: path.read_bytes() for state, path in paths.items()}
-    documents = {
-        state: openhanji.open(data, with_images=True) for state, data in source.items()
-    }
-    tracked = documents["tracked"]
-    before = tracked.to_json(schema_version=2)
-    VALIDATOR.validate(json.loads(before))
     assert documents["baseline"].to_text() == documents["rejected"].to_text()
-    for view, state in (("final", "accepted"), ("original", "rejected")):
-        expected = documents[state]
-        assert tracked.to_text(revision_view=view) == expected.to_text()
-        assert tracked.to_markdown(revision_view=view) == expected.to_markdown()
-        projected = tracked._revision_projection(view)
-        paragraphs = [
-            visit.node
-            for visit in projected.walk()
-            if isinstance(visit.node, openhanji.Paragraph)
-        ]
-        if view == "original":
-            paragraph = next(
-                p for p in paragraphs if p.text == "Schema 2 preserves owned nodes."
-            )
-            assert paragraph.level == 1
-        else:
-            assert any(
-                p.text == "Export JSON, Markdown or plain text."
-                "Schema 2 preserves owned nodes."
-                for p in paragraphs
-            )
-        assert [image.data for image in projected.iter_images()] == [
-            image.data for image in expected.iter_images()
-        ]
-    assert tracked.to_json(schema_version=2) == before
-    assert all(path.read_bytes() == source[state] for state, path in paths.items())
+    projections = _assert_revision_views(documents)
+    paragraph = next(
+        visit.node for visit in projections["original"].walk()
+        if isinstance(visit.node, openhanji.Paragraph)
+        and visit.node.text == "Schema 2 preserves owned nodes."
+    )
+    assert paragraph.level == 1
+    assert any(
+        isinstance(visit.node, openhanji.Paragraph)
+        and visit.node.text == "Export JSON, Markdown or plain text."
+        "Schema 2 preserves owned nodes."
+        for visit in projections["final"].walk()
+    )

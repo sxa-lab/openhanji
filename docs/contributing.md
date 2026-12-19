@@ -41,14 +41,13 @@ The test suite is split into:
 - **`tests/integration/`** — HWP/HWPX parsing, exports and CLI workflows using
   synthetic inputs and repository fixtures.
 
-Project document fixtures are in `tests/test_files/documents/`.
-Consolidated documents are at the root; revision results and distinct comment,
-formatting, numbering and drawing cases have separate directories.
-`manifest.json` contains source expectations and references to independently
-saved revision results.
+In `tests/test_files/`, `shared/` contains paired HWP and HWPX documents.
+Format-specific cases live in `hwp/` and `hwpx/`. The fixture paths in
+`manifest.json` are relative to `tests/test_files/` and identify source
+expectations and independently saved revision results.
 
-Any parser change must keep the integration tests passing. Files
-that surface new bugs become regression test files.
+Use project-authored documents or synthetic inputs for regression tests.
+Keep private documents and their output out of the repository.
 
 ## Lint, format, type-check
 
@@ -76,19 +75,9 @@ uses `.readthedocs.yaml` for its configured builds.
 
 ### Editing the API reference
 
-The API pages under `docs/api/` mix two layers:
-
-1. **Auto-generated** — `:::` directives (e.g. `::: openhanji.document.Run`)
-   render the signature, fields, and types directly from the source.
-   These stay in sync with the code automatically.
-2. **Hand-written prose** — everything around the directives.
-   Behavioral notes, gotchas, examples, and design rationale live in
-   the `.md` file, **not** in source docstrings. Keep source
-   docstrings short; put the depth here.
-
-When a public symbol is renamed or a field is added, the autodoc
-section updates without any docs edit. The surrounding prose may need
-a follow-up.
+MkDocs generates signatures from the `:::` directives in `docs/api/`.
+When renaming a public symbol, update the directive, links and examples.
+Document behavior in the surrounding Markdown.
 
 ## Adding a new output format
 

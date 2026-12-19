@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import pathlib
 
+import pytest
+
 import openhanji
 from openhanji.models.document import Paragraph, ParagraphStyle
 from tests.integration.builders import (
@@ -160,68 +162,26 @@ def _section(*body_parts: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-class DescribeOrderedListInBody:
-    def it_detects_list_ordered_from_digit_numformat(self, tmp_path):
-        path = _hwpx(
-            tmp_path,
-            "ordered.hwpx",
-            _header_with_numbering("1", "DIGIT"),
-            _section(_body_para("item one")),
-        )
-        doc = openhanji.open(path)
-        assert doc.paragraphs[0].style == ParagraphStyle.LIST_ORDERED
-
-    def it_detects_list_ordered_from_latin_small_numformat(self, tmp_path):
-        path = _hwpx(
-            tmp_path,
-            "ordered_latin.hwpx",
-            _header_with_numbering("1", "LATIN_SMALL"),
-            _section(_body_para("item a")),
-        )
-        doc = openhanji.open(path)
-        assert doc.paragraphs[0].style == ParagraphStyle.LIST_ORDERED
-
-    def it_detects_list_ordered_from_roman_small_numformat(self, tmp_path):
-        path = _hwpx(
-            tmp_path,
-            "ordered_roman.hwpx",
-            _header_with_numbering("1", "ROMAN_SMALL"),
-            _section(_body_para("item i")),
-        )
-        doc = openhanji.open(path)
-        assert doc.paragraphs[0].style == ParagraphStyle.LIST_ORDERED
-
-
-class DescribeUnorderedListInBody:
-    def it_detects_list_unordered_from_disc_numformat(self, tmp_path):
-        path = _hwpx(
-            tmp_path,
-            "bullet_disc.hwpx",
-            _header_with_numbering("1", "DISC"),
-            _section(_body_para("bullet item")),
-        )
-        doc = openhanji.open(path)
-        assert doc.paragraphs[0].style == ParagraphStyle.LIST_UNORDERED
-
-    def it_detects_list_unordered_from_bullet_numformat(self, tmp_path):
-        path = _hwpx(
-            tmp_path,
-            "bullet_bullet.hwpx",
-            _header_with_numbering("1", "BULLET"),
-            _section(_body_para("bullet item")),
-        )
-        doc = openhanji.open(path)
-        assert doc.paragraphs[0].style == ParagraphStyle.LIST_UNORDERED
-
-    def it_detects_list_unordered_from_circle_numformat(self, tmp_path):
-        path = _hwpx(
-            tmp_path,
-            "bullet_circle.hwpx",
-            _header_with_numbering("1", "CIRCLE"),
-            _section(_body_para("bullet item")),
-        )
-        doc = openhanji.open(path)
-        assert doc.paragraphs[0].style == ParagraphStyle.LIST_UNORDERED
+@pytest.mark.parametrize(
+    "num_format,text,style",
+    [
+        ("DIGIT", "item one", ParagraphStyle.LIST_ORDERED),
+        ("LATIN_SMALL", "item a", ParagraphStyle.LIST_ORDERED),
+        ("ROMAN_SMALL", "item i", ParagraphStyle.LIST_ORDERED),
+        ("DISC", "bullet item", ParagraphStyle.LIST_UNORDERED),
+        ("BULLET", "bullet item", ParagraphStyle.LIST_UNORDERED),
+        ("CIRCLE", "bullet item", ParagraphStyle.LIST_UNORDERED),
+    ],
+)
+def test_body_list_style_matches_number_format(tmp_path, num_format, text, style):
+    path = _hwpx(
+        tmp_path,
+        "list.hwpx",
+        _header_with_numbering("1", num_format),
+        _section(_body_para(text)),
+    )
+    doc = openhanji.open(path)
+    assert doc.paragraphs[0].style == style
 
 
 class DescribeListInTableCell:

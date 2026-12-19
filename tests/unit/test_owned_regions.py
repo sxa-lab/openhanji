@@ -132,14 +132,17 @@ def test_note_only_header_retains_its_owned_content(tmp_path):
 def test_empty_and_whitespace_paragraphs_preserve_source_order_and_formatting(tmp_path):
     doc = load(
         tmp_path,
-        "<p/><p><run><t> </t></run></p><p><run><t>body</t></run></p>",
+        "<p/><p><run><t> </t></run></p><p><run><t>body</t></run></p>"
+        "<p><run><t>trailing</t></run><run><t>  </t></run></p>",
     )
-    assert [p.text for p in doc.paragraphs] == ["", " ", "body"]
-    assert len(list(doc.walk())) == 3
+    assert [p.text for p in doc.paragraphs] == ["", " ", "body", "trailing  "]
+    assert [run.text for run in doc.paragraphs[-1].runs] == ["trailing", "  "]
+    assert len(list(doc.walk())) == 4
     assert [n["text"] for n in json.loads(doc.to_json(schema_version=2))["nodes"]] == [
         "",
         " ",
         "body",
+        "trailing  ",
     ]
 
 

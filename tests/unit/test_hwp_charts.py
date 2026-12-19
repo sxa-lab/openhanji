@@ -1,4 +1,3 @@
-import hashlib
 import json
 import struct
 
@@ -62,7 +61,7 @@ def document(tmp_path, payload):
 def test_hwp_cached_chart_retains_values_formula_geometry_and_payload(tmp_path):
     payload = chart_payload(tmp_path)
     path = document(tmp_path, payload)
-    before = hashlib.sha256(path.read_bytes()).hexdigest()
+    before = path.read_bytes()
     doc = openhanji.open(path, strict=True)
     table = doc.charts[0]
     assert table.data["series"][0]["x"] == {"4": "2"}
@@ -78,7 +77,7 @@ def test_hwp_cached_chart_retains_values_formula_geometry_and_payload(tmp_path):
     assert resource.payload == payload
     assert resource.references[0].source_ref == table.source_ref
     assert json.loads(doc.to_json(schema_version=2))
-    assert hashlib.sha256(path.read_bytes()).hexdigest() == before
+    assert path.read_bytes() == before
 
 
 @pytest.mark.parametrize("xml", ["<chartSpace", "<other/>"])

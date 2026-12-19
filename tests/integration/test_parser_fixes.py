@@ -34,13 +34,6 @@ class DescribeParaTextWhitespace:
                 f"para.text={para.text!r} != run join={joined!r}"
             )
 
-    def it_does_not_strip_trailing_whitespace(self):
-        doc = openhanji.open(BASIC)
-        # this document has no trailing-space runs, but para.text must match run join
-        for para in doc.paragraphs:
-            joined = "".join(r.text for r in para.runs)
-            assert para.text == joined
-
 
 class DescribeStoredHeadingMetadata:
 
@@ -82,21 +75,25 @@ def _make_formatting_hwpx(
     name: str = "para.hwpx",
 ) -> pathlib.Path:
     """Build a minimal HWPX whose single paragraph uses the given charPr."""
-    bold_val = "1" if bold else "0"
+    bold_element = "<hh:bold/>" if bold else ""
     header = (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<hh:head xmlns:hh="http://www.hancom.co.kr/hwpml/2011/head"'
         ' version="1.5" secCnt="1">'
         '<hh:beginNum page="1" footnote="1" endnote="1" pic="1" tbl="1" equation="1"/>'
         '<hh:refList>'
-        '<hh:fontfaces itemCnt="1">'
+        '<hh:fontfaces itemCnt="2">'
         '<hh:fontface lang="HANGUL" fontCnt="1">'
+        f'<hh:font id="0" face="{font_face}"/>'
+        '</hh:fontface>'
+        '<hh:fontface lang="LATIN" fontCnt="1">'
         f'<hh:font id="0" face="{font_face}"/>'
         '</hh:fontface>'
         '</hh:fontfaces>'
         '<hh:charProperties itemCnt="1">'
-        f'<hh:charPr id="0" height="{font_size_hwpunit}" bold="{bold_val}">'
+        f'<hh:charPr id="0" height="{font_size_hwpunit}">'
         '<hh:fontRef hangul="0" latin="0"/>'
+        f'{bold_element}'
         '</hh:charPr>'
         '</hh:charProperties>'
         '<hh:paraProperties itemCnt="1">'
@@ -126,33 +123,20 @@ def _make_formatting_hwpx(
 
 class DescribeFormattingWithoutHeadingInference:
     @pytest.mark.parametrize(
-        ("font_face", "size_pt", "bold", "text", "expected"),
+        ("font_face", "size_pt", "bold", "text"),
         [
-            ("HY헤드라인M", 20, False, "제목",        ParagraphStyle.BODY),
-            ("HY헤드라인M", 18, False, "제목",        ParagraphStyle.BODY),
-            ("HY헤드라인M", 16, False, "제목",        ParagraphStyle.BODY),
-            ("HY헤드라인M", 15, False, "제목",        ParagraphStyle.BODY),
-            ("HY헤드라인M", 13, False, "소제목",      ParagraphStyle.BODY),
-            ("HY헤드라인M", 12, False, "소소제목",    ParagraphStyle.BODY),
-            ("HY헤드라인M", 10, False, "본문 주석",   ParagraphStyle.BODY),
-            ("맑은 고딕",   18, True,  "굵은 제목",   ParagraphStyle.BODY),
-            ("맑은 고딕",   16, True,  "굵은 부제목", ParagraphStyle.BODY),
-            ("맑은 고딕",   18, False, "큰 본문",     ParagraphStyle.BODY),
-            ("맑은 고딕",   16, False, "큰 본문",     ParagraphStyle.BODY),
-            ("HY헤드라인M", 11, True,  "작은 주석",   ParagraphStyle.BODY),
-            ("맑은 고딕",   10, True,  "기본 본문",   ParagraphStyle.BODY),
-            ("HY헤드라인M", 18, False, "가" * 121,   ParagraphStyle.BODY),
-            ("맑은 고딕",   18, True,  "나" * 121,   ParagraphStyle.BODY),
+            ("HY헤드라인M", 20, False, "제목"),
+            ("맑은 고딕", 18, True, "굵은 제목"),
+            ("맑은 고딕", 10, False, "가" * 121),
         ],
     )
-    def it_classifies_correctly(
+    def it_preserves_formatting_without_inferring_headings(
         self,
         tmp_path: pathlib.Path,
         font_face: str,
         size_pt: float,
         bold: bool,
         text: str,
-        expected: ParagraphStyle,
     ) -> None:
         path = _make_formatting_hwpx(
             tmp_path,
@@ -161,9 +145,12 @@ class DescribeFormattingWithoutHeadingInference:
             bold=bold,
             text=text,
         )
-        doc = openhanji.open(path)
+        doc = openhanji.open(path, strict=True)
         assert len(doc.paragraphs) == 1
-        assert doc.paragraphs[0].style == expected, (
-            f"font={font_face!r} size={size_pt}pt bold={bold} "
-            f"text={text[:20]!r} → got {doc.paragraphs[0].style}, want {expected}"
-        )
+        paragraph = doc.paragraphs[0]
+        assert paragraph.style == ParagraphStyle.BODY
+        assert paragraph.text == text
+        (run,) = paragraph.runs
+        assert run.font_face == font_face
+        assert run.font_size == size_pt
+        assert run.bold is bold

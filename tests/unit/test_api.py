@@ -574,24 +574,6 @@ class DescribeNonParagraphHeaderFooter:
         assert data["sections"][0]["headers"][0]["type"] == "table"
 
 
-class DescribeHeadingDetection:
-
-    def it_auto_mode_infers_headings(self) -> None:
-        doc = Document(body=[
-            Paragraph(text="제목", style=ParagraphStyle.HEADING1),
-            Paragraph(text="본문"),
-        ])
-        md = doc.to_markdown()
-        assert "# 제목" in md
-
-    def it_none_mode_preserves_explicit_style_from_model(self) -> None:
-        doc = Document(body=[
-            Paragraph(text="제목", style=ParagraphStyle.HEADING1),
-        ])
-        md = doc.to_markdown()
-        assert "# 제목" in md
-
-
 class DescribeHeadingDetectionValidation:
 
     def it_rejects_invalid_heading_detection_value(self, tmp_path) -> None:

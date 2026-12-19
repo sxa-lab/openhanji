@@ -1,7 +1,4 @@
-"""Tests for the heading_detection parser option.
-
-Uses the same minimal HWPX builder as test_parser_fixes.py.
-"""
+"""Tests for the heading_detection parser option."""
 
 import pathlib
 import zipfile
@@ -80,19 +77,6 @@ class DescribeHeadingDetectionNone:
         doc = openhanji.open(path, heading_detection="none")
         assert doc.paragraphs[0].style == ParagraphStyle.BODY
 
-    def it_preserves_list_detection(self, tmp_path: pathlib.Path) -> None:
-        # lists come from paraPr list_kind, not the heading branch —
-        # heading_detection="none" should not suppress list detection.
-        # This document has no list markup, so BODY is expected here;
-        # the test confirms no crash and no heading.
-        path = _make_hwpx(tmp_path, "맑은 고딕", 1000, False, "목록 항목")
-        doc = openhanji.open(path, heading_detection="none")
-        assert doc.paragraphs[0].style in (
-            ParagraphStyle.BODY,
-            ParagraphStyle.LIST_UNORDERED,
-            ParagraphStyle.LIST_ORDERED,
-        )
-
 
 class DescribeHeadingDetectionStructural:
     def it_does_not_fire_font_heuristic(self, tmp_path: pathlib.Path) -> None:
@@ -116,39 +100,26 @@ class DescribeHeadingDetectionStructural:
 
 
 class DescribeHeadingDetectionAuto:
+    @pytest.mark.parametrize(
+        "font,text", [("HY헤드라인M", "대제목"), ("맑은 고딕", "큰 본문")]
+    )
     def it_auto_alias_preserves_unmarked_body_text(
-        self, tmp_path: pathlib.Path
+        self, tmp_path: pathlib.Path, font: str, text: str
     ) -> None:
-        path = _make_hwpx(tmp_path, "HY헤드라인M", 2000, False, "대제목")
-        doc = openhanji.open(path, heading_detection="auto")
-        assert doc.paragraphs[0].style == ParagraphStyle.BODY
-
-    def it_does_not_promote_non_bold_body_font(self, tmp_path: pathlib.Path) -> None:
-        path = _make_hwpx(tmp_path, "맑은 고딕", 2000, False, "큰 본문")
+        path = _make_hwpx(tmp_path, font, 2000, False, text)
         doc = openhanji.open(path, heading_detection="auto")
         assert doc.paragraphs[0].style == ParagraphStyle.BODY
 
 
 class DescribeCliHeadingDetection:
-    def it_passes_through_none_mode(self, tmp_path: pathlib.Path) -> None:
+    @pytest.mark.parametrize("mode", ["none", "structural"])
+    def it_preserves_unmarked_text(self, tmp_path: pathlib.Path, mode: str) -> None:
         from click.testing import CliRunner
         from openhanji.cli import main
 
         path = _make_hwpx(tmp_path, "HY헤드라인M", 2000, False, "대제목")
         result = CliRunner().invoke(
-            main, ["extract", "--stdout", str(path), "--heading-detection", "none"]
-        )
-        assert result.exit_code == 0
-        assert result.stdout == "대제목\n"
-
-    def it_passes_through_structural_mode(self, tmp_path: pathlib.Path) -> None:
-        from click.testing import CliRunner
-        from openhanji.cli import main
-
-        path = _make_hwpx(tmp_path, "HY헤드라인M", 2000, False, "대제목")
-        result = CliRunner().invoke(
-            main,
-            ["extract", "--stdout", str(path), "--heading-detection", "structural"],
+            main, ["extract", "--stdout", str(path), "--heading-detection", mode]
         )
         assert result.exit_code == 0
         assert result.stdout == "대제목\n"

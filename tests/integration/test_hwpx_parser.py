@@ -153,13 +153,18 @@ class TestBusinessPlanDocument:
         type_values = {item["type"] for item in data["body"]}
         assert type_values <= {"paragraph", "table", "image"}
 
-    def test_to_markdown_no_exception(self, doc):
-        md = doc.to_markdown()
-        assert isinstance(md, str)
-
-    def test_to_text_no_exception(self, doc):
-        text = doc.to_text()
-        assert isinstance(text, str)
+    def test_exports_preserve_body_and_table_text(self, doc):
+        markdown, text = doc.to_markdown(), doc.to_text()
+        expected = (
+            "로렘 입숨은 일반적으로",
+            "북간도에 봄이 못 계집애들의 나는 이런 풀이 책상을 시인의 봅니다.",
+        )
+        for output in (markdown, text):
+            assert all(content in output for content in expected)
+        cells = ("자음, 모음", "현대 국어에")
+        assert "\t".join(cells) in text
+        for content in cells:
+            assert f"<td><p>{content}</p></td>" in markdown
 
     def test_paragraph_styles_are_valid_enum(self, doc):
         for para in doc.paragraphs:
