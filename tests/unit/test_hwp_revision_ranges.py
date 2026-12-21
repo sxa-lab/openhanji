@@ -17,11 +17,13 @@ from tests.helpers.hwp_fixtures import (
 )
 
 
-def tracked_document(tmp_path, *, ranges=None, history="oldnew\r", body="new\r"):
+def tracked_document(
+    tmp_path, *, ranges=None, history="oldnew\r", body="new\r", author_tail=bytes(8)
+):
     definitions = b"".join(
         record(96, struct.pack("<I5HHHII", kind, 2026, 6, 15, 4, 30, 1, 0, 0, hide))
         for kind, hide in [(17, 1), (16, 0)]
-    ) + record(97, struct.pack("<I", 6) + "Author".encode("utf-16le") + bytes(8))
+    ) + record(97, struct.pack("<I", 6) + "Author".encode("utf-16le") + author_tail)
     ranges = [(0, 3, 0x11000001), (3, 6, 0x10000002)] if ranges is None else ranges
     data = bytearray(paragraph(history))
     struct.pack_into("<H", data, 4 + 14, len(ranges))
@@ -36,9 +38,12 @@ def tracked_document(tmp_path, *, ranges=None, history="oldnew\r", body="new\r")
 
 
 def test_native_section_history_preserves_source_and_projects_views(tmp_path):
-    path = tracked_document(tmp_path)
+    path = tracked_document(tmp_path, author_tail=struct.pack("<II", 1, 0))
     original = path.read_bytes()
-    doc = openhanji.open(path)
+    doc = openhanji.open(path, strict=True)
+    author = next(a for a in doc.sections[0].annotations if a.get("record_tag") == 97)
+    assert author["revision_metadata"]["mark"] is True
+    assert author["revision_metadata"]["decoded_prefix_bytes"] == 24
     before = doc.to_json(schema_version=2)
     assert doc.sections[0].source_path == "ViewText/Section0"
     assert doc.paragraphs[0].text == "oldnew"
@@ -108,6 +113,9 @@ def test_unverified_native_history_keeps_existing_body_source(
     assert doc.sections[0].source_path == "BodyText/Section0"
     assert doc.to_text() == "new"
     assert any("HWP history" in d.message for d in doc.report.diagnostics)
+    assert not any(
+        "without verified ranges" in d.message for d in doc.report.diagnostics
+    )
 
 
 def test_native_ranges_keep_utf16_positions_around_surrogate_pairs(tmp_path):
@@ -143,9 +151,27 @@ def test_unknown_native_range_visibility_does_not_enable_history(tmp_path):
     assert doc.to_text() == "new"
 
 
-def test_native_history_remains_explicitly_partial_in_strict_mode(tmp_path):
-    with pytest.raises(openhanji.UnknownRecordError):
-        openhanji.open(tracked_document(tmp_path), strict=True)
+def test_unverified_author_layout_remains_partial_in_strict_mode(tmp_path):
+    path = tracked_document(tmp_path)
+    doc = openhanji.open(path)
+    author = next(a for a in doc.sections[0].annotations if a.get("record_tag") == 97)
+    assert [d.source for d in doc.report.diagnostics] == [author["source_ref"]]
+    with pytest.raises(openhanji.UnknownRecordError, match="tag 97"):
+        openhanji.open(path, strict=True)
+
+
+def test_tracked_change_without_range_keeps_its_definition(tmp_path):
+    path = tracked_document(
+        tmp_path, author_tail=struct.pack("<II", 1, 0), ranges=[(0, 3, 0x11000001)]
+    )
+    doc = openhanji.open(path)
+    assert doc.report.status == "partial"
+    assert any(
+        a.get("record_tag") == 96 and a["revision_id"] == "2"
+        for a in doc.sections[0].annotations
+    )
+    with pytest.raises(openhanji.UnknownRecordError, match="without verified ranges"):
+        openhanji.open(path, strict=True)
 
 
 def test_native_history_range_budget_propagates_without_body_fallback():

@@ -201,10 +201,7 @@ class HwpParser(BaseParser):
                 version, flags = validate_file_header(header)
                 ctx.compressed = bool(flags & 1)
                 ctx.version = version
-                if flags & (1 << 14):
-                    ctx.unsupported(
-                        "FileHeader", "HWP revision history is partially supported"
-                    )
+                tracked = bool(flags & (1 << 14))
                 ctx.docinfo = ctx.read("DocInfo", ctx.compressed)
                 # Validate even currently uninterpreted DocInfo records.
                 ctx.info = DocInfo(
@@ -215,6 +212,12 @@ class HwpParser(BaseParser):
                     checkpoint=lambda: check_cancelled(self._poll_cancellation),
                 )
                 ctx.total_bytes += ctx.info.retained_bytes
+                history_complete = True
+                pending_changes = {
+                    str(a["revision_id"])
+                    for a in ctx.info.annotations
+                    if a.get("record_tag") == 96 and "revision_id" in a
+                }
                 numbering_state = HwpNumberingState(
                     ctx.info,
                     lambda: check_cancelled(self._poll_cancellation),
@@ -290,7 +293,10 @@ class HwpParser(BaseParser):
 
                     ctx.history = History()
                     history_name = f"ViewText/{name.rsplit('/', 1)[-1]}"
-                    if flags & (1 << 14) and not flags & 4 and ole.exists(history_name):
+                    if tracked and (flags & 4 or not ole.exists(history_name)):
+                        history_complete = False
+                        ctx.unsupported(name, "HWP revision history stream unavailable")
+                    elif tracked:
                         history_roots = tree(
                             ctx.record_list(
                                 ctx.read(history_name, ctx.compressed), history_name
@@ -307,12 +313,14 @@ class HwpParser(BaseParser):
                                 ctx.reserve_history,
                             )
                         except UnsupportedHistory as exc:
+                            history_complete = False
                             ctx.total_bytes = history_metadata_start
                             ctx.unsupported(
                                 history_name,
                                 f"unsupported HWP history: {exc}; BodyText retained",
                             )
                         else:
+                            pending_changes.difference_update(ctx.history.change_ids)
                             roots = history_roots
                             name = history_name
                             section.source_path = name
@@ -379,19 +387,20 @@ class HwpParser(BaseParser):
                             name, "unterminated field span at section boundary"
                         )
                     ctx.comments.finish(section, memo_relations)
-                    for kind, identifier in ctx.history.finish_formatting_history(
+                    unresolved = ctx.history.finish_formatting_history(
                         (
-                            visit.node for visit in Document(sections=[section]).walk()
+                            visit.node
+                            for visit in Document(sections=[section]).walk()
                             if isinstance(visit.node, Paragraph)
                         ),
                         section.annotations,
                         lambda: check_cancelled(self._poll_cancellation),
-                    ):
+                    )
+                    for kind, identifier, reason in unresolved:
                         ctx.unsupported(
                             name,
                             f"shared {'character' if kind == 18 else 'paragraph'} "
-                            f"history {identifier} has incomplete "
-                            "snapshot coverage or conflicting current shapes",
+                            f"history {identifier}: {reason}",
                         )
                     document_comments.extend(ctx.comments.annotations)
                     image_sequence = ctx.reindex_images(
@@ -419,6 +428,11 @@ class HwpParser(BaseParser):
                 all_sections = section_indices is None or all(
                     index in section_indices for index in range(len(paths))
                 )
+                if all_sections and history_complete and pending_changes:
+                    ctx.unsupported(
+                        "DocInfo",
+                        f"{len(pending_changes)} HWP changes without verified ranges",
+                    )
                 ctx.resolve_outline_links(all_sections)
                 if all_sections and any(
                     relation["id"] not in resolved for relation in memo_relations
@@ -747,9 +761,11 @@ class Context:
                         and field.semantic.get("memo_number") == token.comment_number
                     ]
                     if len(matching) != 1:
-                        self.unsupported(
-                            node.record.context, "unresolved memo endpoint"
-                        )
+                        message = f"unresolved memo endpoint {token.comment_number}"
+                        if len(field_stack) == 1 and field_stack[0].comment is not None:
+                            number = field_stack[0].semantic["memo_number"]
+                            message += f"; open memo {number}"
+                        self.unsupported(node.record.context, message)
                         continue
                     ended = field_stack.pop(matching[0])
                 else:

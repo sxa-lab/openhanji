@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 
 @dataclass
 class History:
+    change_ids: set[str] = field(default_factory=set)
     paragraphs: dict[str, list[tuple[int, int, dict[str, object]]]] = field(
         default_factory=dict
     )
@@ -85,7 +86,7 @@ class History:
         paragraphs: Iterable[Paragraph],
         annotations: list[dict[str, object]],
         checkpoint: Callable[[], None],
-    ) -> list[tuple[int, str]]:
+    ) -> list[tuple[int, str, str]]:
         counts: dict[tuple[int, str], int] = {}
         for annotation in self.annotations:
             checkpoint()
@@ -146,20 +147,19 @@ class History:
             ):
                 owners[key].add(snapshot_reference)
                 shapes[key].add(paragraph_shapes.get(snapshot_reference))
-        unresolved: list[tuple[int, str]] = []
+        unresolved: list[tuple[int, str, str]] = []
         discarded: set[int] = set()
         for key, count in shared.items():
             checkpoint()
-            if (
-                len(owners[key]) == count
-                and None not in owners[key]
-                and (
-                    key[0] == 18
-                    or (len(shapes[key]) == 1 and None not in shapes[key])
-                )
-            ):
+            if len(owners[key]) != count or None in owners[key]:
+                reason = f"snapshot owners {len(owners[key])}, ranges {count}"
+            elif key[0] == 19 and None in shapes[key]:
+                reason = "unresolved current paragraph shape"
+            elif key[0] == 19 and len(shapes[key]) != 1:
+                reason = "conflicting current paragraph shapes"
+            else:
                 continue
-            unresolved.append(key)
+            unresolved.append((*key, reason))
             discarded.update(id(item) for item in paragraph_snapshots[key])
             for run in runs[key]:
                 checkpoint()
@@ -393,6 +393,11 @@ def section_history(
                         f"{record.context}: "
                         "unresolved range kind, identity or visibility"
                     )
+                if end > position:
+                    raise UnsupportedHistory(
+                        f"{record.context}: change {identifier} range [{start}, {end}) "
+                        f"exceeds paragraph length {position} UTF-16 units"
+                    )
                 excluded = bisect_left(excluded_positions, start)
                 if (
                     start not in boundaries
@@ -406,9 +411,12 @@ def section_history(
                 ):
                     raise UnsupportedHistory(
                         f"{record.context}: "
-                        "unsupported range boundary or control coverage"
+                        f"change {identifier} range [{start}, {end}) has an invalid "
+                        f"boundary or control in a {position}-unit paragraph"
                     )
                 total_ranges += 1
+                if not unassigned_end:
+                    result.change_ids.add(identifier)
                 decoded_range: dict[str, object] = {
                     "start": start,
                     "end": end,

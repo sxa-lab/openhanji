@@ -90,6 +90,7 @@ def native_archive(
     tmp_path,
     *,
     missing_body=False,
+    second_end=2,
     malformed_links=False,
     duplicate_number=False,
     recursive_body=False,
@@ -129,7 +130,7 @@ def native_archive(
             struct.pack("<H", 4) + b"em%\0" + bytes(4) + struct.pack("<IH", number, 4)
         )
 
-    text = anchor("%%me", 3) + anchor("%%me", 3) + b"a\0" + end(1) + end(2)
+    text = anchor("%%me", 3) + anchor("%%me", 3) + b"a\0" + end(1) + end(second_end)
     if other_owner and anchor_other:
         if other_owner in {"header", "footer"}:
             text += anchor("head" if other_owner == "header" else "foot", 16)
@@ -877,3 +878,19 @@ def test_native_drawing_comment_has_its_own_body_and_owner(tmp_path, owner):
     assert "Drawing memo" not in doc.to_text()
     assert "Drawing memo" not in doc.to_markdown()
     jsonschema.validate(json.loads(doc.to_json(schema_version=2)), SCHEMA)
+
+
+def test_unmatched_memo_end_does_not_close_the_other_comment(tmp_path):
+    doc = openhanji.open(native_archive(tmp_path, second_end=3))
+    first, second = doc.iter_comments()
+    assert first["anchor_status"] == "resolved"
+    assert second["anchor_status"] == "missing"
+    assert second["text"] == "reply"
+    assert first["text"] == "root"
+    assert second["body_status"] == "resolved"
+    assert doc.report.status == "partial"
+    assert any(
+        d.code == "unsupported_content"
+        and d.source == "BodyText/Section0, offset 0, tag 66"
+        for d in doc.report.diagnostics
+    )

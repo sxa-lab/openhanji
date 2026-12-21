@@ -24,11 +24,14 @@ def revision_metadata(record: Record) -> dict[str, object] | None:
             name = decode_utf16(data[4:end], record.context)
         except CorruptedFileError:
             return None
-        return {
+        author: dict[str, object] = {
             "element_type": "trackChangeAuthor",
             "name": name,
             "decoded_prefix_bytes": end,
         }
+        if data[end:] == struct.pack("<II", 1, 0):
+            author.update(mark=True, decoded_prefix_bytes=len(data))
+        return author
     if record.tag != 96 or len(data) < 14:
         return None
     kind, year, month, day, hour, minute = struct.unpack_from("<I5H", data)
@@ -71,11 +74,24 @@ def revision_metadata(record: Record) -> dict[str, object] | None:
     return result
 
 
+def complete_revision_record(record: Record, metadata: dict[str, object]) -> bool:
+    if record.tag == 97:
+        return metadata.get("mark") is True
+    return (
+        len(record.payload) == 26
+        and metadata.get("kind_raw") in (16, 17)
+        and metadata.get("reserved_raw") == 0
+        and metadata.get("properties_raw") == 0
+        and "hide" in metadata
+    )
+
+
 def link_revision_metadata(
     annotations: list[dict[str, object]],
     counts: list[int],
     checkpoint: Callable[[], None],
     reserve: Callable[[int], None],
+    unknown: Callable[[str, str], None],
 ) -> None:
     authors: dict[str, dict[str, object]] = {}
     shapes: dict[tuple[int, str], dict[str, object]] = {}
@@ -111,6 +127,8 @@ def link_revision_metadata(
             metadata["author_ref"] = writer["source_ref"]
             metadata["author_source"] = writer["source"]
         metadata["author_status"] = status
+        if status != "resolved":
+            unknown(str(item["source_ref"]), f"{status} revision author reference")
         kind = metadata.get("kind")
         if kind in {"CharShape", "ParaShape"}:
             value = metadata.get("formatting_id")

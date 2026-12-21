@@ -14,6 +14,7 @@ from openhanji.exceptions import (
 )
 from openhanji.parsers.hwp_records import Reader, Record, decode_utf16
 from openhanji.parsers.hwp_revision_metadata import (
+    complete_revision_record,
     link_revision_metadata,
     revision_metadata,
 )
@@ -318,15 +319,20 @@ class DocInfo:
                 english = r.string()
                 r.take(4)
                 self.styles.append(Style(name or english, r.number("H"), r.number("H")))
+            elif metadata is not None:
+                skipped_level = record.level
+                if has_children or not complete_revision_record(record, metadata):
+                    unknown(
+                        record.context,
+                        "partially decoded HWP revision record; raw fields retained",
+                    )
             elif record.tag not in {16, 20, 22, 23, 24, 27, 30, 31, 94}:
                 skipped_level = record.level
                 unknown(
                     record.context,
-                    "partially decoded HWP revision record; raw fields retained"
-                    if "revision_metadata" in definition
-                    else "unsupported DocInfo record; extraction may be partial",
+                    "unsupported DocInfo record; extraction may be partial",
                 )
-        link_revision_metadata(self.annotations, counts, checkpoint, reserve)
+        link_revision_metadata(self.annotations, counts, checkpoint, reserve, unknown)
         if counts:
             for index, actual in (
                 (0, len(self.assets)),
