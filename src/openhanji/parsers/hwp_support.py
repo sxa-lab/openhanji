@@ -143,6 +143,27 @@ def numbering(record: Record, version: int) -> Numbering:
     return Numbering(tuple(levels), start)
 
 
+def docinfo_leaf(record: Record, parent: int | None) -> dict[str, object] | None:
+    data = record.payload
+    if record.tag == 32 and parent == 30 and len(data) == 1032:
+        return {"track_change_flags": struct.unpack_from("<I", data)[0]}
+    if record.tag == 92 and parent == 17 and len(data) == 22 and not any(data[18:]):
+        keys = (
+            "width",
+            "line_type",
+            "line_width",
+            "line_color",
+            "fill_color",
+            "active_color",
+        )
+        return {
+            "memo_shape": dict(
+                zip(keys, struct.unpack_from("<IBBIII", data), strict=True)
+            )
+        }
+    return None
+
+
 class DocInfo:
     def __init__(
         self,
@@ -173,7 +194,7 @@ class DocInfo:
             if self.retained_bytes > max_metadata_bytes:
                 raise NotSupportedError("HWP DocInfo metadata byte limit")
 
-        for record in items:
+        for position, record in enumerate(items):
             checkpoint()
             while ancestors and ancestors[-1].level >= record.level:
                 ancestors.pop()
@@ -182,10 +203,10 @@ class DocInfo:
                 and ancestors[-1].tag == 17
                 and record.level == ancestors[-1].level + 1
             )
+            parent = ancestors[-1].tag if ancestors else None
             ancestors.append(record)
-            formatting = record.tag in {17, 19, 21, 23, 24, 25, 26} and not (
-                skipped_level is not None and record.level > skipped_level
-            )
+            skipped = skipped_level is not None and record.level > skipped_level
+            formatting = record.tag in {17, 19, 21, 23, 24, 25, 26} and not skipped
             definition: dict[str, object] = {
                 "type": "formatting_definition" if formatting else "native_record",
                 "source": "DocInfo",
@@ -194,11 +215,15 @@ class DocInfo:
                 "level": record.level,
                 "payload_hex": record.payload.hex(),
             }
+            has_children = (
+                position + 1 < len(items) and items[position + 1].level > record.level
+            )
+            metadata = None
             if (
                 version >= 0x05000302
                 and revision_scope
                 and record.tag in {96, 97}
-                and not (skipped_level is not None and record.level > skipped_level)
+                and not skipped
             ):
                 index = definition_counts.get(record.tag, 0) + 1
                 definition_counts[record.tag] = index
@@ -206,15 +231,21 @@ class DocInfo:
                 metadata = revision_metadata(record)
                 if metadata is not None:
                     definition["revision_metadata"] = metadata
+            leaf = None
+            if not skipped and record.level == 1 and not has_children:
+                leaf = docinfo_leaf(record, parent)
+                if leaf is not None:
+                    definition.update(leaf)
             if formatting:
                 definition["definition_id"] = str(definition_counts.get(record.tag, 0))
                 definition_counts[record.tag] = definition_counts.get(record.tag, 0) + 1
             reserve(len(json.dumps(definition).encode("utf-8")))
             self.annotations.append(definition)
-            if skipped_level is not None:
-                if record.level > skipped_level:
-                    continue
-                skipped_level = None
+            if skipped:
+                continue
+            skipped_level = None
+            if leaf is not None:
+                continue
             r = Reader(record.payload, record.context)
             if record.tag == 17:
                 if len(record.payload) < 60 or len(record.payload) % 4:
