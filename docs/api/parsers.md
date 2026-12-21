@@ -143,6 +143,37 @@ stores zero instead of a checksum; the decoded size must still match.
 Nonzero checksums, stream termination, byte limits and trailing-data checks remain
 enforced for document records and extracted binary resources.
 
+Distribution streams also accept separate block-aligned CRC32 and size fields
+or a contiguous CRC32 and size followed by one zero byte. Both layouts require
+matching checksums and sizes.
+
+### HWP records
+
+`Section.annotations` and schema 2 retain the following source data.
+
+| Record | Stored values |
+| --- | --- |
+| Document settings | `track_change_flags` holds the flag word from a 1,032-byte tracking record. `memo_shape` holds the width, line settings and colors of a supported 22-byte memo definition. Both retain the complete payload. |
+| `control_data` | Bookmark names or typed parameter sets, with references to the control and its data record. Embedded commands remain data. |
+| `paragraph_range` | Stored UTF-16 offsets, kind and low 24 data bits for zero tags and kind 2. These markers do not select a revision view. |
+| `image_description` | The picture control’s description and image reference. Only caption blocks supply readable captions. |
+| `master_page` | Text dimensions and reference masks for the single empty paragraph layout. |
+
+`Run.semantic` retains title marks, composed-character properties and checkbox
+properties. Readable exports include the stored characters and checkbox captions.
+A checkbox value does not generate a check mark.
+
+HWP hyperlink fields expose stored targets through `Document.iter_fields()` and
+schema 2. A web host without a scheme has `target.kind = "web"` and `target.host`.
+An outline link has `target.kind = "outline"` and `target.instance_id`. After
+all sections are read, a unique outline paragraph supplies `target.source_ref`.
+When streaming, exhaust the iterator before reading resolved references.
+Partial section selections retain the instance ID without resolving the target.
+Both forms retain display text without generating a URL.
+
+Missing or ambiguous targets, unresolved bullet references and mismatched memo
+endpoints produce diagnostics.
+
 ## Internal helpers
 
 These are not public API — their signatures may change without a

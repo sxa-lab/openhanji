@@ -59,8 +59,11 @@ The stored shape identifiers follow [Hancom's change model](https://github.com/h
 HWP `native_record` annotations keep exact `DocInfo` payloads. Decoded
 change/author record prefixes additionally expose `revision_id` and `revision_metadata`:
 change kind, calendar components, stored author ID and available author/formatting
-source references. Character- and paragraph-shape revision references are
-zero-based; `shape_reference_raw` preserves the stored value. Unknown fields
+source references. The supported marked-author layout exposes `mark`.
+Text insertions and deletions require resolved author records and validated
+ranges for complete extraction. Unrecognized record layouts, missing history
+streams and changes without verified ranges produce diagnostics.
+Character- and paragraph-shape revision references are zero-based; `shape_reference_raw` preserves the stored value. Unknown fields
 remain raw. Calendar components have no inferred time zone, and these links do
 not establish author history. Supported prior formatting is projected separately.
 
@@ -80,8 +83,9 @@ nonempty text runs and resolved prior shapes for every reference. Empty text run
 conflict with visible text. Conflicting properties or unsupported controls keep the
 shared change uninterpreted.
 HWP character snapshots support body, table-cell, footnote, endnote, header, footer and
-rectangle-, ellipse-, arc- and polygon-text paragraphs without mixed text history;
-a range may include its final paragraph terminator. A zero-ID character range
+rectangle-, ellipse-, arc- and polygon-text paragraphs. A character range may
+include its final paragraph terminator. Text insertions and deletions in the
+same paragraph must not overlap the formatting range. A zero-ID character range
 confined to that terminator is retained as unassigned source metadata. Other
 covered controls remain uninterpreted.
 A resolved paragraph-shape change retains a `formatting_revision` section
@@ -109,6 +113,7 @@ IDs and time zones are never invented. The HWP `hide` flag is retained separatel
 readable final/original projections follow insertion/deletion kind.
 
 An HWP history section is selected after its ranges and paragraph owners validate.
+Ordinary paragraph markers retain their UTF-16 offsets separately from tracked edits.
 Unknown kinds/owners, conflicting merged flags, unresolved references, control coverage beyond recognized
 whole-object slots and invalid endpoints keep `BodyText` with a specific diagnostic.
 Range metadata is charged incrementally before hexadecimal payloads and decoded
