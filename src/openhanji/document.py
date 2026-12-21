@@ -782,37 +782,30 @@ class Document:
         from openhanji.converters.projection import project_readable
 
         projected = project_readable(self)
-        if projected is not self:
-            return projected.to_json(
-                indent, mode=mode, schema_version=1, asset_policy=asset_policy
-            )
-        from openhanji.compatibility import warn_legacy_json
-
-        warn_legacy_json(mode, stacklevel=3)
         if mode == "structured":
             data: dict[str, object] = {
-                "metadata": self.metadata.to_dict(),
-                "sections": [s.to_dict() for s in self.sections],
+                "metadata": projected.metadata.to_dict(),
+                "sections": [s.to_dict() for s in projected.sections],
             }
         else:
             data = {
-                "metadata": self.metadata.to_dict(),
+                "metadata": projected.metadata.to_dict(),
                 "body": [
                     b.to_dict()
-                    for b in flatten_drawings(self.blocks)
+                    for b in flatten_drawings(projected.blocks)
                     if not _metadata_only(b)
                 ],
             }
-            if self.headers:
+            if projected.headers:
                 data["headers"] = [
                     b.to_dict()
-                    for b in flatten_drawings(self.headers)
+                    for b in flatten_drawings(projected.headers)
                     if not _metadata_only(b)
                 ]
-            if self.footers:
+            if projected.footers:
                 data["footers"] = [
                     b.to_dict()
-                    for b in flatten_drawings(self.footers)
+                    for b in flatten_drawings(projected.footers)
                     if not _metadata_only(b)
                 ]
         return json.dumps(data, ensure_ascii=False, indent=indent)

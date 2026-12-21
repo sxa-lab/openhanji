@@ -51,8 +51,7 @@ def test_legacy_projections_flatten_groups_without_flattening_cells():
         "after",
     ]
     for mode in ("flat", "structured"):
-        with pytest.warns(DeprecationWarning):
-            data = json.loads(doc.to_json(mode=mode))
+        data = json.loads(doc.to_json(mode=mode))
         blocks = data["body"] if mode == "flat" else data["sections"][0]["blocks"]
         assert [block["type"] for block in blocks] == [
             "paragraph",

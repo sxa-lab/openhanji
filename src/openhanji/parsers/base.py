@@ -69,18 +69,22 @@ class BaseParser(abc.ABC):
         heading_detection: HeadingDetection = "structural",
     ) -> None:
         if heading_detection == "auto":
-            warnings.warn(
-                "heading_detection='auto' is deprecated and now aliases 'structural'; "
-                "font, size and style-name inference is no longer applied.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
             heading_detection = "structural"
         self.max_diagnostics = 10_000
         self.report = ExtractionReport(max_diagnostics=self.max_diagnostics)
         self.strict = strict
         self.with_images = with_images
         self.heading_detection: HeadingDetection = heading_detection
+
+    def _start_report(self, path: pathlib.Path, format_name: str) -> None:
+        self.report = ExtractionReport(max_diagnostics=self.max_diagnostics)
+        if path.suffix and path.suffix.lower() != f".{format_name}":
+            self.report.add(
+                "extension_mismatch",
+                f"File extension {path.suffix!r} differs from detected {format_name}",
+                str(path),
+                recovery="parsed using the detected format",
+            )
 
     @abc.abstractmethod
     def parse(self, path: pathlib.Path) -> Document: ...

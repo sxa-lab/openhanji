@@ -17,7 +17,6 @@ from typing import Any
 
 import olefile
 
-from openhanji.diagnostics import ExtractionReport
 from openhanji.document import (
     Cell,
     Chart,
@@ -146,7 +145,7 @@ class HwpParser(BaseParser):
         """Yield decoded sections while owning the OLE handle until closed."""
         check_cancelled(self.cancelled)
         self.metadata = Metadata()
-        self.report = ExtractionReport(max_diagnostics=self.max_diagnostics)
+        self._start_report(path, "hwp")
         try:
             if not olefile.isOleFile(str(path)):
                 with path.open("rb") as source:

@@ -433,26 +433,22 @@ class TestExtractMixedBatch:
 
 
 class TestJsonSchemaCompatibility:
-    def test_legacy_notice_is_stderr_only(self, runner):
-        result = runner.invoke(main, ["extract", str(BASIC), "--stdout", "-f", "json"])
+    @pytest.mark.parametrize(
+        "schema,key", [(None, "body"), ("1", "body"), ("2", "sections")]
+    )
+    def test_json_output(self, runner, schema, key):
+        args = ["extract", str(BASIC), "--stdout", "-f", "json"]
+        if schema:
+            args.extend(["--schema-version", schema])
+        result = runner.invoke(main, args)
         assert result.exit_code == 0
-        assert "body" in json.loads(result.stdout)
-        assert result.stderr.count("Legacy JSON") == 1
-        assert "--schema-version 2" in result.stderr
-        assert "No retirement date is set" in result.stderr
-
-    def test_schema_two(self, runner):
-        result = runner.invoke(
-            main,
-            ["extract", str(BASIC), "--stdout", "-f", "json", "--schema-version", "2"],
-        )
-        assert result.exit_code == 0
+        assert not result.stderr
         data = json.loads(result.stdout)
-        assert data["schema_version"] == 2
-        assert "sections" in data
-        assert "Legacy JSON" not in result.stderr
+        assert key in data
+        if schema == "2":
+            assert data["schema_version"] == 2
 
-    def test_legacy_directory_notice_once(self, runner, tmp_path):
+    def test_directory_json_defaults_to_flat_output(self, runner, tmp_path):
         source = tmp_path / "source"
         source.mkdir()
         for name in ("one.hwpx", "two.hwpx"):
@@ -461,14 +457,16 @@ class TestJsonSchemaCompatibility:
             main, ["extract", str(source), "-f", "json", "--out", str(tmp_path / "out")]
         )
         assert result.exit_code == 0
-        assert result.stderr.count("Legacy JSON") == 1
-        for path in (tmp_path / "out").glob("*.json"):
+        assert not result.stderr
+        outputs = list((tmp_path / "out").glob("*.json"))
+        assert len(outputs) == 2
+        for path in outputs:
             assert "body" in json.loads(path.read_text())
 
-    def test_non_json_has_no_legacy_notice(self, runner):
+    def test_text_stdout_has_no_warnings(self, runner):
         result = runner.invoke(main, ["extract", str(BASIC), "--stdout", "-f", "text"])
         assert result.exit_code == 0
-        assert "Legacy JSON" not in result.stderr
+        assert not result.stderr
 
 
 class TestInspectAndSelection:
@@ -482,7 +480,7 @@ class TestInspectAndSelection:
         assert data["format"] == "hwp"
         assert data["records"]
         assert "secret body" not in result.stdout
-        assert "Legacy JSON" not in result.stderr
+        assert not result.stderr
 
     def test_section_selection_large_profile(self, runner, tmp_path):
         from tests.helpers.hwp_fixtures import make_hwp, paragraph

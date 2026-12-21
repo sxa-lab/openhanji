@@ -1,4 +1,4 @@
-"""Compatibility entry point for the legacy JSON projections."""
+"""Flat and structured JSON schema 1 exports."""
 
 from openhanji.document import Document, JsonMode
 

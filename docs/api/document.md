@@ -267,10 +267,6 @@ Validate output against `openhanji/schemas/document-v2.schema.json`.
 Ownership IDs are not persistent document identifiers; neither schema
 reconstructs page layout.
 
-Schema 1 emits `DeprecationWarning`. Its six-calendar-month
-compatibility window starts with the first replacement release; that release
-date has not been set, so there is no retirement date.
-
 Schema 1 output shapes are controlled by `mode`:
 
 The `mode` parameter is typed as `JsonMode = Literal["flat", "structured"]`
@@ -604,7 +600,7 @@ remain unsupported. Raw formatting/presentation is not inferred from this grid.
 
 Charts appear in `doc.charts`, `doc.iter_charts()` and rich JSON as `type="chart"`.
 `doc.tables` / `iter_tables()` contain document tables only.
-Text/Markdown exports and legacy JSON deliberately project supported chart caches
+Text/Markdown exports and JSON schema 1 deliberately project supported chart caches
 through `converters/charts.py`; their labels and generated rows are export
 content, never source-model nodes. Exporting does not mutate the source model.
 Incomplete caches remain available on `Chart.data` with partial diagnostics;
@@ -704,7 +700,7 @@ The default `structural` mode uses explicit outline/heading metadata. Font face,
 size, boldness, style names and style-ID substrings do not classify content.
 Stored formatting and `style_name` remain available independently.
 
-`auto` is a deprecated alias of `structural` and emits `DeprecationWarning`.
+`auto` is an alias of `structural`.
 `none` suppresses heading classification while preserving explicit list metadata.
 
 ### Source formatting references

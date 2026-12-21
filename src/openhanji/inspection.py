@@ -54,7 +54,6 @@ def inspect_document(
                             for e in entries
                         )
                     },
-                    "diagnostic_count": 0,
                     "validation": "container inventory only",
                 }
     except OpenHanjiError:
@@ -100,7 +99,6 @@ def _inspect_hwp(path: pathlib.Path, include_records: bool) -> dict[str, object]
                     for e in entries
                 )
             },
-            "diagnostic_count": 0,
             "validation": "container inventory only",
         }
         if not include_records:

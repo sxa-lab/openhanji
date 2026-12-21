@@ -34,9 +34,9 @@ def test_default_headings_require_explicit_structure():
     )
 
 
-def test_auto_is_a_warned_structural_alias():
-    with pytest.warns(DeprecationWarning, match="structural"):
-        doc = document(heading_detection="auto")
+@pytest.mark.filterwarnings("error::DeprecationWarning")
+def test_auto_is_a_structural_alias():
+    doc = document(heading_detection="auto")
     assert doc.paragraphs[0].style == ParagraphStyle.BODY
 
 

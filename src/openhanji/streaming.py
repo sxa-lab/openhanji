@@ -44,7 +44,6 @@ class SectionStream(Iterator[SectionEvent]):
         self._completed = 0
         self._closed = False
         self._exhausted = False
-        self._initial_diagnostics = list(parser.report.diagnostics)
 
     @property
     def metadata(self) -> Metadata:
@@ -53,11 +52,7 @@ class SectionStream(Iterator[SectionEvent]):
 
     @property
     def report(self) -> ExtractionReport:
-        report = self._parser.report
-        for item in self._initial_diagnostics:
-            if item not in report.diagnostics:
-                report.diagnostics.append(item)
-        return report
+        return self._parser.report
 
     def __iter__(self) -> SectionStream:
         return self
@@ -122,16 +117,6 @@ def _make_parser(path: pathlib.Path, options: ParseOptions) -> _SectionParser:
 
     format_name = detect_format(path)
 
-    def finish(parser: _SectionParser) -> _SectionParser:
-        if path.suffix and path.suffix.lower() != f".{format_name}":
-            parser.report.add(
-                "extension_mismatch",
-                f"File extension {path.suffix!r} differs from detected {format_name}",
-                str(path),
-                recovery="parsed using the detected format",
-            )
-        return parser
-
     if format_name == "hwp":
         hwp = HwpParser(
             strict=options.strict,
@@ -149,7 +134,7 @@ def _make_parser(path: pathlib.Path, options: ParseOptions) -> _SectionParser:
         hwp.max_diagnostics = options.limits.diagnostics
         hwp.max_parts = options.limits.parts
         hwp.max_xml_elements = options.limits.xml_elements
-        return finish(hwp)
+        return hwp
     hwpx = HwpxParser(
         strict=options.strict,
         with_images=options.with_images,
@@ -163,7 +148,7 @@ def _make_parser(path: pathlib.Path, options: ParseOptions) -> _SectionParser:
     hwpx.max_xml_depth = options.limits.depth
     hwpx.max_xml_elements = options.limits.xml_elements
     hwpx.max_text_units = options.limits.text_units
-    return finish(hwpx)
+    return hwpx
 
 
 @contextmanager

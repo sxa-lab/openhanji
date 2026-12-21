@@ -84,7 +84,9 @@ bodies remain separate; use `doc.iter_comments()`.
 Drawings retain supported text boxes, captions, geometry and owned blocks.
 Charts retain stored caches in `doc.charts`; readable exports can project those
 caches as tables. Equations retain available HWP/HWPX equation expressions as
-`[수식: expression]`, or `[수식]` if no expression is available.
+`[수식: expression]`. When an HWPX equation has no script, readable exports use
+its display text or `[수식]` if empty. Display text does not populate the stored
+script in `Run.semantic["expression"]`.
 
 See [format support](formats.md) for limits.
 

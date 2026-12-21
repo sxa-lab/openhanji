@@ -34,6 +34,7 @@ def test_module_command_reports_the_current_version():
     assert openhanji.__version__ in result.stdout
 
 
+@pytest.mark.filterwarnings("error::DeprecationWarning")
 def test_published_converter_imports_delegate_to_current_implementations():
     from openhanji.converters import JsonMode, to_json, to_markdown, to_text
     from openhanji.converters.markdown import to_markdown as markdown
@@ -45,11 +46,7 @@ def test_published_converter_imports_delegate_to_current_implementations():
     assert JsonMode is mode
     doc = openhanji.Document()
     for projection in ("flat", "structured"):
-        with pytest.warns(DeprecationWarning):
-            actual = to_json(doc, mode=projection)
-        with pytest.warns(DeprecationWarning):
-            expected = doc.to_json(mode=projection)
-        assert actual == expected
+        assert to_json(doc, mode=projection) == doc.to_json(mode=projection)
     with pytest.raises(ValueError):
         to_json(doc, mode="unknown")
 

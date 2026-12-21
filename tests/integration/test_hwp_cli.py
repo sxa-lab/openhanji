@@ -22,6 +22,20 @@ def test_hwp_extract_and_info(tmp_path, fmt):
     assert CliRunner().invoke(main, ["info", str(p)]).exit_code == 0
 
 
+@pytest.mark.parametrize("skipped", ["cell", "show"])
+def test_skipped_files_do_not_reserve_output_paths(tmp_path, skipped):
+    make_hwp(tmp_path / "same.hwp")
+    (tmp_path / f"same.{skipped}").touch()
+    out = tmp_path / "out"
+    result = CliRunner().invoke(
+        main,
+        ["extract", "--preserve-paths", str(tmp_path), "-o", str(out), "-f", "text"],
+    )
+    assert result.exit_code == 0, result.output
+    assert (out / "same.txt").read_text() == "한글 Hello"
+    assert "1 succeeded, 0 failed, 1 skipped" in result.output
+
+
 def test_batch_collision_is_preflighted(tmp_path):
     make_hwp(tmp_path / "same.hwp")
     (tmp_path / "same.hwpx").write_bytes(b"invalid")

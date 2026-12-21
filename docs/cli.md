@@ -29,7 +29,7 @@ existing files are rejected.
 | `--stdout` | Off | Single-file content on standard output; incompatible with `--out`. |
 | `--strict` | Off | Reject recognized unsupported content. |
 | `--with-images` | Off | Load supported image payloads. |
-| `--heading-detection` | `structural` | Explicit headings; `none` suppresses headings but retains lists; `auto` is a deprecated structural alias. |
+| `--heading-detection` | `structural` | Explicit headings; `none` suppresses headings but retains lists; `auto` is an alias of `structural`. |
 | `--revision-view` | `final` | `final`, `original` or `all` for readable exports; JSON retains source history. |
 | `--numbering` | `generic` | `source` uses [resolved source labels](api/document.md#source-numbering-in-readable-exports) in text/Markdown; unavailable with JSON. |
 | `--schema-version` | `1` | JSON schema `1` or `2`. |
@@ -57,7 +57,7 @@ discovery.
 
 Per-file parser errors are reported and processing continues. HWP/HWPX protection
 and resource-limit errors count as failures. Recognized `.cell` and `.show` files
-are skipped without parsing.
+are skipped and do not reserve output paths.
 
 ### Exit codes
 

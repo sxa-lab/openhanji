@@ -225,6 +225,26 @@ def test_early_close_reports_cancelled(tmp_path, kind):
     assert complete.report.status == "complete"
 
 
+@pytest.mark.parametrize("kind", ["hwp", "hwpx"])
+def test_extension_mismatch_counts_toward_diagnostic_limit(tmp_path, kind):
+    path = tmp_path / "document.dat"
+    if kind == "hwp":
+        from tests.helpers.hwp_fixtures import record
+
+        make_hwp(path, body={0: paragraph("body") + record(999, b"", 1)})
+    else:
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr(
+                "Contents/section0.xml", "<sec><p><run><video/></run></p></sec>"
+            )
+    options = ParseOptions(limits=ResourceLimits(diagnostics=1))
+    with iter_sections(path, options=options) as stream:
+        with pytest.raises(openhanji.NotSupportedError, match="Diagnostic count limit"):
+            list(stream)
+        assert stream.report.status == "failed"
+        assert len(stream.report.diagnostics) == 1
+
+
 def test_extension_mismatch_diagnostic(tmp_path):
     path = tmp_path / "misnamed.hwp"
     path.write_bytes(document_bytes(tmp_path, "hwpx"))

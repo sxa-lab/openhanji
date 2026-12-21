@@ -101,6 +101,23 @@ def test_equation_script_is_preserved(tmp_path):
     assert doc.paragraphs[0].text == "[수식: x = {-b +- sqrt {b^2-4ac}} over {2a}]"
 
 
+@pytest.mark.parametrize(
+    "content,display,script",
+    [
+        ("<script> x + y </script><t>preview</t>", "[수식: x + y]", " x + y "),
+        ("<t>preview</t>", "[수식: preview]", ""),
+        ("", "[수식]", ""),
+    ],
+)
+def test_equation_display_preserves_only_stored_scripts_as_expressions(
+    tmp_path, content, display, script
+):
+    doc = load(tmp_path, f"<p><run><equation>{content}</equation></run></p>")
+    (run,) = doc.paragraphs[0].runs
+    assert run.text == display
+    assert run.semantic["expression"] == script
+
+
 def test_hancom_note_spelling_inside_ctrl_preserves_tables(tmp_path):
     doc = load(
         tmp_path,
@@ -336,7 +353,7 @@ def test_uncached_chart_keeps_available_values_and_formulas_without_evaluation(
     assert doc.report.status == "partial"
 
 
-def test_repeated_uncached_chart_annotations_do_not_share_mutable_data(tmp_path):
+def test_repeated_uncached_charts_have_independent_formulas(tmp_path):
     path = tmp_path / "repeated.hwpx"
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr(
@@ -352,12 +369,9 @@ def test_repeated_uncached_chart_annotations_do_not_share_mutable_data(tmp_path)
             "</barChart></plotArea></chart></chartSpace>",
         )
     doc = openhanji.open(path)
-    annotations = [{"chart_data": chart.data} for chart in doc.charts]
-    assert len(annotations) == 2
-    annotations[0]["chart_data"]["series"][0]["formulas"]["values"].append("changed")
-    assert annotations[1]["chart_data"]["series"][0]["formulas"]["values"] == [
-        "Sheet!A1"
-    ]
+    first, second = doc.charts
+    first.data["series"][0]["formulas"]["values"].append("changed")
+    assert second.data["series"][0]["formulas"]["values"] == ["Sheet!A1"]
 
 
 def test_chart_metadata_expansion_has_a_byte_budget(tmp_path):

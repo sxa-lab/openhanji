@@ -6,14 +6,12 @@ import json
 import pathlib
 import sys
 import time
-import warnings
 from typing import Literal, cast
 
 import click
 import tqdm as tqdm_mod
 
 import openhanji
-from openhanji.compatibility import LEGACY_JSON_POLICY
 from openhanji.parsers.base import HeadingDetection
 
 
@@ -23,7 +21,8 @@ def main() -> None:
     """OpenHanji, a Hancom Office HWP and HWPX document parser."""
 
 
-_SUPPORTED_EXTENSIONS = {".hwpx", ".hwp", ".cell", ".show"}
+_SKIPPED_EXTENSIONS = {".cell", ".show"}
+_SUPPORTED_EXTENSIONS = {".hwpx", ".hwp"} | _SKIPPED_EXTENSIONS
 _EXT_MAP = {"markdown": ".md", "json": ".json", "text": ".txt"}
 
 
@@ -103,7 +102,7 @@ def _resolve_single_out(
     type=click.Choice(["auto", "structural", "none"], case_sensitive=False),
     default="structural",
     show_default=True,
-    help="Heading metadata: auto (deprecated alias of structural), "
+    help="Heading metadata: auto (alias of structural), "
     "structural (explicit heading metadata), "
     "none (headings suppressed, lists retained).",
 )
@@ -127,7 +126,7 @@ def _resolve_single_out(
     type=click.Choice(["1", "2"]),
     default="1",
     show_default=True,
-    help="JSON schema version: 1 (legacy) or 2 (owned nodes and source metadata).",
+    help="JSON schema version: 1 (default) or 2 (owned nodes and source metadata).",
 )
 @click.option(
     "--large-document",
@@ -199,12 +198,6 @@ def extract(
     fmt = format.lower()
     if fmt == "json" and numbering != "generic":
         raise click.UsageError("--numbering source applies only to text and Markdown")
-    if fmt == "json" and schema_version == "1":
-        click.echo(
-            LEGACY_JSON_POLICY.notice("flat")
-            + " For CLI JSON output, use --schema-version 2.",
-            err=True,
-        )
     hd = cast(HeadingDetection, heading_detection)
 
     if path.is_file():
@@ -267,6 +260,8 @@ def extract(
     if preserve_paths:
         destinations: dict[str, pathlib.Path] = {}
         for source in files:
+            if source.suffix.lower() in _SKIPPED_EXTENSIONS:
+                continue
             dest = out_root / source.relative_to(path).with_suffix(_EXT_MAP[fmt])
             key = str(dest.resolve()).casefold()
             if key in destinations:
@@ -289,7 +284,7 @@ def extract(
         for file in bar:
             if verbose:
                 click.echo(f"  {file.name}")
-            if file.suffix.lower() in {".cell", ".show"}:
+            if file.suffix.lower() in _SKIPPED_EXTENSIONS:
                 skipped += 1
                 if verbose:
                     click.echo(f"  [skip] {file.name} [unsupported format]", err=True)
@@ -341,11 +336,7 @@ def _render(
     numbering: Literal["generic", "source"] = "generic",
 ) -> str:
     if fmt == "json":
-        with warnings.catch_warnings():
-            warnings.filterwarnings(
-                "ignore", message="Legacy JSON mode=", category=DeprecationWarning
-            )
-            return doc.to_json(schema_version=schema_version)
+        return doc.to_json(schema_version=schema_version)
     if fmt == "text":
         return doc.to_text(revision_view=revision_view, numbering=numbering)
     return doc.to_markdown(revision_view=revision_view, numbering=numbering)

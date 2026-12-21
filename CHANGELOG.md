@@ -12,8 +12,7 @@
 
 ### Changed
 
-- Heading detection uses structural metadata. `auto` is a deprecated alias
-  of `structural`.
+- Heading detection uses structural metadata. `auto` is an alias of `structural`.
 - `DocumentProtocol` and `MetadataProtocol` replace the deprecated
   `HancomDocument` and `HancomMetadata` names.
 

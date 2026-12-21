@@ -143,8 +143,7 @@ def test_schema_two_owns_drawing_nodes_while_legacy_projection_flattens():
     rich = json.loads(doc.to_json(schema_version=2))
     assert sum(node["type"] == "drawing" for node in rich["nodes"]) == 3
     assert len(rich["nodes"]) == len(list(doc.walk()))
-    with pytest.warns(DeprecationWarning):
-        legacy = json.loads(doc.to_json())
+    legacy = json.loads(doc.to_json())
     assert not any(node["type"] == "drawing" for node in legacy["body"])
     assert len(doc.tables) == 1 and len(doc.images) == 1
 
@@ -232,8 +231,7 @@ def test_local_geometry_decodes_values_without_inheriting_group_properties():
     }
     rich = json.loads(doc.to_json(schema_version=2))
     assert rich["nodes"][0]["geometry"] == group.geometry
-    with pytest.warns(DeprecationWarning):
-        legacy = json.loads(doc.to_json())
+    legacy = json.loads(doc.to_json())
     assert not any("geometry" in node for node in legacy["body"])
 
 

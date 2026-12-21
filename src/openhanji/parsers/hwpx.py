@@ -14,7 +14,6 @@ from dataclasses import replace
 from datetime import datetime
 from typing import cast
 
-from openhanji.diagnostics import ExtractionReport
 from openhanji.document import (
     Cell,
     Chart,
@@ -467,6 +466,33 @@ class HwpxParser(BaseParser):
             else:
                 yield from self._revision_text_elements(child)
 
+    def _resolve_memo_replies(
+        self,
+        comments: list[dict[str, object]],
+        memo_annotations: list[dict[str, object]],
+    ) -> set[int | None]:
+        relationships = [
+            relation
+            for annotation in memo_annotations
+            for relation in cast(
+                list[dict[str, object]], annotation.get("relationships", [])
+            )
+        ]
+        resolve_threads(
+            comments,
+            relationships,
+            self._checkpoint,
+            self.max_xml_depth,
+            complete=all(
+                a.get("relationship_status") == "decoded" for a in memo_annotations
+            ),
+        )
+        return {
+            revision_key(cast(str | None, comment.get("comment_id")))
+            for comment in comments
+            if comment.get("thread_status") == "resolved"
+        }
+
     def _check_content(
         self,
         root: ET.Element,
@@ -539,27 +565,7 @@ class HwpxParser(BaseParser):
             | {"subList", "tc", "header", "footer", "footNote", "endNote", "caption"},
         )
         comments = list(comment_links.values())
-        relationships = [
-            relation
-            for annotation in memo_annotations
-            for relation in cast(
-                list[dict[str, object]], annotation.get("relationships", [])
-            )
-        ]
-        resolve_threads(
-            comments,
-            relationships,
-            self._checkpoint,
-            self.max_xml_depth,
-            complete=all(
-                a.get("relationship_status") == "decoded" for a in memo_annotations
-            ),
-        )
-        resolved_replies = {
-            revision_key(cast(str | None, comment.get("comment_id")))
-            for comment in comments
-            if comment.get("thread_status") == "resolved"
-        }
+        resolved_replies = self._resolve_memo_replies(comments, memo_annotations)
         known_ids = {
             revision_key(cast(str | None, comment.get("comment_id")))
             for comment in comments
@@ -696,8 +702,6 @@ class HwpxParser(BaseParser):
                         "source_ref": location,
                     }
                 )
-                if tag == "chart" and id(elem) in self._chart_data:
-                    annotations[-1]["chart_data"] = deepcopy(self._chart_data[id(elem)])
                 if memo_field:
                     annotations[-1].update(comment_links[id(elem)])
                     link = comment_links[id(elem)]
@@ -785,7 +789,7 @@ class HwpxParser(BaseParser):
         *,
         section_indices: frozenset[int] | None = None,
     ) -> Iterator[Section]:
-        self.report = ExtractionReport(max_diagnostics=self.max_diagnostics)
+        self._start_report(path, "hwpx")
         self._chart_data.clear()
         self._formatting_revisions.clear()
         self._source_locations.clear()
@@ -1110,27 +1114,7 @@ class HwpxParser(BaseParser):
                 annotations=annotations,
             )
 
-        relationships = [
-            relation
-            for annotation in memo_annotations
-            for relation in cast(
-                list[dict[str, object]], annotation.get("relationships", [])
-            )
-        ]
-        resolve_threads(
-            document_comments,
-            relationships,
-            self._checkpoint,
-            self.max_xml_depth,
-            complete=all(
-                a.get("relationship_status") == "decoded" for a in memo_annotations
-            ),
-        )
-        resolved = {
-            revision_key(cast(str | None, comment.get("comment_id")))
-            for comment in document_comments
-            if comment["thread_status"] == "resolved"
-        }
+        resolved = self._resolve_memo_replies(document_comments, memo_annotations)
         for comment in document_comments:
             if comment["thread_status"] not in {"root", "resolved"}:
                 self._unsupported(
@@ -2014,12 +1998,8 @@ class HwpxParser(BaseParser):
                 elif tag in _NOTE_TAGS:
                     append_note(child)
                 elif tag in _EQUATION_TAGS:
-                    append_text(self._equation_placeholder(child), fmt)
-                    expression = "".join(
-                        "".join(elem.itertext())
-                        for elem in child.iter()
-                        if _strip_ns(elem.tag) == "script"
-                    )
+                    display, expression = self._equation_text(child)
+                    append_text(display, fmt)
                     runs[-1].semantic = {
                         "type": "equation",
                         "expression": expression,
@@ -2085,19 +2065,19 @@ class HwpxParser(BaseParser):
             raise NotSupportedError("Automatic number label text unit limit")
         return prefix + number + suffix
 
-    def _equation_placeholder(self, elem: ET.Element) -> str:
+    @staticmethod
+    def _equation_text(elem: ET.Element) -> tuple[str, str]:
         scripts = [
-            "".join(desc.itertext()).strip()
+            "".join(desc.itertext())
             for desc in elem.iter()
             if _strip_ns(desc.tag) == "script"
         ]
-        eq_parts = [script for script in scripts if script]
-        if not eq_parts:
-            eq_parts = [
+        display = "".join(script.strip() for script in scripts)
+        if not display:
+            display = "".join(
                 _t_text(desc) for desc in elem.iter() if _strip_ns(desc.tag) == "t"
-            ]
-        text = "".join(eq_parts).strip()
-        return f"[수식: {text}]" if text else "[수식]"
+            ).strip()
+        return (f"[수식: {display}]" if display else "[수식]"), "".join(scripts)
 
     def _paragraph_level(
         self, p: ET.Element, header_index: HeaderIndex | None = None

@@ -32,7 +32,8 @@ image payloads. `heading_detection` is typed as
 ### Adding a new parser
 
 1. Subclass `BaseParser`.
-2. Implement `parse()`.
+2. Implement `iter_sections(path, *, section_indices=None)` for streaming and
+   `parse(path)` for eager extraction. Expose `metadata` and `report` during iteration.
 3. Add signature detection in `inputs.py` and parser construction in
    `streaming.py:_make_parser`, including resource limits and cancellation.
 

@@ -29,6 +29,14 @@ class Diagnostic:
     affected_node: str | None = field(default=None, kw_only=True)
     source_location: SourceLocation | None = field(default=None, kw_only=True)
 
+    def __hash__(self) -> int:
+        location = self.source_location
+        return hash((
+            self.code, self.message, self.source, self.severity, self.recovery,
+            self.feature, self.affected_node,
+            frozenset(location.items()) if location is not None else None,
+        ))
+
     def to_dict(self) -> dict[str, object]:
         """Preserve legacy keys; emit optional context only when supplied."""
         result = asdict(self)
@@ -46,6 +54,7 @@ class ExtractionReport:
     max_diagnostics: int | None = field(default=None, kw_only=True, repr=False)
 
     def __post_init__(self) -> None:
+        self._seen = set(self.diagnostics)
         if self.max_diagnostics is not None and (
             isinstance(self.max_diagnostics, bool)
             or not isinstance(self.max_diagnostics, int)
@@ -85,7 +94,7 @@ class ExtractionReport:
             if source_location is not None
             else None,
         )
-        if item not in self.diagnostics:
+        if item not in self._seen:
             if (
                 self.max_diagnostics is not None
                 and len(self.diagnostics) >= self.max_diagnostics
@@ -93,6 +102,7 @@ class ExtractionReport:
                 raise NotSupportedError(
                     f"Diagnostic count limit ({self.max_diagnostics})"
                 )
+            self._seen.add(item)
             self.diagnostics.append(item)
 
     def to_dict(self) -> dict[str, object]:

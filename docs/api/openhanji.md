@@ -63,7 +63,7 @@ Chart and metadata extraction may still read binary parts.
 | Value | Behaviour |
 |---|---|
 | `"structural"` | Default. Classify headings using explicit outline/heading metadata. |
-| `"auto"` | Deprecated alias of `structural`; emits `DeprecationWarning`. No font or style-name inference. |
+| `"auto"` | Alias of `structural`. No font or style-name inference. |
 | `"none"` | Suppress heading classification; explicit lists remain lists. |
 
 Formatting and stored style names are preserved in every mode.
@@ -167,5 +167,4 @@ diagnostics are not silently truncated. Set this field explicitly through
 Use `DocumentProtocol` and `MetadataProtocol` for structural typing; `Document`
 is the concrete document model. The published `HancomDocument` import paths and
 `openhanji.parsers.base.HancomMetadata` remain aliases of the same protocols and
-emit `DeprecationWarning`. Their support period ends one calendar month after
-`0.1.1` is published.
+emit `DeprecationWarning` in OpenHanji 0.1.1.
