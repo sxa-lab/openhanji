@@ -11,7 +11,12 @@ from typing import TYPE_CHECKING, cast
 
 from openhanji.exceptions import NotSupportedError
 from openhanji.parsers.hwp_drawing_text import drawing_text_list
-from openhanji.parsers.hwp_records import TextToken, control_id, text_tokens
+from openhanji.parsers.hwp_records import (
+    TextToken,
+    control_id,
+    ordinary_range,
+    text_tokens,
+)
 
 if TYPE_CHECKING:
     from openhanji.document import Paragraph, Run
@@ -42,6 +47,8 @@ class History:
         paragraph_ranges = 0
         for annotation in self.annotations:
             checkpoint()
+            if annotation.get("type") == "paragraph_range":
+                continue
             ranges = annotation.get("ranges")
             if (
                 annotation.get("element_type") != "native_range_record"
@@ -323,6 +330,8 @@ def section_history(
                 tokens.extend((position + t.position, t) for t in fragment)
                 position += len(child.record.payload) // 2
             elif tag == 70:
+                if child.children:
+                    raise UnsupportedHistory("unexpected range-tag child")
                 range_records.append(child.record)
             elif tag == 71:
                 controls.setdefault(control_id(child.record.payload), []).append(child)
@@ -353,8 +362,9 @@ def section_history(
         total_ranges = 0
         for record in range_records:
             checkpoint()
-            if len(record.payload) % 12:
+            if not record.payload or len(record.payload) % 12:
                 raise UnsupportedHistory("invalid range-tag length")
+            markers: list[dict[str, int]] = []
             decoded: list[dict[str, object]] = []
             annotation: dict[str, object] = {
                 "type": "revision",
@@ -364,14 +374,20 @@ def section_history(
                 "source_ref": record.context,
                 "record_tag": record.tag,
                 "payload_hex": "",
-                "ranges": decoded,
+                "ranges": [],
             }
-            reserve(
-                len(json.dumps(annotation).encode("utf-8")) + 2 * len(record.payload)
-            )
-            annotation["payload_hex"] = record.payload.hex()
             for start, end, tag in struct.iter_unpack("<III", record.payload):
                 checkpoint()
+                total_ranges += 1
+                marker = ordinary_range(start, end, tag)
+                if marker is not None:
+                    if start >= end or start not in boundaries or end not in boundaries:
+                        raise UnsupportedHistory(
+                            f"{record.context}: invalid paragraph range"
+                        )
+                    reserve(len(json.dumps(marker)) + (2 if markers else 0))
+                    markers.append(marker)
+                    continue
                 kind, identifier = tag >> 24, str(tag & 0xFFFFFF)
                 change = changes.get(identifier)
                 character_end = (
@@ -414,7 +430,6 @@ def section_history(
                         f"change {identifier} range [{start}, {end}) has an invalid "
                         f"boundary or control in a {position}-unit paragraph"
                     )
-                total_ranges += 1
                 if not unassigned_end:
                     result.change_ids.add(identifier)
                 decoded_range: dict[str, object] = {
@@ -473,7 +488,26 @@ def section_history(
                 ranges.append(value)
                 events.setdefault(start, []).append((index, True))
                 events.setdefault(end, []).append((index, False))
-            result.annotations.append(annotation)
+            if decoded:
+                reserve(
+                    len(json.dumps(annotation).encode("utf-8"))
+                    + 2 * len(record.payload)
+                )
+                annotation["ranges"] = decoded
+                annotation["payload_hex"] = record.payload.hex()
+                result.annotations.append(annotation)
+            if markers:
+                ordinary = {
+                    "type": "paragraph_range",
+                    "record_offset": record.offset,
+                    "source": record.stream,
+                    "source_ref": record.context,
+                    "paragraph_ref": node.record.context,
+                    "ranges": [],
+                }
+                reserve(len(json.dumps(ordinary).encode("utf-8")))
+                ordinary["ranges"] = markers
+                result.annotations.append(ordinary)
         declared = struct.unpack_from("<H", node.record.payload, 14)[0]
         if declared != total_ranges:
             raise UnsupportedHistory("range-tag count mismatch")
@@ -535,7 +569,7 @@ def section_history(
                     result.objects[candidates[ordinal].record.context] = token_revision
         if wholly_deleted:
             deleted_paragraphs.add(node.record.context)
-    if not any(item["ranges"] for item in result.annotations):
+    if not any(item["type"] == "revision" for item in result.annotations):
         raise UnsupportedHistory("no verified revision ranges")
     expected_merged: set[str] = set()
     optional_merged: set[str] = set()

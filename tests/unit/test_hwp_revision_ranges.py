@@ -9,6 +9,8 @@ import pytest
 
 import openhanji
 from tests.helpers.hwp_fixtures import (
+    anchor,
+    control,
     make_hwp,
     numbering,
     paragraph,
@@ -38,10 +40,21 @@ def tracked_document(
 
 
 def test_native_section_history_preserves_source_and_projects_views(tmp_path):
-    path = tracked_document(tmp_path, author_tail=struct.pack("<II", 1, 0))
+    path = tracked_document(
+        tmp_path,
+        author_tail=struct.pack("<II", 1, 0),
+        ranges=[(0, 3, 0x11000001), (0, 6, 0x0200FFFF), (3, 6, 0x10000002), (5, 6, 0)],
+    )
     original = path.read_bytes()
     doc = openhanji.open(path, strict=True)
     author = next(a for a in doc.sections[0].annotations if a.get("record_tag") == 97)
+    ordinary = next(
+        a for a in doc.sections[0].annotations if a["type"] == "paragraph_range"
+    )
+    assert ordinary["ranges"] == [
+        {"start": 0, "end": 6, "kind": 2, "data": 65535},
+        {"start": 5, "end": 6, "kind": 0, "data": 0},
+    ]
     assert author["revision_metadata"]["mark"] is True
     assert author["revision_metadata"]["decoded_prefix_bytes"] == 24
     before = doc.to_json(schema_version=2)
@@ -610,6 +623,39 @@ def test_owned_formatting_history_preserves_neighbor_properties(
     assert path.read_bytes() == original
 
 
+@pytest.mark.parametrize("start", [2, 3])
+def test_original_character_shape_requires_disjoint_text_changes(tmp_path, start):
+    chars = b"".join(
+        record(21, bytes(42) + struct.pack("<iI", 1000, flags) + bytes(24))
+        for flags in (0, 2)
+    )
+    change = record(
+        96, struct.pack("<I5HHHIII", 18, 2026, 12, 15, 4, 21, 1, 0, 4, 0, 0)
+    )
+    deletion = record(96, struct.pack("<I5HHHII", 17, 2026, 12, 15, 4, 22, 1, 0, 0, 1))
+    author = record(
+        97,
+        struct.pack("<I", 6) + "Author".encode("utf-16le") + struct.pack("<II", 1, 0),
+    )
+    source = bytearray(paragraph("Old title\r", runs=[(0, 1)]))
+    struct.pack_into("<H", source, 4 + 14, 2)
+    source += record(70, struct.pack("<6I", 0, 3, 0x11000002, start, 9, 0x12000001), 1)
+    path = make_hwp(
+        tmp_path / "title.hwp",
+        body={0: paragraph(" title\r")},
+        docinfo=chars + change + deletion + author,
+        flags=1 << 14,
+        assets={"ViewText/Section0": raw_deflate(bytes(source))},
+    )
+    doc = openhanji.open(path)
+    original = doc._revision_projection("original").paragraphs[0]
+    assert doc.to_text() == " title"
+    assert doc.to_text(revision_view="original") == "Old title"
+    assert all(run.bold for run in doc.paragraphs[0].runs)
+    assert original.runs[0].bold
+    assert original.runs[-1].bold is (start == 2)
+
+
 @pytest.mark.parametrize(
     "kind,second_shape",
     [(18, 1), (18, 2), (18, 3), (18, 4), (19, 1), (19, 2), (19, 3), (19, 4)],
@@ -760,13 +806,14 @@ def test_native_merged_flag_requires_a_same_owner_deleted_terminator(tmp_path):
     )
 
 
-def test_native_range_metadata_limit_precedes_unbounded_range_materialization():
+@pytest.mark.parametrize("tag", [0x11000001, 0x020000FF])
+def test_native_range_metadata_limit_precedes_unbounded_range_materialization(tag):
     from openhanji.parsers.hwp import tree
     from openhanji.parsers.hwp_records import Limits, records
     from openhanji.parsers.hwp_revisions import section_history
 
     raw = range_paragraph(
-        "x" * 2000 + "\r", [(i, i + 1, 0x11000001) for i in range(2000)]
+        "x" * 2000 + "\r", [(i, i + 1, tag) for i in range(2000)]
     )
     roots = tree(list(records(raw, "ViewText/Section0")))
     definitions = [
@@ -867,7 +914,9 @@ def test_native_range_reservations_equal_retained_metadata_without_double_charge
     roots = tree(
         list(
             records(
-                range_paragraph("abc\r", [(0, 2, 0x11000001), (1, 3, 0x11000001)]),
+                range_paragraph(
+                    "abc\r", [(0, 2, 0x11000001), (1, 3, 0x11000001), (0, 3, 0)]
+                ),
                 "ViewText/Section0",
             )
         )
@@ -923,3 +972,51 @@ def test_native_revision_projection_is_independent_of_range_record_order(tmp_pat
             assert doc.to_markdown(revision_view=view) == text
         assert doc.to_json(schema_version=2) == before
         assert path.read_bytes() == original_bytes
+
+
+@pytest.mark.parametrize("kind", [0, 2, 255])
+def test_paragraph_ranges_preserve_source_offsets_and_data(tmp_path, kind):
+    body = bytearray(paragraph("text\r"))
+    struct.pack_into("<H", body, 4 + 14, 1)
+    value = 0xE5FFFF if kind else 0
+    body += record(70, struct.pack("<III", 1, 4, kind << 24 | value), 1)
+
+    shape = struct.pack("<I", 2 << 23) + bytes(26) + struct.pack("<H", 1) + bytes(22)
+    info = record(23, numbering()) + record(25, shape)
+    path = make_hwp(
+        tmp_path / "range.hwp", docinfo=info, body={0: body + paragraph("more\r")}
+    )
+    doc = openhanji.open(path)
+    assert doc.to_text() == "text\nmore"
+    ranges = [a for a in doc.sections[0].annotations if a["type"] == "paragraph_range"]
+    if kind == 255:
+        assert doc.to_text(numbering="source") == "text\nmore"
+        assert doc.report.status == "partial" and not ranges
+    else:
+        assert doc.report.status == "complete"
+        assert doc.to_text(numbering="source") == "1. text\n2. more"
+        assert ranges[0]["ranges"] == [
+            {"start": 1, "end": 4, "kind": kind, "data": value}
+        ]
+
+
+@pytest.mark.parametrize("case", ["missing", "surrogate", "control"])
+def test_invalid_paragraph_range_preserves_text(tmp_path, case):
+    text = "😀text" if case == "surrogate" else "text"
+    prefix = anchor("cold", 2) if case == "control" else b""
+    body = bytearray(paragraph(prefix + (text + "\r").encode("utf-16le")))
+    struct.pack_into("<H", body, 4 + 14, 1)
+    if case != "missing":
+        start, end = (0, 7) if prefix else (1, 4)
+        body += record(70, struct.pack("<III", start, end, 0x0200FFFF), 1)
+    if prefix:
+        body += record(71, control("cold") + bytes(16), 1)
+    path = make_hwp(tmp_path / "invalid.hwp", body={0: body})
+    doc = openhanji.open(path)
+    assert doc.to_text() == text
+    assert doc.report.status == "partial"
+    assert not any(a["type"] == "paragraph_range" for a in doc.sections[0].annotations)
+    with pytest.raises(
+        openhanji.UnknownRecordError, match="unsupported paragraph range"
+    ):
+        openhanji.open(path, strict=True)

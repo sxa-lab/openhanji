@@ -67,6 +67,7 @@ from openhanji.parsers.hwp_records import (
     composed_text,
     control_id,
     decompress,
+    ordinary_range,
     records,
     text_tokens,
 )
@@ -336,31 +337,7 @@ class HwpParser(BaseParser):
                             cancelled=self._poll_cancellation,
                         )
 
-                    def reserve_numbering(item: dict[str, object]) -> None:
-                        ctx.total_bytes += len(json.dumps(item).encode("utf-8"))
-                        if ctx.total_bytes > self.limits.document_bytes:
-                            raise NotSupportedError("HWP numbering metadata byte limit")
-
-                    section.annotations.extend(
-                        numbering_state.section(
-                            roots,
-                            name,
-                            context_complete=(
-                                section_indices is None
-                                or all(
-                                    previous in section_indices
-                                    for previous in range(index)
-                                )
-                            ),
-                            revision_context=bool(flags & (1 << 14)),
-                            reserve=reserve_numbering,
-                            formatting_history=ctx.history.preserves_numbering(
-                                roots,
-                                ctx.info,
-                                lambda: check_cancelled(self._poll_cancellation)
-                            ),
-                        )
-                    )
+                    numbering_index = len(section.annotations)
                     if not definitions_emitted:
                         section.annotations.extend(ctx.info.annotations)
                         definitions_emitted = True
@@ -386,6 +363,36 @@ class HwpParser(BaseParser):
                         ctx.unsupported(
                             name, "unterminated field span at section boundary"
                         )
+
+                    def reserve_numbering(item: dict[str, object]) -> None:
+                        ctx.reserve_metadata(
+                            len(json.dumps(item).encode("utf-8")),
+                            "HWP numbering metadata byte limit",
+                        )
+
+                    labels = numbering_state.section(
+                        roots,
+                        name,
+                        context_complete=(
+                            section_indices is None
+                            or all(
+                                previous in section_indices for previous in range(index)
+                            )
+                        ),
+                        revision_context=tracked,
+                        reserve=reserve_numbering,
+                        ordinary_ranges={
+                            str(item["source_ref"])
+                            for item in section.annotations
+                            if item.get("type") == "paragraph_range"
+                        },
+                        formatting_history=ctx.history.preserves_numbering(
+                            roots,
+                            ctx.info,
+                            lambda: check_cancelled(self._poll_cancellation),
+                        ),
+                    )
+                    section.annotations[numbering_index:numbering_index] = labels
                     ctx.comments.finish(section, memo_relations)
                     unresolved = ctx.history.finish_formatting_history(
                         (
@@ -554,6 +561,7 @@ class Context:
         spans: list[tuple[int, int]] = []
         tokens: list[TextToken] = []
         source_position = 0
+        ranges: list[Node] = []
         controls: dict[str, list[Node]] = {}
         for child in node.children:
             if id(child) in self.comments.nodes:
@@ -592,8 +600,8 @@ class Context:
                     if memo_number(command, reader.data[reader.pos :]) is not None:
                         name = "%%me"
                 controls.setdefault(name, []).append(child)
-            elif tag == 70 and node.record.context in self.history.paragraphs:
-                continue
+            elif tag == 70:
+                ranges.append(child)
             elif tag not in (68, 69):
                 self.unsupported(
                     child.record.context,
@@ -604,6 +612,15 @@ class Context:
             raise CorruptedFileError(
                 f"{node.record.context}: paragraph text count mismatch"
             )
+        count = struct.unpack_from("<H", header, 14)[0]
+        if (count or ranges) and node.record.context not in self.history.paragraphs:
+            if len(ranges) != 1 or not self.paragraph_ranges(
+                section, node, ranges[0], count, declared, tokens
+            ):
+                self.unsupported(
+                    ranges[0].record.context if ranges else node.record.context,
+                    "unsupported paragraph range",
+                )
         if source_position > self.parser.limits.text_units:
             raise NotSupportedError(f"{node.record.context}: paragraph text unit limit")
         blocks: list[Block] = []
@@ -1300,9 +1317,13 @@ class Context:
         found = self.history.formatting.get(node.record.context)
         if found is None:
             return None
-        if self.history.paragraphs.get(node.record.context):
-            return None
         start, end, descriptor = found
+        changes = self.history.paragraphs.get(node.record.context, [])
+        if changes and (
+            descriptor["kind_raw"] != 18
+            or any(left < end and start < right for left, right, _ in changes)
+        ):
+            return None
         if node.record.level != 0 and not owned_formatting_history:
             return None
         original_ref = int(str(descriptor["original_shape_id"]))
@@ -1479,6 +1500,47 @@ class Context:
         index = self.block_index
         self.block_index += 1
         return index
+
+    def paragraph_ranges(
+        self,
+        section: Section,
+        owner: Node,
+        child: Node,
+        count: int,
+        units: int,
+        tokens: list[TextToken],
+    ) -> bool:
+        record = child.record
+        if child.children or not count or len(record.payload) != count * 12:
+            return False
+        boundaries = bytearray(units + 1)
+        boundaries[0] = boundaries[units] = 1
+        for token in tokens:
+            boundaries[token.position] = 1
+        ranges: list[dict[str, int]] = []
+        for start, end, tag in struct.iter_unpack("<III", record.payload):
+            if len(ranges) % 1024 == 0:
+                check_cancelled(self.parser._poll_cancellation)
+            marker = ordinary_range(start, end, tag)
+            if (
+                marker is None
+                or not start < end <= units
+                or not boundaries[start]
+                or not boundaries[end]
+            ):
+                return False
+            ranges.append(marker)
+        self.annotate(
+            section,
+            {
+                "type": "paragraph_range",
+                "source": section.source_path,
+                "source_ref": record.context,
+                "paragraph_ref": owner.record.context,
+                "ranges": ranges,
+            },
+        )
+        return True
 
     def annotate(self, section: Section, item: dict[str, object]) -> None:
         self.reserve_metadata(

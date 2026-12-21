@@ -206,6 +206,12 @@ def text_tokens(
     return result
 
 
+def ordinary_range(start: int, end: int, tag: int) -> dict[str, int] | None:
+    if tag != 0 and tag >> 24 != 2:
+        return None
+    return {"start": start, "end": end, "kind": tag >> 24, "data": tag & 0xFFFFFF}
+
+
 def composed_text(record: Record) -> tuple[str, dict[str, object]] | None:
     reader = Reader(record.payload, record.context)
     reader.take(4)

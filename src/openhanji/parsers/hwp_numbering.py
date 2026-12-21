@@ -41,6 +41,7 @@ class HwpNumberingState(NumberingCounters):
         revision_context: bool,
         reserve: Callable[[dict[str, object]], None],
         formatting_history: bool = False,
+        ordinary_ranges: set[str] | frozenset[str] = frozenset(),
     ) -> list[dict[str, object]]:
         if not self.info.numberings:
             return []
@@ -87,7 +88,11 @@ class HwpNumberingState(NumberingCounters):
                 reader = Reader(record.payload, record.context)
                 reader.take(18)
                 outline_ids.append(reader.number("H"))
-            if record.tag == 70 and not formatting_history:
+            if (
+                record.tag == 70
+                and not formatting_history
+                and record.context not in ordinary_ranges
+            ):
                 self.revision_context = True
             pending.extend((child, owner) for child in reversed(node.children))
         outline_id = outline_ids[0] if len(outline_ids) == 1 else None
