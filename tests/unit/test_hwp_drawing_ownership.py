@@ -642,3 +642,33 @@ def test_native_drawing_text_list_checkpoint_error_retains_identity(tmp_path):
     with pytest.raises(RuntimeError) as caught:
         drawing_text_list(node, stop)
     assert caught.value is failure
+
+
+@pytest.mark.parametrize("caption", [None, "Source caption"])
+def test_picture_description_is_independent_of_caption(tmp_path, caption):
+    from tests.helpers.hwp_fixtures import control, record, string
+
+    common = control("gso ") + bytes(40) + string("Object description")
+    body = paragraph(anchor("gso ") + b"\r\0") + record(71, common, 1)
+    image = bytearray(78)
+    image[71] = 1
+    children = record(85, bytes(image), 3) + record(87, bytes(6), 3)
+    body += shape_component("$pic", children, root=True)
+    if caption:
+        body += paragraph(caption + "\r", 2)
+    path = make_hwp(
+        tmp_path / "picture.hwp",
+        body={0: body},
+        docinfo=bindata(),
+        assets={"BinData/BIN0001.png": b""},
+    )
+    doc = HwpParser(strict=True).parse(path)
+    picture = next(doc.iter_images())
+    assert picture.caption == caption
+    assert doc.to_text() == (caption or "")
+    assert "Object description" not in doc.to_markdown()
+    metadata = next(
+        a for a in doc.sections[0].annotations if a["type"] == "image_description"
+    )
+    assert metadata["image_ref"] == picture.source_ref
+    assert metadata["description"] == "Object description"

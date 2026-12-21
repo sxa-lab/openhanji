@@ -39,7 +39,12 @@ from openhanji.exceptions import (
 )
 from openhanji.parsers.base import BaseParser
 from openhanji.parsers.comments import resolve_threads
-from openhanji.parsers.fields import hyperlink_command_target, native_field_name
+from openhanji.parsers.fields import (
+    checkbox_properties,
+    control_parameters,
+    hyperlink_command_target,
+    native_field_name,
+)
 from openhanji.parsers.hwp_charts import read_chart
 from openhanji.parsers.hwp_comments import NativeComments, memo_number
 from openhanji.parsers.hwp_distribution import decode_distribution
@@ -58,6 +63,7 @@ from openhanji.parsers.hwp_records import (
     Record,
     TextToken,
     check_cancelled,
+    composed_text,
     control_id,
     decompress,
     records,
@@ -90,6 +96,37 @@ class FieldState:
 class Node:
     record: Record
     children: list[Node] = field(default_factory=list)
+
+
+def empty_master_page(header: Node, paragraph: Node) -> dict[str, int] | None:
+    data = header.record.payload
+    if (
+        header.children
+        or len(data) != 34
+        or data[:8] != b"\x01" + bytes(7)
+        or any(data[18:])
+    ):
+        return None
+    para = paragraph.record
+    if (
+        para.tag != 66
+        or len(para.payload) != 22
+        or para.payload[:4] != struct.pack("<I", 0x80000001)
+        or struct.unpack_from("<3H", para.payload, 12) != (1, 0, 1)
+    ):
+        return None
+    if len(paragraph.children) != 2 or any(c.children for c in paragraph.children):
+        return None
+    layout = [(c.record.tag, len(c.record.payload)) for c in paragraph.children]
+    if layout != [(68, 8), (69, 36)]:
+        return None
+    width, height, text_mask, number_mask = struct.unpack_from("<IIBB", data, 8)
+    return {
+        "width": width,
+        "height": height,
+        "text_mask": text_mask,
+        "number_mask": number_mask,
+    }
 
 
 def tree(
@@ -809,6 +846,26 @@ class Context:
                             field_stack[-1], ctrl, section, self.paragraph
                         )
                     )
+                elif name == "form" and token.code == 11:
+                    append_run(self.form_control(ctrl))
+                elif name == "tcps" and token.code == 23 and not ctrl.children:
+                    composed = composed_text(ctrl.record)
+                    if composed is None:
+                        self.unsupported(
+                            ctrl.record.context, "unsupported composed text"
+                        )
+                        append_run(self.raw_control(ctrl, name))
+                    else:
+                        text, properties = composed
+                        ref = spans[span_index][1] if span_index >= 0 else None
+                        run = self.formatted_run(text, ref, node.record.context)
+                        self.reserve_metadata(
+                            len(json.dumps(properties)),
+                            "HWP composition metadata byte limit",
+                        )
+                        run.semantic = properties
+                        run.href = field_stack[-1].href if field_stack else None
+                        append_run(run)
                 elif name == "atno":
                     number = self.automatic_number(ctrl)
                     if number:
@@ -823,13 +880,23 @@ class Context:
                     "bokm",
                     "idxm",
                 }:
-                    self.check_layout_control(ctrl)
+                    self.check_layout_control(ctrl, section)
                 else:
                     self.unsupported(
                         ctrl.record.context,
                         f"unsupported control {name!r}; subtree skipped",
                     )
                     append_run(self.raw_control(ctrl, name))
+            elif token.code == 8 and token.control == "Mtit":
+                mark: dict[str, object] = {
+                    "type": "title_mark",
+                    "source": node.record.context,
+                    "offset": token.position,
+                }
+                self.reserve_metadata(
+                    len(json.dumps(mark)), "HWP title mark byte limit"
+                )
+                append_run(Run(text="", semantic=mark))
             elif token.code is not None and token.code not in {
                 0,
                 4,
@@ -872,7 +939,7 @@ class Context:
                     "bokm",
                     "idxm",
                 }:
-                    self.check_layout_control(ctrl)
+                    self.check_layout_control(ctrl, section)
                 elif name in {"head", "foot"}:
                     destination = section.headers if name == "head" else section.footers
                     destination.extend(self.control_paragraphs(ctrl, section))
@@ -929,6 +996,31 @@ class Context:
             )
             pending.extend(reversed(current.children))
         return result
+
+    def form_control(self, node: Node) -> Run:
+        if (
+            len(node.record.payload) == 46
+            and len(node.children) == 1
+            and not node.children[0].children
+        ):
+            record = node.children[0].record
+            if record.tag == 91:
+                props = checkbox_properties(record.payload, record.context)
+                if props is not None:
+                    button = props["ButtonSet"]
+                    assert isinstance(button, dict)
+                    semantic: dict[str, object] = {
+                        "type": "checkbox",
+                        "source": record.context,
+                        "properties": props,
+                        "records": self.raw_records(node),
+                    }
+                    self.reserve_metadata(
+                        len(json.dumps(semantic)), "HWP form metadata byte limit"
+                    )
+                    return Run(text=button["Caption"], semantic=semantic)
+        self.unsupported(node.record.context, "unsupported form control")
+        return self.raw_control(node, "form")
 
     def raw_control(self, node: Node, name: str) -> Run:
         return Run(
@@ -1326,8 +1418,69 @@ class Context:
         self.block_index += 1
         return index
 
-    def check_layout_control(self, node: Node) -> None:
-        for child in node.children:
+    def annotate(self, section: Section, item: dict[str, object]) -> None:
+        self.reserve_metadata(
+            len(json.dumps(item).encode("utf-8")), "HWP annotation byte limit"
+        )
+        section.annotations.append(item)
+
+    def control_data(self, section: Section, owner: Node, child: Node) -> bool:
+        record = child.record
+        if child.children or len(record.payload) > 65536:
+            return False
+        name = control_id(owner.record.payload)
+        if owner.record.tag == 71 and name not in {"secd", "bokm", "gso "}:
+            return False
+        item: dict[str, object] = {
+            "type": "control_data",
+            "control_ref": owner.record.context,
+            "source_ref": record.context,
+            "source": section.source_path,
+            "payload_hex": record.payload.hex(),
+        }
+        if name == "bokm":
+            bookmark = native_field_name(record.payload, record.context)
+            if bookmark is None:
+                return False
+            item["name"] = bookmark
+        else:
+            params = control_parameters(record.payload, record.context)
+            if params is None or (
+                params["id"] != 0x021B and record.payload != bytes(6)
+            ):
+                return False
+            item["parameters"] = params
+        self.annotate(section, item)
+        return True
+
+    def check_layout_control(self, node: Node, section: Section) -> None:
+        skip = -1
+        for index, child in enumerate(node.children):
+            if index == skip:
+                continue
+            if child.record.tag == 87 and self.control_data(section, node, child):
+                continue
+            if (
+                child.record.tag == 72
+                and control_id(node.record.payload) == "secd"
+                and index + 1 < len(node.children)
+            ):
+                para = node.children[index + 1]
+                page = empty_master_page(child, para)
+                if page is not None:
+                    skip = index + 1
+                    self.annotate(
+                        section,
+                        {
+                            "type": "master_page",
+                            "source": section.source_path,
+                            "source_ref": child.record.context,
+                            "control_ref": node.record.context,
+                            **page,
+                            "records": self.raw_records(para),
+                        },
+                    )
+                    continue
             if child.record.tag not in {73, 74, 75}:
                 self.unsupported(
                     child.record.context,
@@ -1527,6 +1680,8 @@ class Context:
         captions: list[Block] = []
         fields: list[FieldState] = []
         for child in node.children:
+            if child.record.tag == 87 and self.control_data(section, node, child):
+                continue
             if child.record.tag == 76:
                 blocks.extend(
                     self.drawing_component(child, section, (width, height), root=True)
@@ -1549,9 +1704,18 @@ class Context:
         # text belongs to its own member and never becomes an image caption.
         if len(blocks) == 1 and isinstance(blocks[0], ImageRef):
             blocks[0].caption_blocks = captions
-            blocks[0].caption = (
-                self.caption_text(captions, node.record.context) or description or None
-            )
+            blocks[0].caption = self.caption_text(captions, node.record.context)
+            if description:
+                self.annotate(
+                    section,
+                    {
+                        "type": "image_description",
+                        "source": section.source_path,
+                        "source_ref": node.record.context,
+                        "image_ref": blocks[0].source_ref,
+                        "description": description,
+                    },
+                )
         elif len(blocks) == 1 and isinstance(blocks[0], Chart):
             chart = blocks[0]
             chart.caption_blocks = captions
@@ -1769,6 +1933,8 @@ class Context:
         pictures = 0
         for child in node.children:
             tag = child.record.tag
+            if tag == 87 and self.control_data(section, node, child):
+                continue
             if name == "$con" and tag == 76:
                 blocks.extend(self.drawing_component(child, section, size))
             elif name == "$pic" and tag == 85:

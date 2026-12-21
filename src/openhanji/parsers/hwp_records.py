@@ -190,6 +190,8 @@ def text_tokens(
                 code, ""
             )
             ctrl = control_id(data[offset + 2 : offset + 6]) if units == 8 else None
+            if code == 8 and data[offset + 6 : offset + 14] != bytes(8):
+                ctrl = None
             comment_number = (
                 struct.unpack_from("<I", data, offset + 10)[0]
                 if code == 4 and ctrl == "\x00%me"
@@ -202,3 +204,23 @@ def text_tokens(
             result.append(TextToken(text, position, units))
         offset += units * 2
     return result
+
+
+def composed_text(record: Record) -> tuple[str, dict[str, object]] | None:
+    reader = Reader(record.payload, record.context)
+    reader.take(4)
+    try:
+        text = reader.string()
+        info: dict[str, object] = {"type": "composed_text", "source": record.context}
+        if reader.pos != len(record.payload):
+            info["border_type"] = reader.number("B")
+            info["inner_size"] = reader.number("b")
+            info["spread"] = reader.number("B")
+            info["character_shape_ids"] = [
+                reader.number("I") for _ in range(reader.number("B"))
+            ]
+    except CorruptedFileError:
+        return None
+    if not text or reader.pos != len(record.payload):
+        return None
+    return text, info

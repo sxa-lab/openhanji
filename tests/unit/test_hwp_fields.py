@@ -311,3 +311,48 @@ def test_uninterpreted_hyperlink_commands_preserve_display_text(tmp_path, instru
     assert all(r.href is None for r in doc.paragraphs[0].runs)
     assert doc.report.status == "partial"
     assert semantics(doc)[0]["instruction"] == instruction
+
+
+def test_bookmark_control_data_stays_with_its_owner(tmp_path):
+    body = paragraph(anchor("bokm", 22) * 2 + b"\r\0")
+    expected = []
+    for name in ("Chapter", "Index"):
+        data = struct.pack("<HhHHH", 0x021B, 1, 0, 0x4000, 1) + string(name)
+        owner = f"BodyText/Section0, offset {len(body)}, tag 71"
+        body += record(71, control("bokm"), 1)
+        source = f"BodyText/Section0, offset {len(body)}, tag 87"
+        body += record(87, data, 2)
+        expected.append((name, owner, source))
+    doc = openhanji.open(
+        make_hwp(tmp_path / "bookmark.hwp", body={0: body}), strict=True
+    )
+    exported = json.loads(doc.to_json(schema_version=2))["sections"][0]
+    for annotations in (doc.sections[0].annotations, exported["annotations"]):
+        assert [
+            (a["name"], a["control_ref"], a["source_ref"])
+            for a in annotations
+            if a["type"] == "control_data"
+        ] == expected
+
+
+def test_nested_control_parameters_require_complete_typed_values():
+    from openhanji.parsers.fields import control_parameters
+
+    outer = struct.pack("<HhHHH", 0x021B, 1, 0, 0x3003, 0x8000)
+    inner = struct.pack("<HhHHHI", 0x3003, 1, 0, 0x7001, 9, 1)
+    data = outer + inner
+    params = control_parameters(data, "control")
+    assert params["items"][0]["value"]["items"] == [
+        {"id": 0x7001, "type": 9, "value": 1}
+    ]
+    array = struct.pack("<HhHHHhH", 0x3003, 1, 0, 0x7001, 0x8001, 2, 7)
+    data = outer + array + struct.pack("<HiHi", 5, -1, 5, 3)
+    params = control_parameters(data, "control")
+    assert params["items"][0]["value"]["items"][0]["value"] == {
+        "id": 7,
+        "type": 5,
+        "values": [-1, 3],
+    }
+    wrong_type = data[:-6] + struct.pack("<Hi", 9, 3)
+    for invalid in (data[:-1], data + b"\0", wrong_type, outer * 3 + inner):
+        assert control_parameters(invalid, "control") is None

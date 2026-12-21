@@ -191,3 +191,84 @@ def test_native_number_labels_share_paragraph_text_budget(tmp_path):
         openhanji.NotSupportedError, match="paragraph rendered text unit limit"
     ):
         openhanji.open(path, options=options)
+
+
+@pytest.mark.parametrize(
+    "suffix", [b"", struct.pack("<BbBBII", 1, -3, 0, 2, 1, 0xFFFFFFFF)]
+)
+def test_composed_character_and_title_mark_keep_text_order(tmp_path, suffix):
+    text = anchor("Mtit", 8) + anchor("tcps", 23) + " Title\r".encode("utf-16le")
+    body = paragraph(text) + record(71, control("tcps") + string("①") + suffix, 1)
+    doc = openhanji.open(make_hwp(tmp_path / "title.hwp", body={0: body}), strict=True)
+    assert doc.to_text() == doc.to_markdown() == "① Title"
+    runs = doc.sections[0].blocks[0].runs
+    assert runs[0].semantic["type"] == "title_mark"
+    assert runs[1].text == "①"
+    if suffix:
+        assert runs[1].semantic["character_shape_ids"] == [1, 0xFFFFFFFF]
+        assert runs[1].semantic["inner_size"] == -3
+
+
+def test_incomplete_composition_retains_raw_control(tmp_path):
+    data = control("tcps") + string("x") + bytes([1, 0, 0, 1])
+    body = paragraph(anchor("tcps", 23)) + record(71, data, 1)
+    doc = openhanji.open(make_hwp(tmp_path / "compose.hwp", body={0: body}))
+    assert doc.report.status == "partial"
+    assert (
+        doc.sections[0].blocks[0].runs[0].semantic["records"][0]["payload_hex"]
+        == data.hex()
+    )
+
+
+@pytest.mark.parametrize(
+    "caption, length", [("Read now", 8), ("읽기 📖 확인", 8), ("📖", 1)]
+)
+def test_checkbox_preserves_caption_and_value(tmp_path, caption, length):
+    def units(text):
+        return len(text.encode("utf-16le")) // 2
+
+    button = f"Caption:wstring:{length}:{caption} Value:int:1 TriState:bool:0 "
+    properties = f"ButtonSet:set:{units(button)}:{button} "
+    payload = (
+        control("+cbt") * 2 + struct.pack("<I", units(properties)) + string(properties)
+    )
+    body = paragraph(anchor("form") + b"\r\0") + record(
+        71, control("form") + bytes(42), 1
+    )
+    path = make_hwp(tmp_path / "checkbox.hwp", body={0: body + record(91, payload, 2)})
+    doc = openhanji.open(path)
+    run = doc.sections[0].blocks[0].runs[0]
+    assert run.semantic["records"][1]["payload_hex"] == payload.hex()
+    if length != units(caption):
+        assert doc.report.status == "partial"
+        assert doc.to_text() == ""
+    else:
+        assert doc.report.status == "complete"
+        assert doc.to_text() == caption
+        assert run.semantic["properties"]["ButtonSet"]["Value"] == 1
+
+
+@pytest.mark.parametrize("counts", [(1, 0, 1), (0, 0, 1), (1, 1, 1), (1, 0, 0), None])
+def test_master_page_does_not_absorb_body_content(tmp_path, counts):
+    body = paragraph(anchor("secd", 2) + "body\r".encode("utf-16le"))
+    body += record(71, control("secd") + bytes(20), 1)
+    body += record(72, struct.pack("<IIIIBB", 1, 0, 50000, 72000, 0, 0) + bytes(16), 2)
+    if counts is None:
+        body += paragraph("master\r", level=2)
+    else:
+        body += record(66, struct.pack("<I8x3H4x", 0x80000001, *counts), 2)
+        body += record(68, bytes(8), 3) + record(69, bytes(36), 3)
+    path = make_hwp(tmp_path / "master.hwp", body={0: body})
+    doc = openhanji.open(path)
+    assert doc.to_text() == "body"
+    if counts != (1, 0, 1):
+        assert doc.report.status == "partial"
+        assert not any(a["type"] == "master_page" for a in doc.sections[0].annotations)
+        with pytest.raises(openhanji.UnknownRecordError):
+            openhanji.open(path, strict=True)
+    else:
+        assert doc.report.status == "complete"
+        master = next(
+            a for a in doc.sections[0].annotations if a["type"] == "master_page"
+        )
+        assert (master["width"], master["height"]) == (50000, 72000)
