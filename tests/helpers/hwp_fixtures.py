@@ -220,6 +220,23 @@ def string(value):
     )
 
 
+def numbering(version=0x05000302):
+    heads = b"".join(
+        struct.pack("<IhhI", 0, 0, 0, 0xFFFFFFFF) + string(f"^{level + 1}.")
+        for level in range(7)
+    )
+    result = heads + struct.pack("<H", 1)
+    if version >= 0x05000205:
+        result += struct.pack("<7I", *range(1, 8))
+    if version >= 0x05010000:
+        result += b"".join(
+            struct.pack("<IhhI", 0, 0, 0, 0xFFFFFFFF) + string(f"^{level + 8}.")
+            for level in range(3)
+        )
+        result += struct.pack("<3I", 8, 9, 10)
+    return result
+
+
 def formatting_docinfo():
     # One Hangul font, one Latin font; two character shapes and three paragraph shapes.
     mapping = [0, 1, 1, 0, 0, 0, 0, 0, 0, 2, 0, 0, 1, 3, 2, 0, 0, 0]

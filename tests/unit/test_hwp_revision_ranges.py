@@ -8,7 +8,13 @@ import jsonschema
 import pytest
 
 import openhanji
-from tests.helpers.hwp_fixtures import make_hwp, paragraph, raw_deflate, record
+from tests.helpers.hwp_fixtures import (
+    make_hwp,
+    numbering,
+    paragraph,
+    raw_deflate,
+    record,
+)
 
 
 def tracked_document(tmp_path, *, ranges=None, history="oldnew\r", body="new\r"):
@@ -431,8 +437,6 @@ def test_native_formatting_ranges_are_retained_without_applying_history(tmp_path
 def test_native_stored_formatting_history_keeps_source_and_original_views(
     tmp_path, kind, alignment, paragraph_end, previous_alignment, shared_change, flags
 ):
-    from tests.unit.test_hwp_docinfo import numbering
-
     chars = b"".join(
         record(21, bytes(42) + struct.pack("<iI", 1000, flags) + bytes(24))
         for flags in (0, flags)
@@ -587,8 +591,6 @@ def test_owned_formatting_history_preserves_neighbor_properties(
 def test_shared_history_validates_character_and_paragraph_shapes(
     tmp_path, kind, second_shape
 ):
-    from tests.unit.test_hwp_docinfo import numbering
-
     chars = b"".join(
         record(21, bytes(42) + struct.pack("<iI", 1000, flags) + bytes(24))
         for flags in (0, 1, 2, 3)

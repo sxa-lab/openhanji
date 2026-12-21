@@ -1,6 +1,7 @@
 import pytest
 
 from openhanji import Document, Paragraph, ParagraphStyle, Run, Section
+from tests.helpers.hwp_fixtures import numbering
 
 
 def document(status="resolved", revision=False):
@@ -253,7 +254,6 @@ def test_empty_numbered_table_parent_has_a_source_owner_and_label(
 
     import openhanji
     from tests.helpers.hwp_fixtures import anchor, make_hwp, paragraph, record, table
-    from tests.unit.test_hwp_docinfo import numbering
 
     if format_name == "hwp":
         shape = (
@@ -631,7 +631,6 @@ def test_added_numbering_original_view_restores_plain_paragraph(
 
     import openhanji
     from tests.helpers.hwp_fixtures import make_hwp, paragraph, raw_deflate, record
-    from tests.unit.test_hwp_docinfo import numbering
     from tests.unit.test_rich_document import SCHEMA
 
     if format_name == "hwp":

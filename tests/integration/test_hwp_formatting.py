@@ -2,7 +2,13 @@ import pytest
 
 import openhanji
 from openhanji.document import ParagraphStyle
-from tests.helpers.hwp_fixtures import anchor, formatting_docinfo, make_hwp, paragraph
+from tests.helpers.hwp_fixtures import (
+    anchor,
+    formatting_docinfo,
+    make_hwp,
+    numbering,
+    paragraph,
+)
 
 
 def test_formatting_spans_use_source_utf16_positions(tmp_path):
@@ -71,7 +77,6 @@ def test_ordered_list_uses_definition_and_reports_missing_reference(tmp_path, ca
 
     from openhanji.document import ParagraphStyle
     from tests.helpers.hwp_fixtures import record
-    from tests.unit.test_hwp_docinfo import numbering
 
     shape = bytearray(54)
     struct.pack_into("<I", shape, 0, (2 << 23) | (1 << 25))

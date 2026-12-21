@@ -6,7 +6,7 @@ from openhanji.parsers.hwp import tree
 from openhanji.parsers.hwp_numbering import HwpNumberingState
 from openhanji.parsers.hwp_records import records
 from openhanji.parsers.hwp_support import DocInfo, Numbering, NumberLevel, ParaFormat
-from tests.helpers.hwp_fixtures import control, paragraph, record, table
+from tests.helpers.hwp_fixtures import control, numbering, paragraph, record, table
 
 
 def state():
@@ -236,7 +236,6 @@ def test_native_parser_annotations_selection_and_reuse(tmp_path):
 
     from openhanji.parsers.hwp import HwpParser
     from tests.helpers.hwp_fixtures import make_hwp
-    from tests.unit.test_hwp_docinfo import numbering
     from tests.unit.test_rich_document import SCHEMA
 
     shape = struct.pack("<I", 2 << 23) + bytes(26) + struct.pack("<H", 1) + bytes(22)
@@ -258,7 +257,6 @@ def test_native_parser_annotations_selection_and_reuse(tmp_path):
 
 def test_native_global_start_is_preserved_separately_from_level_starts():
     from openhanji.parsers.hwp_support import numbering as decode
-    from tests.unit.test_hwp_docinfo import numbering
 
     data = bytearray(numbering())
     struct.pack_into("<H", data, len(data) - 30, 9)
