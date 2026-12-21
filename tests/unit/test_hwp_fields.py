@@ -10,6 +10,7 @@ from openhanji.exceptions import CorruptedFileError, UnknownRecordError
 from tests.helpers.hwp_fixtures import (
     anchor,
     control,
+    formatting_docinfo,
     make_hwp,
     paragraph,
     record,
@@ -301,9 +302,80 @@ def test_hyperlink_commands_decode_stored_target(tmp_path, instruction, target):
     assert doc.to_markdown() == f"[display]({target})"
 
 
+def outline_document(tmp_path, copies=1, *, duplicate_body=False, suffix=";"):
+    link = paragraph(anchor("%hlk", 3) + b"A\0" + anchor("%hlk", 4) + b"\r\0")
+    link += record(71, field("%hlk", "?#123;0;1;0" + suffix), 1)
+    heading = bytearray(paragraph("Title\r", shape=1))
+    body = bytearray(paragraph("Body\r"))
+    struct.pack_into("<I", heading, 4 + 18, 123)
+    if duplicate_body:
+        struct.pack_into("<I", body, 4 + 18, 123)
+    return make_hwp(
+        tmp_path / "outline.hwp",
+        docinfo=formatting_docinfo(),
+        body={0: link, 1: heading * copies + body},
+    )
+
+
+@pytest.mark.parametrize(
+    "copies, duplicate_body", [(0, False), (1, False), (2, False), (1, True)]
+)
+def test_outline_links_require_unique_paragraph_instances(
+    tmp_path, copies, duplicate_body
+):
+    path = outline_document(tmp_path, copies, duplicate_body=duplicate_body)
+    doc = openhanji.open(path)
+    item = next(doc.iter_fields())
+    assert item["target"]["instance_id"] == "123"
+    assert doc.to_markdown() == "A\n\n" + "## Title\n\n" * copies + "Body"
+    if copies == 1 and not duplicate_body:
+        assert doc.report.status == "complete"
+        assert item["target"]["source_ref"] == doc.sections[1].blocks[0].source_ref
+    else:
+        assert doc.report.status == "partial"
+        assert "source_ref" not in item["target"]
+        with pytest.raises(UnknownRecordError, match="outline"):
+            openhanji.open(path, strict=True)
+
+
+@pytest.mark.parametrize("selected", [None, (0,)])
+def test_streamed_outline_link_requires_complete_selection(tmp_path, selected):
+    path = outline_document(tmp_path, suffix="")
+    options = openhanji.ParseOptions(sections=selected)
+    with openhanji.iter_sections(path, options=options) as stream:
+        first = next(stream).section
+        target = first.blocks[0].runs[0].semantic["target"]
+        assert target == {"kind": "outline", "instance_id": "123"}
+        rest = list(stream)
+        if selected is None:
+            assert target["source_ref"] == rest[0].section.blocks[0].source_ref
+            assert stream.report.status == "complete"
+        else:
+            assert not rest and "source_ref" not in target
+            assert stream.report.status == "partial"
+
+
+@pytest.mark.parametrize("options", ["1;0;0;", "1;0;0", "1;0;1;"])
+def test_web_host_without_scheme_is_not_a_relative_link(tmp_path, options):
+    instruction = "www.example.org;" + options
+    doc = document(tmp_path, field("%hlk", instruction), name="%hlk")
+    target = next(doc.iter_fields())["target"]
+    assert target == {"kind": "web", "host": "www.example.org"}
+    assert all(r.href is None for r in doc.paragraphs[0].runs)
+    assert doc.to_text() == doc.to_markdown() == "display"
+    data = json.loads(doc.to_json(schema_version=2))
+    assert data["nodes"][0]["runs"][0]["semantic"]["target"] == target
+
+
 @pytest.mark.parametrize(
     "instruction",
-    ["?name;0;1;0;", "https://example.com;3;0;0;", "https://example.com;1;0;bad;"],
+    [
+        "?name;0;1;0;",
+        "https://example.com;3;0;0;",
+        "https://example.com;1;0;bad;",
+        "www.example.org;3;0;0;",
+        "www..org;1;0;0;",
+    ],
 )
 def test_uninterpreted_hyperlink_commands_preserve_display_text(tmp_path, instruction):
     doc = document(tmp_path, field("%hlk", instruction), name="%hlk", strict=False)

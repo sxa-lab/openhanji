@@ -81,7 +81,8 @@ def _extract_hyperlink_url(field_begin: ET.Element) -> str | None:
                     and param.text
                 ):
                     command = param.text
-    return hyperlink_command_target(command) if command is not None else None
+    target = hyperlink_command_target(command) if command is not None else None
+    return target if isinstance(target, str) else None
 
 
 def _resolve_part(base_path: str, href: str) -> str:

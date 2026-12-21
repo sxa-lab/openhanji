@@ -16,8 +16,8 @@ def native_field_name(data: bytes, context: str) -> str | None:
     return None
 
 
-def hyperlink_command_target(command: str) -> str | None:
-    """Decode explicit web/mail targets and same-document bookmark commands."""
+def hyperlink_command_target(command: str) -> str | dict[str, str] | None:
+    """Decode a stored hyperlink without inventing a URL for non-URI targets."""
     parts = re.split(r"(?<!\\);", command)
     if len(parts) > 1:
         if len(parts) == 5 and not parts[-1]:
@@ -38,6 +38,20 @@ def hyperlink_command_target(command: str) -> str | None:
         return target
     if kind in {None, "2"} and target.lower().startswith("mailto:"):
         return target
+    if parts[1:3] == ["0", "1"]:
+        outline = re.fullmatch(r"\?#([1-9][0-9]{0,9})", parts[0])
+        if outline and int(outline[1]) <= 0xFFFFFFFF:
+            return {"kind": "outline", "instance_id": outline[1]}
+    if (
+        parts[1:3] == ["1", "0"]
+        and len(target) <= 253
+        and "." in target
+        and all(
+            re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
+            for label in target.split(".")
+        )
+    ):
+        return {"kind": "web", "host": target}
     return None
 
 

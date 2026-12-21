@@ -9,6 +9,7 @@ import math
 import pathlib
 import re
 import struct
+from array import array
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
@@ -418,6 +419,7 @@ class HwpParser(BaseParser):
                 all_sections = section_indices is None or all(
                     index in section_indices for index in range(len(paths))
                 )
+                ctx.resolve_outline_links(all_sections)
                 if all_sections and any(
                     relation["id"] not in resolved for relation in memo_relations
                 ):
@@ -450,6 +452,9 @@ class Context:
         self.asset_cache: dict[str, bytes] = {}
         self.info = DocInfo([], self.unsupported)
         self.reported: set[str] = set()
+        self.outlines: dict[int, str | None] = {}
+        self.other_instances = array("I")
+        self.outline_links: list[tuple[str, int, dict[str, str]]] = []
         self.history = History()
         self.comments = NativeComments(
             lambda: check_cancelled(self.parser._poll_cancellation),
@@ -954,6 +959,18 @@ class Context:
             empty = Paragraph(index=self.next_index(), source_ref=node.record.context)
             self.paragraph_style(empty, para_ref, style_ref, node.record.context)
             blocks.append(empty)
+        instance = struct.unpack_from("<I", header, 18)[0]
+        if instance:
+            if (
+                para_ref < len(self.info.paras)
+                and self.info.paras[para_ref].kind == 1
+                and any(isinstance(block, Paragraph) for block in blocks)
+            ):
+                self.outlines[instance] = (
+                    None if instance in self.outlines else node.record.context
+                )
+            else:
+                self.other_instances.append(instance)
         return blocks
 
     def revision_objects(
@@ -1172,15 +1189,44 @@ class Context:
                 "field instruction retained without applying "
                 "unknown/revision semantics",
             )
-        href = self.hyperlink(node, command) if name == "%hlk" else None
+        href = self.hyperlink(node, command, semantic) if name == "%hlk" else None
         return FieldState(semantic, href)
 
-    def hyperlink(self, node: Node, command: str) -> str | None:
+    def hyperlink(
+        self, node: Node, command: str, semantic: dict[str, object]
+    ) -> str | None:
         target = hyperlink_command_target(command)
-        if target is not None:
+        if isinstance(target, str):
             return target
-        self.unsupported(node.record.context, "unsupported hyperlink target")
+        if target is None:
+            self.unsupported(node.record.context, "unsupported hyperlink target")
+            return None
+        if target["kind"] == "outline":
+            self.outline_links.append(
+                (node.record.context, int(target["instance_id"]), target)
+            )
+        semantic["target"] = target
+        self.reserve_metadata(len(json.dumps(target)), "HWP field metadata byte limit")
         return None
+
+    def resolve_outline_links(self, complete: bool) -> None:
+        if not self.outline_links:
+            return
+        for index, instance in enumerate(self.other_instances):
+            if index % 1024 == 0:
+                check_cancelled(self.parser._poll_cancellation)
+            self.outlines.pop(instance, None)
+        for source, instance, target in self.outline_links:
+            check_cancelled(self.parser._poll_cancellation)
+            reference = self.outlines.get(instance) if complete else None
+            if reference is None:
+                self.unsupported(source, f"unresolved outline target {instance}")
+                continue
+            self.reserve_metadata(
+                len(json.dumps({"source_ref": reference})),
+                "HWP field metadata byte limit",
+            )
+            target["source_ref"] = reference
 
     def automatic_number(self, node: Node) -> str | None:
         r = Reader(node.record.payload, node.record.context)
