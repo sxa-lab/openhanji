@@ -162,3 +162,18 @@ def test_picture_required_fields_remain_validated_for_each_version(version, size
     node = Node(Record(85, 2, bytes(size), 0, "BodyText/Section0"))
     with pytest.raises(CorruptedFileError):
         context.embedded_picture(node, (7200, 3600))
+
+
+def test_compact_distribution_footer_checks_crc_size_and_alignment():
+    data = b"12345"
+    footer = struct.pack("<IIx", zlib.crc32(data), len(data))
+    payload = raw_deflate(data) + footer
+    wrapped = wrap_distribution(payload, padded=False)
+    assert decode_distribution(wrapped, "test", compressed=True) == data
+    for offset in (-9, -5, -1):
+        damaged = bytearray(payload)
+        damaged[offset] ^= 0x40
+        with pytest.raises(CorruptedFileError):
+            decode_distribution(
+                wrap_distribution(bytes(damaged), padded=False), "test", compressed=True
+            )

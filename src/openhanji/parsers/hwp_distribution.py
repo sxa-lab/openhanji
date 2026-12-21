@@ -47,9 +47,6 @@ def decode_distribution(
         plain = plain[:-padding]
         return decompress(plain, context, limit) if compressed else plain
     if compressed:
-        # This writer layout aligns raw DEFLATE, CRC32, and ISIZE to
-        # separate AES blocks. Validate every zero and both integrity fields;
-        # do not discard arbitrary bytes after the compressed stream.
         try:
             inflater = zlib.decompressobj(-15)
             result = inflater.decompress(plain, limit + 1)
@@ -60,14 +57,10 @@ def decode_distribution(
         if len(result) > limit or inflater.unconsumed_tail:
             raise NotSupportedError(f"{context}: decompressed byte limit ({limit})")
         tail = inflater.unused_data
+        crc = struct.pack("<I", zlib.crc32(result))
+        size = struct.pack("<I", len(result))
         padding_size = (-(len(plain) - len(tail))) % 16
-        expected = (
-            bytes(padding_size)
-            + struct.pack("<I", zlib.crc32(result))
-            + bytes(12)
-            + struct.pack("<I", len(result) & 0xFFFFFFFF)
-            + bytes(12)
-        )
-        if inflater.eof and tail == expected:
+        aligned = bytes(padding_size) + crc + bytes(12) + size + bytes(12)
+        if inflater.eof and tail in (aligned, crc + size + b"\0"):
             return result
     raise CorruptedFileError(f"{context}: invalid distribution padding or trailer")
