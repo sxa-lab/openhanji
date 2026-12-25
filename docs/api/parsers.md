@@ -167,7 +167,7 @@ matching checksums and sizes.
 | `control_data` | Bookmark names or typed parameter sets, with references to the control and its data record. Embedded commands remain data. |
 | `paragraph_range` | Stored UTF-16 offsets, kind and low 24 data bits for zero tags and kind 2. These markers do not select a revision view. |
 | `image_description` | The picture control’s description and image reference. Only caption blocks supply readable captions. |
-| `master_page` | Text dimensions and reference masks for the single empty paragraph layout. |
+| `master_page` | Text dimensions and reference masks. A single line drawing also retains its source reference, endpoints and transforms in `line`. |
 
 `Run.semantic` retains title marks, composed-character properties and checkbox
 properties. Readable exports include the stored characters and checkbox captions.
