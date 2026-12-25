@@ -928,6 +928,7 @@ class HwpxParser(BaseParser):
         if not section_files:
             raise CorruptedFileError("Missing required HWPX section parts")
 
+        self._validate_sections(section_indices, len(section_files))
         numbering_state = NumberingState(
             header_index.numbering_source, self._checkpoint, self.max_text_units
         )

@@ -283,6 +283,7 @@ class HwpParser(BaseParser):
                     raise CorruptedFileError(
                         f"Duplicate {section_storage} section numbers"
                     )
+                self._validate_sections(section_indices, len(paths))
                 definitions_emitted = False
                 memos_emitted = False
                 document_comments: list[dict[str, object]] = []

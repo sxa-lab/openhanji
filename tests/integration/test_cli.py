@@ -505,3 +505,10 @@ class TestInspectAndSelection:
         assert result.exit_code == 0
         assert "second" in result.stdout
         assert "first" not in result.stdout
+
+        invalid = runner.invoke(
+            main, ["extract", str(path), "--stdout", "--section", "2"]
+        )
+        assert invalid.exit_code == 1
+        assert invalid.stdout == ""
+        assert "Section 2 is out of range" in invalid.stderr

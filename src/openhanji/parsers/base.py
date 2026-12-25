@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 
 from openhanji.diagnostics import ExtractionReport
 from openhanji.document import Document
+from openhanji.exceptions import OpenHanjiError
 
 HeadingDetection = Literal["auto", "structural", "none"]
 
@@ -75,6 +76,15 @@ class BaseParser(abc.ABC):
         self.strict = strict
         self.with_images = with_images
         self.heading_detection: HeadingDetection = heading_detection
+
+    @staticmethod
+    def _validate_sections(indices: frozenset[int] | None, count: int) -> None:
+        if indices:
+            for index in indices:
+                if not 0 <= index < count:
+                    raise OpenHanjiError(
+                        f"Section {index} is out of range (valid indices 0–{count - 1})"
+                    )
 
     def _start_report(self, path: pathlib.Path, format_name: str) -> None:
         self.report = ExtractionReport(max_diagnostics=self.max_diagnostics)

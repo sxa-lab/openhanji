@@ -115,7 +115,8 @@ except openhanji.OpenHanjiError as e:
 ::: openhanji.streaming.iter_sections
 
 Use the stream as a context manager so parser resources close after early exit.
-Events contain one selected source section at a time; sections still materialize.
+Section indices start at zero. An unavailable index raises `OpenHanjiError`
+before the first event. Each event contains one materialized section.
 
 ```python
 with openhanji.iter_sections("document.hwp") as stream:

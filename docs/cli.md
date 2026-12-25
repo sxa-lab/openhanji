@@ -33,7 +33,7 @@ existing files are rejected.
 | `--revision-view` | `final` | `final`, `original` or `all` for readable exports; JSON retains source history. |
 | `--numbering` | `generic` | `source` uses [resolved source labels](api/document.md#source-numbering-in-readable-exports) in text/Markdown; unavailable with JSON. |
 | `--schema-version` | `1` | JSON schema `1` or `2`. |
-| `--section` | All | Zero-based section index; repeat to select multiple sections. |
+| `--section` | All | Repeat to select multiple zero-based indices. An out-of-range index fails extraction for that file. |
 | `--large-document` | Off | Larger finite resource limits. |
 | `--types` | Recognized extensions | Comma-separated directory filter, such as `hwp,hwpx`. |
 | `--verbose`, `-v` | Off | Directory progress details. |

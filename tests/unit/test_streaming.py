@@ -33,6 +33,16 @@ def document_bytes(tmp_path, kind, *, bad_second=False):
 
 
 @pytest.mark.parametrize("kind", ["hwp", "hwpx"])
+@pytest.mark.parametrize("indices", [(2,), (0, 2)])
+def test_unavailable_section_fails_before_first_event(tmp_path, kind, indices):
+    data = document_bytes(tmp_path, kind)
+    with iter_sections(data, options=ParseOptions(sections=indices)) as stream:
+        with pytest.raises(openhanji.OpenHanjiError, match="Section 2"):
+            next(stream)
+        assert stream.report.status == "failed"
+
+
+@pytest.mark.parametrize("kind", ["hwp", "hwpx"])
 def test_lazy_and_early_cleanup(tmp_path, kind, monkeypatch):
     import openhanji.streaming as streaming
 
