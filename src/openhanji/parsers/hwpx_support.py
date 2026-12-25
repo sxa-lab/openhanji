@@ -209,7 +209,6 @@ _SKIP_TAGS = frozenset(
 )
 
 _INLINE_OBJECT_TAGS = frozenset({"tbl", "pic", "img", "image"})
-_TEXT_BOX_TAGS = frozenset({"gso", "drawText"})
 
 # Notes retain their bodies as owned semantic content.
 _NOTE_TAGS = frozenset({"footnote", "endnote", "footNote", "endNote"})

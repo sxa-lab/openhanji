@@ -64,7 +64,6 @@ from openhanji.parsers.hwpx_support import (
     _NOTE_TAGS,
     _SKIP_TAGS,
     _SPACE_TAGS,
-    _TEXT_BOX_TAGS,
     BoundedXmlBuilder,
     CharShape,
     HeaderIndex,
@@ -1617,12 +1616,24 @@ class HwpxParser(BaseParser):
                     child, body, index, bindata, header_index, headers, footers, fields
                 )
             elif tag == "tbl":
-                table = self._parse_table(child, index, bindata, header_index)
+                table = self._parse_table(
+                    child, index, bindata, header_index,
+                    headers=headers, footers=footers,
+                )
                 if table:
                     body.append(table)
                     index += 1
             elif tag in _DRAWING_TAGS:
-                body.append(self._parse_drawing(child, index, bindata, header_index))
+                body.append(
+                    self._parse_drawing(
+                        child,
+                        index,
+                        bindata,
+                        header_index,
+                        headers=headers,
+                        footers=footers,
+                    )
+                )
                 index += 1
             elif tag in _INLINE_OBJECT_TAGS:
                 image = self._parse_image(child, index, bindata, header_index)
@@ -1921,13 +1932,22 @@ class HwpxParser(BaseParser):
                     append_note(child)
                 elif ctag == "autoNum":
                     append_text(self._automatic_number(child), fmt)
-                elif ctag == "header" and headers is not None:
+                elif ctag == "header" and not in_cell and headers is not None:
                     self._parse_header_footer(child, headers, bindata, header_index)
-                elif ctag == "footer" and footers is not None:
+                elif ctag == "footer" and not in_cell and footers is not None:
                     self._parse_header_footer(child, footers, bindata, header_index)
                 elif ctag in _DRAWING_TAGS:
                     flush_paragraph()
-                    blocks.append(self._parse_drawing(child, 0, bindata, header_index))
+                    blocks.append(
+                        self._parse_drawing(
+                            child,
+                            0,
+                            bindata,
+                            header_index,
+                            headers=headers,
+                            footers=footers,
+                        )
+                    )
                 elif id(child) in self._chart_data:
                     flush_paragraph()
                     blocks.append(self._parse_chart(child, 0, bindata, header_index))
@@ -2000,8 +2020,17 @@ class HwpxParser(BaseParser):
                     append_text(" ", fmt, formatting_revision=formatting_revision)
                 elif tag in _DRAWING_TAGS:
                     flush_paragraph()
-                    blocks.append(self._parse_drawing(child, 0, bindata, header_index))
-                elif tag in _TEXT_BOX_TAGS or tag == "subList":
+                    blocks.append(
+                        self._parse_drawing(
+                            child,
+                            0,
+                            bindata,
+                            header_index,
+                            headers=headers,
+                            footers=footers,
+                        )
+                    )
+                elif tag == "subList":
                     flush_paragraph()
                     blocks.extend(self._parse_cell_blocks(child, bindata, header_index))
                 elif tag in _NOTE_TAGS:
@@ -2026,7 +2055,10 @@ class HwpxParser(BaseParser):
                     _handle_ctrl(child, fmt)
                 elif tag == "tbl":
                     flush_paragraph()
-                    table = self._parse_table(child, 0, bindata, header_index)
+                    table = self._parse_table(
+                        child, 0, bindata, header_index,
+                        headers=headers, footers=footers,
+                    )
                     if table:
                         blocks.append(table)
                 elif tag in _INLINE_OBJECT_TAGS:
@@ -2169,6 +2201,9 @@ class HwpxParser(BaseParser):
         index: int,
         bindata: Mapping[str, tuple[bytes, str]] | None = None,
         header_index: HeaderIndex | None = None,
+        *,
+        headers: list[Paragraph | Table | ImageRef | Drawing | Chart] | None = None,
+        footers: list[Paragraph | Table | ImageRef | Drawing | Chart] | None = None,
     ) -> Table | None:
         rows: list[Row] = []
 
@@ -2206,7 +2241,9 @@ class HwpxParser(BaseParser):
                     col_address is not None and col_address < 0
                 ):
                     raise CorruptedFileError("Negative table cell address")
-                blocks = self._parse_cell_blocks(tc, bindata, header_index)
+                blocks = self._parse_cell_blocks(
+                    tc, bindata, header_index, headers=headers, footers=footers
+                )
                 cells.append(
                     Cell(
                         col_span=col_span,
@@ -2247,6 +2284,8 @@ class HwpxParser(BaseParser):
         header_index: HeaderIndex | None = None,
         *,
         exclude_caption: bool = False,
+        headers: list[Paragraph | Table | ImageRef | Drawing | Chart] | None = None,
+        footers: list[Paragraph | Table | ImageRef | Drawing | Chart] | None = None,
     ) -> list[Paragraph | Table | ImageRef | Drawing | Chart]:
         blocks: list[Paragraph | Table | ImageRef | Drawing | Chart] = []
         fields: dict[str, str] = {}
@@ -2274,6 +2313,7 @@ class HwpxParser(BaseParser):
                 if tag == "p":
                     for block in self._parse_paragraph_blocks(
                         child, bindata, header_index, fields=fields,
+                        headers=headers, footers=footers,
                         in_cell=_strip_ns(elem.tag) == "tc",
                     ):
                         append_block(block)
@@ -2282,12 +2322,22 @@ class HwpxParser(BaseParser):
                         self._parse_chart(child, len(blocks), bindata, header_index)
                     )
                 elif tag == "tbl":
-                    table = self._parse_table(child, len(blocks), bindata, header_index)
+                    table = self._parse_table(
+                        child, len(blocks), bindata, header_index,
+                        headers=headers, footers=footers,
+                    )
                     if table:
                         append_block(table)
                 elif tag in _DRAWING_TAGS:
                     append_block(
-                        self._parse_drawing(child, len(blocks), bindata, header_index)
+                        self._parse_drawing(
+                            child,
+                            len(blocks),
+                            bindata,
+                            header_index,
+                            headers=headers,
+                            footers=footers,
+                        )
                     )
                 elif tag in _INLINE_OBJECT_TAGS:
                     image = self._parse_image(child, len(blocks), bindata, header_index)
@@ -2305,6 +2355,9 @@ class HwpxParser(BaseParser):
         index: int,
         bindata: Mapping[str, tuple[bytes, str]] | None,
         header_index: HeaderIndex | None,
+        *,
+        headers: list[Paragraph | Table | ImageRef | Drawing | Chart] | None = None,
+        footers: list[Paragraph | Table | ImageRef | Drawing | Chart] | None = None,
     ) -> Drawing:
         """Retain source ownership and properties without rendering geometry."""
         self._checkpoint()
@@ -2355,7 +2408,7 @@ class HwpxParser(BaseParser):
                 elem,
                 bindata,
                 header_index,
-                exclude_caption=True,
+                exclude_caption=True, headers=headers, footers=footers,
             ),
             caption_blocks=self._caption_blocks(elem, bindata, header_index),
             width=dimension("width"),
