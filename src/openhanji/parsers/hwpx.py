@@ -37,6 +37,7 @@ from openhanji.exceptions import (
     ProtectedDocumentError,
     UnknownRecordError,
 )
+from openhanji.inputs import HWPX_SECTION
 from openhanji.parsers.base import BaseParser, HeadingDetection
 from openhanji.parsers.comments import index_hwpx_comments, resolve_threads
 from openhanji.parsers.hwp_charts import read_chart
@@ -1545,7 +1546,7 @@ class HwpxParser(BaseParser):
                 and re.search(r"section\d*\.xml$", name, re.IGNORECASE)
             ]
         return sorted(
-            [n for n in names if re.search(r"section\d*\.xml$", n, re.IGNORECASE)],
+            [n for n in names if HWPX_SECTION.fullmatch(n)],
             key=self._section_order,
         )
 

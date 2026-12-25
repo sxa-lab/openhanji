@@ -11,7 +11,13 @@ from collections import Counter
 import olefile
 
 from openhanji.exceptions import CorruptedFileError, NotSupportedError, OpenHanjiError
-from openhanji.inputs import DEFAULT_MAX_INPUT_BYTES, Input, detect_format, input_path
+from openhanji.inputs import (
+    DEFAULT_MAX_INPUT_BYTES,
+    HWPX_SECTION,
+    Input,
+    detect_format,
+    input_path,
+)
 from openhanji.parsers.hwp_distribution import decode_distribution
 from openhanji.parsers.hwp_records import Limits, decompress, records
 
@@ -50,8 +56,7 @@ def inspect_document(
                     ],
                     "features": {
                         "sections": sum(
-                            bool(re.fullmatch(r"Contents/section\d+\.xml", e.filename))
-                            for e in entries
+                            bool(HWPX_SECTION.fullmatch(e.filename)) for e in entries
                         )
                     },
                     "validation": "container inventory only",

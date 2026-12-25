@@ -8,16 +8,30 @@ from openhanji.inputs import input_path
 from tests.helpers.hwp_fixtures import make_hwp, write_ole
 
 
-def hwpx_bytes():
+def hwpx_bytes(section="Contents/section0.xml"):
     data = io.BytesIO()
     with zipfile.ZipFile(data, "w") as archive:
         archive.writestr(
-            "Contents/section0.xml",
+            section,
             '<hs:sec xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section" '
             'xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph">'
             "<hp:p><hp:run><hp:t>Hello</hp:t></hp:run></hp:p></hs:sec>",
         )
     return data.getvalue()
+
+
+@pytest.mark.parametrize("name", ["Contents/Section0.xml", "Contents/section.xml"])
+def test_manifestless_section_names(name):
+    package = io.BytesIO(hwpx_bytes(name))
+    with zipfile.ZipFile(package, "a") as archive:
+        archive.writestr(
+            "Other/intersection.xml", "<sec><p><run><t>other</t></run></p></sec>"
+        )
+    data = package.getvalue()
+    assert openhanji.open(data).to_text() == "Hello"
+    assert openhanji.inspect_document(data)["features"]["sections"] == 1
+    with pytest.raises(openhanji.OpenHanjiError, match="Section 1"):
+        openhanji.open(data, options=openhanji.ParseOptions(sections=(1,)))
 
 
 @pytest.mark.parametrize("kind", ["hwp", "hwpx"])

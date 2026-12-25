@@ -16,6 +16,7 @@ import olefile
 
 from openhanji.exceptions import CorruptedFileError, NotSupportedError
 
+HWPX_SECTION = re.compile(r"Contents/section[0-9]*\.xml", re.IGNORECASE)
 DEFAULT_MAX_INPUT_BYTES = 256 * 1024 * 1024
 Input = str | os.PathLike[str] | bytes | BinaryIO
 
@@ -89,7 +90,7 @@ def detect_format(path: pathlib.Path) -> Literal["hwp", "hwpx"]:
                 names = archive.namelist()
                 if not names:
                     raise CorruptedFileError("Empty ZIP has no HWPX sections")
-                if any(re.fullmatch(r"Contents/section\d+\.xml", n) for n in names):
+                if any(HWPX_SECTION.fullmatch(n) for n in names):
                     return "hwpx"
                 if any(
                     n.lower() in {"content.hpf", "contents/content.hpf"} for n in names
