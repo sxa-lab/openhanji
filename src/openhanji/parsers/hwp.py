@@ -535,6 +535,7 @@ class Context:
         source_position = 0
         ranges: list[Node] = []
         controls: dict[str, list[Node]] = {}
+        memo_numbers: list[int] = []
         for child in node.children:
             if id(child) in self.comments.nodes:
                 continue
@@ -569,7 +570,9 @@ class Context:
                     reader.take(9)
                     command = reader.string()
                     reader.take(4)
-                    if memo_number(command, reader.data[reader.pos :]) is not None:
+                    memo_id = memo_number(command, reader.data[reader.pos :])
+                    if memo_id is not None:
+                        memo_numbers.append(memo_id)
                         name = "%%me"
                 controls.setdefault(name, []).append(child)
             elif tag == 70:
@@ -675,7 +678,7 @@ class Context:
                 last_run_key = key
 
         formatting_history = self.formatting_history(
-            node, tokens, spans, para_ref, section,
+            node, tokens, spans, para_ref, section, memo_numbers,
             owned_formatting_history=owned_formatting_history
         )
         formatting_cache: dict[str | None, dict[str, object]] = {}
@@ -1283,6 +1286,7 @@ class Context:
         spans: list[tuple[int, int]],
         para_ref: int,
         section: Section,
+        memo_numbers: list[int],
         *,
         owned_formatting_history: bool = False,
     ) -> tuple[int, int, int, dict[str, object]] | None:
@@ -1291,10 +1295,7 @@ class Context:
             return None
         start, end, descriptor = found
         changes = self.history.paragraphs.get(node.record.context, [])
-        if changes and (
-            descriptor["kind_raw"] != 18
-            or any(left < end and start < right for left, right, _ in changes)
-        ):
+        if changes and descriptor["kind_raw"] != 18:
             return None
         if node.record.level != 0 and not owned_formatting_history:
             return None
@@ -1367,17 +1368,34 @@ class Context:
                 )
                 for position, ref in spans
             )
-            or any(
-                not token.text
-                and not (
-                    token.code == 13
-                    and token is tokens[-1]
-                    and token.position + token.units == end
-                )
-                for token in tokens
-                if start <= token.position < end
-            )
         ):
+            return None
+        memo_ids = iter(memo_numbers)
+        active_memo = None
+        for token in tokens:
+            if token.position >= end:
+                break
+            if token.text:
+                continue
+            if token.code == 3 and token.control == "%%me":
+                number = next(memo_ids, None)
+                if token.position >= start:
+                    if active_memo is not None or number is None:
+                        return None
+                    active_memo = number
+            elif token.position < start:
+                continue
+            elif (
+                token.comment_number is not None and token.comment_number == active_memo
+            ):
+                active_memo = None
+            elif not (
+                token.code == 13
+                and token is tokens[-1]
+                and token.position + token.units == end
+            ):
+                return None
+        if active_memo is not None:
             return None
         return start, end, original_ref, descriptor
 
