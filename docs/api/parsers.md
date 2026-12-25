@@ -163,7 +163,7 @@ matching checksums and sizes.
 
 | Record | Stored values |
 | --- | --- |
-| Document settings | `track_change_flags` holds the flag word from a 1,032-byte tracking record. `memo_shape` holds the width, line settings and colors of a supported 22-byte memo definition. Both retain the complete payload. |
+| Document settings | `track_change_flags` holds the flag word from a 1,032-byte tracking record. `memo_shape` holds the width, line settings and colors of a 22-byte memo definition. Its final four bytes are stored as an unsigned integer in `trailing_word_raw`. Both retain the complete payload. |
 | `control_data` | Bookmark names or typed parameter sets, with references to the control and its data record. Embedded commands remain data. |
 | `paragraph_range` | Stored UTF-16 offsets, kind and low 24 data bits for zero tags and kind 2. These markers do not select a revision view. |
 | `image_description` | The picture control’s description and image reference. Only caption blocks supply readable captions. |
