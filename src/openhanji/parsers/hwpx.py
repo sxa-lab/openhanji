@@ -472,7 +472,7 @@ class HwpxParser(BaseParser):
         self,
         comments: list[dict[str, object]],
         memo_annotations: list[dict[str, object]],
-    ) -> set[int | None]:
+    ) -> None:
         relationships = [
             relation
             for annotation in memo_annotations
@@ -489,11 +489,6 @@ class HwpxParser(BaseParser):
                 a.get("relationship_status") == "decoded" for a in memo_annotations
             ),
         )
-        return {
-            revision_key(cast(str | None, comment.get("comment_id")))
-            for comment in comments
-            if comment.get("thread_status") == "resolved"
-        }
 
     def _check_content(
         self,
@@ -567,29 +562,28 @@ class HwpxParser(BaseParser):
             | {"subList", "tc", "header", "footer", "footNote", "endNote", "caption"},
         )
         comments = list(comment_links.values())
-        resolved_replies = self._resolve_memo_replies(comments, memo_annotations)
-        known_ids = {
-            revision_key(cast(str | None, comment.get("comment_id")))
-            for comment in comments
-        }
-        for annotation in memo_annotations:
-            for relation in cast(
-                list[dict[str, object]], annotation.get("relationships", [])
-            ):
-                if (
-                    revision_key(cast(str | None, relation.get("id"))) in known_ids
-                    and revision_key(cast(str | None, relation.get("id")))
-                    not in resolved_replies
-                ):
-                    self._unsupported(
-                        "Unresolved extended memo relationship",
-                        feature="comment",
-                        source=str(annotation["source"]),
-                        xml_path=str(annotation["source_ref"]),
-                    )
+        self._resolve_memo_replies(comments, memo_annotations)
+        for comment in comments:
+            status = comment["thread_status"]
+            if status not in {"root", "resolved"}:
+                self._unsupported(
+                    "No matching parent in the same comment region"
+                    if status == "missing"
+                    else f"Unresolved memo relationship ({status})",
+                    feature="comment",
+                    source=str(comment.get("relationship_source", source)),
+                    xml_path=str(
+                        comment.get("relationship_ref", comment["source_ref"])
+                    ),
+                )
         comment_tags = {"memo", "comment"}
         object_tags = {"ole", "chart", "video"}
-        supported_markers: set[int] = set()
+        supported_markers = {
+            key
+            for key, link in comment_links.items()
+            if link.get("anchor_status") == "resolved"
+            and link.get("body_status") == "resolved"
+        }
 
         def visit(elem: ET.Element, location: str) -> None:
             self._checkpoint()
@@ -706,13 +700,6 @@ class HwpxParser(BaseParser):
                 )
                 if memo_field:
                     annotations[-1].update(comment_links[id(elem)])
-                    link = comment_links[id(elem)]
-                    if (
-                        link.get("anchor_status") == "resolved"
-                        and link.get("body_status") == "resolved"
-                        and link.get("thread_status") in {"root", "resolved"}
-                    ):
-                        supported_markers.add(id(elem))
                 self._reserve_metadata(
                     len(json.dumps(annotations[-1]).encode("utf-8")),
                     "HWPX annotation metadata byte limit",
@@ -1117,8 +1104,12 @@ class HwpxParser(BaseParser):
                 annotations=annotations,
             )
 
-        resolved = self._resolve_memo_replies(document_comments, memo_annotations)
-        for comment in document_comments:
+        previously_resolved = [
+            comment for comment in document_comments
+            if comment["thread_status"] in {"root", "resolved"}
+        ]
+        self._resolve_memo_replies(document_comments, memo_annotations)
+        for comment in previously_resolved:
             if comment["thread_status"] not in {"root", "resolved"}:
                 self._unsupported(
                     "Unresolved document comment identity or reply relationship",
@@ -1129,17 +1120,34 @@ class HwpxParser(BaseParser):
         all_sections = section_indices is None or all(
             index in section_indices for index in range(len(section_files))
         )
-        for annotation in memo_annotations if all_sections else ():
+        if not all_sections or not memo_annotations:
+            return
+        comment_ids = {
+            revision_key(cast(str | None, comment.get("comment_id")))
+            for comment in document_comments
+        }
+        for annotation in memo_annotations:
             for relation in cast(
                 list[dict[str, object]], annotation.get("relationships", [])
             ):
-                if revision_key(cast(str | None, relation.get("id"))) not in resolved:
-                    self._unsupported(
-                        "Unresolved extended memo relationship in document",
-                        feature="comment",
-                        source=str(annotation["source"]),
-                        xml_path=str(annotation["source_ref"]),
+                self._checkpoint()
+                child = revision_key(cast(str | None, relation.get("id")))
+                if child is not None and child in comment_ids:
+                    continue
+                parent = revision_key(cast(str | None, relation.get("parent_id")))
+                reason = "Unresolved extended memo relationship"
+                if child is not None and parent is not None:
+                    reason = (
+                        "No matching memo for extended memo relationship"
+                        if parent in comment_ids
+                        else "Extended memo relationship lacks both memo and parent"
                     )
+                self._unsupported(
+                    reason,
+                    feature="comment",
+                    source=str(annotation["source"]),
+                    xml_path=str(relation["source_ref"]),
+                )
 
     def _extended_memo_annotations(
         self, zf: zipfile.ZipFile, names: list[str]

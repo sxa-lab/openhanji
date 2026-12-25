@@ -66,6 +66,10 @@ def test_unresolved_thread_links_are_retained_diagnosed_and_strictly_rejected(
     doc = openhanji.open(data)
     reply = next(c for c in doc.iter_comments() if c["comment_id"] == "8")
     assert reply["thread_status"] == status
+    if status == "missing":
+        (issue,) = doc.report.diagnostics
+        assert "parent" in issue.message
+        assert issue.source_location["xml_path"] == "/memosEx/memo[0]"
     assert doc.to_text() == "anchor\nanchor"
     assert any(d.feature == "comment" for d in doc.report.diagnostics)
     with pytest.raises(openhanji.UnknownRecordError):
