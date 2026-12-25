@@ -90,10 +90,15 @@ conflict with visible text. Conflicting properties or unsupported controls keep 
 shared change uninterpreted.
 HWP character snapshots support body, table-cell, footnote, endnote, header, footer and
 rectangle-, ellipse-, arc- and polygon-text paragraphs. A character range may
-include its final paragraph terminator. Text insertions and deletions in the
-same paragraph must not overlap the formatting range. A zero-ID character range
-confined to that terminator is retained as unassigned source metadata. Other
-covered controls remain uninterpreted.
+include its final paragraph terminator. In both formats, text revisions determine which
+text survives before the original view applies its character formatting.
+A matched memo field within a formatting range keeps its own comment body
+separate from the surrounding text. A zero-ID character range
+on the terminator is retained as unassigned metadata. In formatting-only
+histories, a zero-ID range covering all paragraph text, with or without its
+terminator, retains its offsets and reports a diagnostic. It supplies no
+prior formatting. Independently verified changes in other paragraphs still
+apply. Other covered controls remain uninterpreted.
 A resolved paragraph-shape change retains a `formatting_revision` section
 annotation with its prior alignment and paragraph-shape ID; original views apply
 it when numbering properties agree. All six stored alignment modes are accepted.

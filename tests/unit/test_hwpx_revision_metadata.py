@@ -542,3 +542,28 @@ def test_paragraph_history_does_not_project_across_numbering_definitions():
     assert original.align == "CENTER"
     assert original.formatting["paragraph_shape_id"] == "1"
     assert doc.report.status == "partial"
+
+
+def test_character_history_keeps_memo_body_and_text_changes_separate():
+    header = HEADER.replace(
+        "</trackChanges>",
+        '<trackChange id="3" type="CharShape" charshapeID="0" authorID="2"/>'
+        "</trackChanges>",
+    ).replace(
+        "</head>", '<charPr id="0"/><charPr id="1"><bold/></charPr></head>'
+    )
+    doc = load(
+        header,
+        '<sec><p><run charPrIDRef="1" charTcId="3">'
+        '<ctrl><fieldBegin id="7" type="MEMO"><subList><p><run charPrIDRef="1">'
+        "<t>Check title</t></run></p></subList></fieldBegin></ctrl><t>Title</t>"
+        '<ctrl><fieldEnd beginIDRef="07"/></ctrl></run>'
+        '<run charPrIDRef="1" charTcId="3"><t><insertBegin Id="2" TcId="1"/>'
+        ' page<insertEnd Id="2" TcId="1"/></t></run></p></sec>',
+        strict=True,
+    )
+    original = doc._revision_projection("original").paragraphs[0]
+    assert original.text == "Title"
+    assert not next(run for run in original.runs if run.text).bold
+    assert original.runs[0].children[0].runs[0].bold
+    assert doc.paragraphs[0].text == "Title page"

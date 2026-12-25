@@ -501,49 +501,10 @@ class HwpxParser(BaseParser):
     ) -> list[dict[str, object]]:
         """Retain source annotations and diagnose unsupported content semantics."""
         annotations: list[dict[str, object]] = []
+        snapshots: dict[int, dict[str, object]] = {}
         character_changes: dict[int, set[tuple[object, ...]] | None] = {}
         paragraph_changes: dict[int, int] = {}
         paragraph_shapes: dict[int, int | None] = {}
-        for element in root.iter():
-            self._checkpoint()
-            key = revision_key(element.get("charTcId"))
-            if _strip_ns(element.tag) == "run" and key not in {None, 0}:
-                assert key is not None
-                current = header_index.char_shapes.get(
-                    str(revision_key(element.get("charPrIDRef")))
-                )
-                properties = (
-                    (
-                        current.bold, current.italic, current.underline,
-                        current.font_size, current.color,
-                        current.font_face, current.font_face_latin,
-                    )
-                    if current is not None
-                    and character_revision_snapshot(element, header_index) is not None
-                    else None
-                )
-                group = character_changes.setdefault(key, set())
-                if properties is None:
-                    character_changes[key] = None
-                elif group is not None and not _empty_text_run(element):
-                    group.add(properties)
-                    if len(group) > 1:
-                        character_changes[key] = None
-            key = revision_key(element.get("paraTcId"))
-            if _strip_ns(element.tag) == "p" and key not in {None, 0}:
-                assert key is not None
-                paragraph_changes[key] = paragraph_changes.get(key, 0) + 1
-                snapshot = paragraph_revision_snapshot(element, header_index)
-                current_shape = (
-                    revision_key(element.get("paraPrIDRef"))
-                    if snapshot is not None
-                    and set(cast(dict[str, object], snapshot["original"])) == {"align"}
-                    else None
-                )
-                if key not in paragraph_shapes:
-                    paragraph_shapes[key] = current_shape
-                elif paragraph_shapes[key] != current_shape:
-                    paragraph_shapes[key] = None
         merged_paragraphs: set[str] = set()
         if revision_paragraphs:
             for paragraph in root.iter():
@@ -585,17 +546,9 @@ class HwpxParser(BaseParser):
             and link.get("body_status") == "resolved"
         }
 
-        def visit(elem: ET.Element, location: str) -> None:
+        object_annotations: dict[int, list[dict[str, object]]] = {}
+        for elem in root.iter():
             self._checkpoint()
-            location = self._source_locations.get(id(elem), location)
-            tag = _strip_ns(elem.tag)
-            memo_field = tag == "fieldBegin" and elem.get("type") == "MEMO"
-            formatting_id = None
-            if tag == "p":
-                formatting_id = elem.get("paraTcId")
-            elif tag == "run":
-                formatting_id = elem.get("charTcId", elem.get("paraTcId"))
-            formatting = formatting_id is not None and revision_key(formatting_id) != 0
             if id(elem) in revision_paragraphs:
                 elements = list(self._revision_text_elements(elem))
                 if any(
@@ -626,7 +579,7 @@ class HwpxParser(BaseParser):
                     else:
                         self._revision_chunks.update(chunks)
                         for object_id, ranges in object_ranges.items():
-                            annotation: dict[str, object] = {
+                            object_item: dict[str, object] = {
                                 "type": "revision",
                                 "element_type": "object_range",
                                 "source": source,
@@ -634,10 +587,12 @@ class HwpxParser(BaseParser):
                                 "ranges": ranges,
                             }
                             self._reserve_metadata(
-                                len(json.dumps(annotation).encode("utf-8")),
+                                len(json.dumps(object_item).encode("utf-8")),
                                 "Revision object metadata byte limit",
                             )
-                            annotations.append(annotation)
+                            object_annotations.setdefault(id(elem), []).append(
+                                object_item
+                            )
                         next_merged = paragraph_next.get(
                             id(elem)
                         ) in merged_paragraphs and any(
@@ -669,6 +624,71 @@ class HwpxParser(BaseParser):
                             for child in text
                             if _strip_ns(child.tag) in _TEXT_REVISION_TAGS
                         )
+            snapshot = None
+            key = revision_key(elem.get("charTcId"))
+            if _strip_ns(elem.tag) == "run" and key not in {None, 0}:
+                assert key is not None
+                current = header_index.char_shapes.get(
+                    str(revision_key(elem.get("charPrIDRef")))
+                )
+                snapshot = character_revision_snapshot(
+                    elem, header_index, supported_markers
+                )
+                properties = (
+                    (
+                        current.bold,
+                        current.italic,
+                        current.underline,
+                        current.font_size,
+                        current.color,
+                        current.font_face,
+                        current.font_face_latin,
+                    )
+                    if current is not None and snapshot is not None
+                    else None
+                )
+                group = character_changes.setdefault(key, set())
+                if properties is None:
+                    character_changes[key] = None
+                elif group is not None and not _empty_text_run(elem):
+                    group.add(properties)
+                    if len(group) > 1:
+                        character_changes[key] = None
+            key = revision_key(elem.get("paraTcId"))
+            if _strip_ns(elem.tag) == "p" and key not in {None, 0}:
+                assert key is not None
+                paragraph_changes[key] = paragraph_changes.get(key, 0) + 1
+                snapshot = paragraph_revision_snapshot(elem, header_index)
+                current_shape = (
+                    revision_key(elem.get("paraPrIDRef"))
+                    if snapshot is not None
+                    and set(cast(dict[str, object], snapshot["original"])) == {"align"}
+                    else None
+                )
+                if key not in paragraph_shapes:
+                    paragraph_shapes[key] = current_shape
+                elif paragraph_shapes[key] != current_shape:
+                    paragraph_shapes[key] = None
+            if snapshot is not None:
+                self._reserve_metadata(
+                    len(json.dumps(snapshot).encode("utf-8")),
+                    "HWPX revision formatting byte limit",
+                )
+                snapshots[id(elem)] = snapshot
+
+        def visit(elem: ET.Element, location: str) -> None:
+            self._checkpoint()
+            location = self._source_locations.get(id(elem), location)
+            tag = _strip_ns(elem.tag)
+            memo_field = tag == "fieldBegin" and elem.get("type") == "MEMO"
+            formatting_id = None
+            if tag == "p":
+                formatting_id = elem.get("paraTcId")
+            elif tag == "run":
+                formatting_id = elem.get("charTcId", elem.get("paraTcId"))
+            formatting = formatting_id is not None and revision_key(formatting_id) != 0
+            if id(elem) in object_annotations:
+                annotations.extend(object_annotations.pop(id(elem)))
             if (
                 formatting
                 or memo_field
@@ -714,38 +734,17 @@ class HwpxParser(BaseParser):
                     metadata_valid = metadata.link_change(
                         annotations[-1], reference, expected
                     )
-                if (
-                    formatting
-                    and metadata_valid
-                    and tag == "run"
-                    and character_changes.get(revision_key(elem.get("charTcId")) or 0)
-                    is not None
-                ):
-                    snapshot = character_revision_snapshot(elem, header_index)
-                    if snapshot is not None:
-                        self._reserve_metadata(
-                            len(json.dumps(snapshot).encode("utf-8")),
-                            "HWPX revision formatting byte limit",
-                        )
-                        self._formatting_revisions[id(elem)] = snapshot
-                        supported_markers.add(id(elem))
-                if (
-                    formatting
-                    and metadata_valid
-                    and tag == "p"
-                    and (
-                        paragraph_changes.get(revision_key(elem.get("paraTcId")) or 0)
-                        == 1
-                        or paragraph_shapes.get(revision_key(elem.get("paraTcId")) or 0)
-                        is not None
-                    )
-                ):
-                    snapshot = paragraph_revision_snapshot(elem, header_index)
-                    if snapshot is not None:
-                        self._reserve_metadata(
-                            len(json.dumps(snapshot).encode("utf-8")),
-                            "HWPX revision formatting byte limit",
-                        )
+                snapshot = snapshots.pop(id(elem), None)
+                if snapshot is not None and metadata_valid:
+                    key = revision_key(formatting_id)
+                    assert key is not None
+                    if tag == "run":
+                        if character_changes[key] is not None:
+                            self._formatting_revisions[id(elem)] = snapshot
+                            supported_markers.add(id(elem))
+                    elif (
+                        paragraph_changes[key] == 1 or paragraph_shapes[key] is not None
+                    ):
                         annotations[-1]["formatting_revision"] = snapshot
                         supported_markers.add(id(elem))
                 if not metadata_valid or id(elem) not in supported_markers:
@@ -1718,12 +1717,17 @@ class HwpxParser(BaseParser):
                 ),
                 (style_reference, "style", header_index.styles),
             ):
-                if (
-                    reference is not None
-                    and str(revision_key(reference)) not in definitions
-                ):
+                if reference is None:
+                    continue
+                key = str(revision_key(reference))
+                if key not in definitions:
+                    ambiguous = (
+                        kind == "paragraph shape"
+                        and key in header_index.ambiguous_para_shapes
+                    )
+                    reason = "Ambiguous" if ambiguous else "Unresolved"
                     self._unsupported(
-                        f"Unresolved {kind} reference {reference!r}",
+                        f"{reason} {kind} reference {reference!r}",
                         feature="formatting_reference",
                         source=self._source_part,
                         xml_path=self._source_locations.get(id(p)),

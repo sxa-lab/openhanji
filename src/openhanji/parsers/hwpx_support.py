@@ -559,7 +559,7 @@ def _empty_text_run(element: ET.Element) -> bool:
 
 
 def character_revision_snapshot(
-    element: ET.Element, index: HeaderIndex
+    element: ET.Element, index: HeaderIndex, supported_markers: set[int]
 ) -> dict[str, object] | None:
     change_id = revision_key(element.get("charTcId"))
     if change_id is None or change_id == 0:
@@ -578,11 +578,33 @@ def character_revision_snapshot(
     current = index.char_shapes.get(str(current_id))
     if original is None or current is None:
         return None
-    if any(
-        _strip_ns(child.tag)
-        not in {"run", "t", "lineBreak", "tab", "nbSpace", "fwSpace"}
-        for child in element.iter()
-    ):
+    memo_id = None
+    for child in element:
+        if _strip_ns(child.tag) == "ctrl" and len(child) == 1:
+            field = child[0]
+            if (
+                _strip_ns(field.tag) == "fieldBegin"
+                and id(field) in supported_markers
+                and field.get("type") == "MEMO"
+                and memo_id is None
+            ):
+                memo_id = revision_key(field.get("id"))
+            elif (
+                _strip_ns(field.tag) == "fieldEnd"
+                and memo_id is not None
+                and revision_key(field.get("beginIDRef")) == memo_id
+            ):
+                memo_id = None
+            else:
+                return None
+        elif any(
+            id(node) not in supported_markers
+            and _strip_ns(node.tag)
+            not in {"t", "lineBreak", "tab", "nbSpace", "fwSpace"}
+            for node in child.iter()
+        ):
+            return None
+    if memo_id is not None:
         return None
     return {
         "kind": "character",
