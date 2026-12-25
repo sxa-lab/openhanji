@@ -8,10 +8,12 @@ from tests.helpers.hwp_fixtures import (
     anchor,
     bindata,
     control,
+    drawing,
     make_hwp,
     paragraph,
     picture,
     record,
+    shape_component,
     string,
 )
 
@@ -272,3 +274,17 @@ def test_master_page_does_not_absorb_body_content(tmp_path, counts):
             a for a in doc.sections[0].annotations if a["type"] == "master_page"
         )
         assert (master["width"], master["height"]) == (50000, 72000)
+
+def test_master_page_line_preserves_geometry_outside_body(tmp_path):
+    body = paragraph(anchor("secd", 2) + "body\r".encode("utf-16le"))
+    body += record(71, control("secd") + bytes(20), 1)
+    body += record(72, struct.pack("<4I", 1, 0, 50000, 72000) + bytes(18), 2)
+    body += record(66, struct.pack("<I8x3H6x", 0x80000009, 1, 0, 1), 2)
+    body += record(67, anchor("gso ") + b"\r\0", 3)
+    body += record(68, bytes(8), 3) + record(69, bytes(36), 3)
+    line = record(78, struct.pack("<4iH", 0, 0, 1200, 100, 0), 5)
+    body += drawing(shape_component("$lin", line, level=4, root=True), level=3)
+    doc = openhanji.open(make_hwp(tmp_path / "line.hwp", body={0: body}), strict=True)
+    master = next(a for a in doc.sections[0].annotations if a["type"] == "master_page")
+    assert master["line"]["geometry"]["end"] == {"x": 1200, "y": 100}
+    assert doc.to_text() == "body"

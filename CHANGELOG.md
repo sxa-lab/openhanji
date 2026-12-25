@@ -1,20 +1,29 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 - Unreleased
 
 ### Added
 
 - HWP 5.x parsing alongside HWPX, including supported distribution documents.
-- JSON schema 2, recursive document traversal, revision views, comments,
-  source numbering and embedded resource extraction.
-- Section selection, streaming, resource limits and extraction diagnostics.
-- CLI inspection, standard output and relative output paths.
+- HWPX extraction of drawing text, captions, cached chart data and equation
+  expressions.
+- Original and final revision views, comment anchors and replies, and
+  source numbering for supported HWP and HWPX structures.
+- JSON schema 2 with nested content, resource references and diagnostics.
+  Schema 1 remains the default in the Python API and CLI.
+- Recursive traversal, embedded resource extraction, section selection,
+  streaming, cancellation and resource limits.
+- The `openhanji inspect` command and the `--stdout` and `--preserve-paths`
+  options for `openhanji extract`.
 
 ### Changed
 
 - Heading detection uses structural metadata. `auto` is an alias of `structural`.
-- `DocumentProtocol` and `MetadataProtocol` replace the deprecated
-  `HancomDocument` and `HancomMetadata` names.
+
+### Deprecated
+
+- `HancomDocument` and `HancomMetadata` remain available as aliases for
+  `DocumentProtocol` and `MetadataProtocol`, respectively.
 
 ### Fixed
 

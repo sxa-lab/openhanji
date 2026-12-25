@@ -83,6 +83,10 @@ def test_extended_memo_source_is_retained_once_in_first_selected_section(section
     assert annotation["source"] == "Contents/memoExtended.xml"
     assert annotation["source_ref"] == "/memosEx"
     assert 'parentId="3"' in annotation["xml"]
+    if sections != (1,):
+        (issue,) = doc.report.diagnostics
+        assert "both memo and parent" in issue.message
+        assert issue.source_location["xml_path"] == "/memosEx/memo[0]"
     assert all(not section.annotations for section in doc.sections[1:])
     expected = "section 1" if sections == (1,) else "section 0\nsection 1"
     assert doc.to_text() == expected

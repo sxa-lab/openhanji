@@ -148,7 +148,7 @@ def docinfo_leaf(record: Record, parent: int | None) -> dict[str, object] | None
     data = record.payload
     if record.tag == 32 and parent == 30 and len(data) == 1032:
         return {"track_change_flags": struct.unpack_from("<I", data)[0]}
-    if record.tag == 92 and parent == 17 and len(data) == 22 and not any(data[18:]):
+    if record.tag == 92 and parent == 17 and len(data) == 22:
         keys = (
             "width",
             "line_type",
@@ -156,10 +156,11 @@ def docinfo_leaf(record: Record, parent: int | None) -> dict[str, object] | None
             "line_color",
             "fill_color",
             "active_color",
+            "trailing_word_raw",
         )
         return {
             "memo_shape": dict(
-                zip(keys, struct.unpack_from("<IBBIII", data), strict=True)
+                zip(keys, struct.unpack("<IBBIIII", data), strict=True)
             )
         }
     return None

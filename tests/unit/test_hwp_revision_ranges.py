@@ -82,7 +82,7 @@ def test_native_section_history_preserves_source_and_projects_views(tmp_path):
         (6, 7, 0x12000009, False),
     ],
 )
-def test_unassigned_character_range_is_limited_to_the_paragraph_terminator(
+def test_unassigned_range_in_text_history_requires_a_character_terminator(
     tmp_path, start, end, tag, supported
 ):
     doc = openhanji.open(tracked_document(
@@ -103,9 +103,12 @@ def test_unassigned_character_range_is_limited_to_the_paragraph_terminator(
             "start": 6, "end": 7, "kind_raw": 18, "change_id": "0",
             "scope": "paragraph_end", "status": "unassigned",
         }
+
+
 @pytest.mark.parametrize(
     "ranges,history",
     [
+        ([(6, 7, 0x12000000)], "oldnew\r"),
         ([(0, 8, 0x11000001)], "oldnew\r"),
         ([(0, 100, 0x11000001)], "oldnew\r"),
         ([(1, 2, 0x11000001)], "😀new\r"),
@@ -474,7 +477,9 @@ def revision_font_and_mappings(changes, *, numbered=False):
     )
 
 
-def formatting_document(tmp_path, kind, shared, *, flags=3, end=4, align=12, prior=0):
+def formatting_document(
+    tmp_path, kind, shared, *, flags=3, end=4, align=12, prior=0, unassigned=False
+):
     chars = b"".join(
         record(21, bytes(42) + struct.pack("<iI", 1000, bits) + bytes(24))
         for bits in (0, flags)
@@ -498,13 +503,17 @@ def formatting_document(tmp_path, kind, shared, *, flags=3, end=4, align=12, pri
         + "OpenHanji".encode("utf-16le")
         + struct.pack("<II", 1, 0),
     )
-    source = bytearray(paragraph("Read\r", shape=1, runs=[(0, 1)]))
-    struct.pack_into("<H", source, 4 + 14, 1)
-    source += record(
-        70, struct.pack("<III", 0, end, kind << 24 | 1), 1
-    )
+    header = bytearray(paragraph("Read\r", shape=1, runs=[(0, 1)]))
+    struct.pack_into("<H", header, 4 + 14, 1)
+    identifiers = [1]
     if shared:
-        source *= 2
+        identifiers.append(1)
+    if unassigned:
+        identifiers.append(0)
+    source = b"".join(
+        header + record(70, struct.pack("<III", 0, end, kind << 24 | identifier), 1)
+        for identifier in identifiers
+    )
     path = make_hwp(
         tmp_path / "formatting.hwp",
         body={0: paragraph("Read\r", shape=1, runs=[(0, 1)])},
@@ -517,7 +526,21 @@ def formatting_document(tmp_path, kind, shared, *, flags=3, end=4, align=12, pri
         flags=1 << 14,
         assets={"ViewText/Section0": raw_deflate(bytes(source))},
     )
-    return openhanji.open(path, strict=True)
+    return openhanji.open(path, strict=not unassigned)
+
+
+@pytest.mark.parametrize("end", [4, 5])
+def test_unassigned_formatting_preserves_independent_snapshot(tmp_path, end):
+    doc = formatting_document(tmp_path, 18, False, end=end, unassigned=True)
+    assert doc.report.status == "partial"
+    original = doc._revision_projection("original")
+    assert [p.runs[0].bold for p in original.paragraphs] == [False, True]
+    assert doc.paragraphs[1].runs[0].revision is None
+    assert any(
+        r.get("status") == "unassigned" and r["change_id"] == "0"
+        for a in doc.sections[0].annotations for r in a.get("ranges", [])
+    )
+    VALIDATOR.validate(json.loads(doc.to_json(schema_version=2)))
 
 
 @pytest.mark.parametrize("kind", [18, 19])
@@ -650,7 +673,7 @@ def test_owned_formatting_history_preserves_neighbor_properties(
 
 
 @pytest.mark.parametrize("start", [2, 3])
-def test_original_character_shape_requires_disjoint_text_changes(tmp_path, start):
+def test_character_shape_across_deleted_text(tmp_path, start):
     chars = b"".join(
         record(21, bytes(42) + struct.pack("<iI", 1000, flags) + bytes(24))
         for flags in (0, 2)
@@ -673,17 +696,14 @@ def test_original_character_shape_requires_disjoint_text_changes(tmp_path, start
         flags=1 << 14,
         assets={"ViewText/Section0": raw_deflate(bytes(source))},
     )
-    doc = openhanji.open(path, strict=start == 3)
-    if start == 2:
-        assert any("snapshot" in d.message for d in doc.report.diagnostics)
-        with pytest.raises(openhanji.UnknownRecordError, match="snapshot"):
-            openhanji.open(path, strict=True)
+    doc = openhanji.open(path, strict=True)
     original = doc._revision_projection("original").paragraphs[0]
     assert doc.to_text() == " title"
     assert doc.to_text(revision_view="original") == "Old title"
     assert all(run.bold for run in doc.paragraphs[0].runs)
-    assert original.runs[0].bold
-    assert original.runs[-1].bold is (start == 2)
+    assert "".join(run.text for run in original.runs if run.bold) == "Old"[:start]
+    plain = "".join(run.text for run in original.runs if not run.bold)
+    assert plain == "Old title"[start:]
 
 
 @pytest.mark.parametrize(

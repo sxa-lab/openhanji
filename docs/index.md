@@ -10,8 +10,8 @@ external converter is required.
 
 | Version | Availability | Formats |
 | --- | --- | --- |
+| `0.1.1` | Unreleased | HWP 5.x, HWPX |
 | `0.1.0` | Published | HWPX |
-| `0.1.1` | In development | HWP 5.x, HWPX |
 
 Published package:
 

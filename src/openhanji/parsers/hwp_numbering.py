@@ -24,9 +24,11 @@ class HwpNumberingState(NumberingCounters):
         info: DocInfo,
         checkpoint: Callable[[], None],
         max_text_units: int,
+        missing: Callable[[str, str, int], None],
     ) -> None:
         super().__init__(checkpoint, max_text_units)
         self.info = info
+        self.missing = missing
         self.outline_id: int | None = None
         self.revision_context = False
         self.ambiguous_context = False
@@ -43,7 +45,7 @@ class HwpNumberingState(NumberingCounters):
         formatting_history: bool = False,
         ordinary_ranges: set[str] | frozenset[str] = frozenset(),
     ) -> list[dict[str, object]]:
-        if not self.info.numberings:
+        if not self.info.paras:
             return []
         outline_ids = []
         pending = [(root, "body") for root in reversed(roots)]
@@ -118,6 +120,12 @@ class HwpNumberingState(NumberingCounters):
                     if shape.kind in (1, 2):
                         is_outline = shape.kind == 1
                         ref = outline_id if is_outline else shape.numbering
+                        if (
+                            is_outline
+                            and ref is not None
+                            and ref > len(self.info.numberings)
+                        ):
+                            self.missing(record.context, "numbering", ref)
                         key = "outline" if is_outline else f"number:{ref}"
                         item: dict[str, object] = {
                             "type": "numbering",
@@ -126,7 +134,7 @@ class HwpNumberingState(NumberingCounters):
                             "label_basis": "source",
                             "kind": "OUTLINE" if is_outline else "NUMBER",
                             "shape_id": str(shape_id),
-                            "definition_id": str(ref or ""),
+                            "definition_id": str(ref) if ref is not None else "",
                             "level": str(shape.level),
                         }
                         isolated = record.context in isolated_paragraphs

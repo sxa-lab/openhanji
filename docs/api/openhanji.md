@@ -145,6 +145,11 @@ relationships are supported. Chart workbook references use `chart_workbook` as
 the object type and retain intermediary package parts in `via_parts`. References
 do not establish rendered placement. External targets are never fetched.
 
+For HWP, `load_resources()` uses the compression settings in `DocInfo`.
+It skips undeclared `BinData` streams with a `RuntimeWarning` when declared
+resources are available. If all streams are undeclared, it raises
+`CorruptedFileError`.
+
 ```python
 for resource in openhanji.load_resources("document.hwpx", with_references=True):
     for reference in resource.references:

@@ -64,7 +64,6 @@ from openhanji.parsers.hwpx_support import (
     _NOTE_TAGS,
     _SKIP_TAGS,
     _SPACE_TAGS,
-    _TEXT_BOX_TAGS,
     BoundedXmlBuilder,
     CharShape,
     HeaderIndex,
@@ -472,7 +471,7 @@ class HwpxParser(BaseParser):
         self,
         comments: list[dict[str, object]],
         memo_annotations: list[dict[str, object]],
-    ) -> set[int | None]:
+    ) -> None:
         relationships = [
             relation
             for annotation in memo_annotations
@@ -489,11 +488,6 @@ class HwpxParser(BaseParser):
                 a.get("relationship_status") == "decoded" for a in memo_annotations
             ),
         )
-        return {
-            revision_key(cast(str | None, comment.get("comment_id")))
-            for comment in comments
-            if comment.get("thread_status") == "resolved"
-        }
 
     def _check_content(
         self,
@@ -506,49 +500,10 @@ class HwpxParser(BaseParser):
     ) -> list[dict[str, object]]:
         """Retain source annotations and diagnose unsupported content semantics."""
         annotations: list[dict[str, object]] = []
+        snapshots: dict[int, dict[str, object]] = {}
         character_changes: dict[int, set[tuple[object, ...]] | None] = {}
         paragraph_changes: dict[int, int] = {}
         paragraph_shapes: dict[int, int | None] = {}
-        for element in root.iter():
-            self._checkpoint()
-            key = revision_key(element.get("charTcId"))
-            if _strip_ns(element.tag) == "run" and key not in {None, 0}:
-                assert key is not None
-                current = header_index.char_shapes.get(
-                    str(revision_key(element.get("charPrIDRef")))
-                )
-                properties = (
-                    (
-                        current.bold, current.italic, current.underline,
-                        current.font_size, current.color,
-                        current.font_face, current.font_face_latin,
-                    )
-                    if current is not None
-                    and character_revision_snapshot(element, header_index) is not None
-                    else None
-                )
-                group = character_changes.setdefault(key, set())
-                if properties is None:
-                    character_changes[key] = None
-                elif group is not None and not _empty_text_run(element):
-                    group.add(properties)
-                    if len(group) > 1:
-                        character_changes[key] = None
-            key = revision_key(element.get("paraTcId"))
-            if _strip_ns(element.tag) == "p" and key not in {None, 0}:
-                assert key is not None
-                paragraph_changes[key] = paragraph_changes.get(key, 0) + 1
-                snapshot = paragraph_revision_snapshot(element, header_index)
-                current_shape = (
-                    revision_key(element.get("paraPrIDRef"))
-                    if snapshot is not None
-                    and set(cast(dict[str, object], snapshot["original"])) == {"align"}
-                    else None
-                )
-                if key not in paragraph_shapes:
-                    paragraph_shapes[key] = current_shape
-                elif paragraph_shapes[key] != current_shape:
-                    paragraph_shapes[key] = None
         merged_paragraphs: set[str] = set()
         if revision_paragraphs:
             for paragraph in root.iter():
@@ -567,41 +522,32 @@ class HwpxParser(BaseParser):
             | {"subList", "tc", "header", "footer", "footNote", "endNote", "caption"},
         )
         comments = list(comment_links.values())
-        resolved_replies = self._resolve_memo_replies(comments, memo_annotations)
-        known_ids = {
-            revision_key(cast(str | None, comment.get("comment_id")))
-            for comment in comments
-        }
-        for annotation in memo_annotations:
-            for relation in cast(
-                list[dict[str, object]], annotation.get("relationships", [])
-            ):
-                if (
-                    revision_key(cast(str | None, relation.get("id"))) in known_ids
-                    and revision_key(cast(str | None, relation.get("id")))
-                    not in resolved_replies
-                ):
-                    self._unsupported(
-                        "Unresolved extended memo relationship",
-                        feature="comment",
-                        source=str(annotation["source"]),
-                        xml_path=str(annotation["source_ref"]),
-                    )
+        self._resolve_memo_replies(comments, memo_annotations)
+        for comment in comments:
+            status = comment["thread_status"]
+            if status not in {"root", "resolved"}:
+                self._unsupported(
+                    "No matching parent in the same comment region"
+                    if status == "missing"
+                    else f"Unresolved memo relationship ({status})",
+                    feature="comment",
+                    source=str(comment.get("relationship_source", source)),
+                    xml_path=str(
+                        comment.get("relationship_ref", comment["source_ref"])
+                    ),
+                )
         comment_tags = {"memo", "comment"}
         object_tags = {"ole", "chart", "video"}
-        supported_markers: set[int] = set()
+        supported_markers = {
+            key
+            for key, link in comment_links.items()
+            if link.get("anchor_status") == "resolved"
+            and link.get("body_status") == "resolved"
+        }
 
-        def visit(elem: ET.Element, location: str) -> None:
+        object_annotations: dict[int, list[dict[str, object]]] = {}
+        for elem in root.iter():
             self._checkpoint()
-            location = self._source_locations.get(id(elem), location)
-            tag = _strip_ns(elem.tag)
-            memo_field = tag == "fieldBegin" and elem.get("type") == "MEMO"
-            formatting_id = None
-            if tag == "p":
-                formatting_id = elem.get("paraTcId")
-            elif tag == "run":
-                formatting_id = elem.get("charTcId", elem.get("paraTcId"))
-            formatting = formatting_id is not None and revision_key(formatting_id) != 0
             if id(elem) in revision_paragraphs:
                 elements = list(self._revision_text_elements(elem))
                 if any(
@@ -632,7 +578,7 @@ class HwpxParser(BaseParser):
                     else:
                         self._revision_chunks.update(chunks)
                         for object_id, ranges in object_ranges.items():
-                            annotation: dict[str, object] = {
+                            object_item: dict[str, object] = {
                                 "type": "revision",
                                 "element_type": "object_range",
                                 "source": source,
@@ -640,10 +586,12 @@ class HwpxParser(BaseParser):
                                 "ranges": ranges,
                             }
                             self._reserve_metadata(
-                                len(json.dumps(annotation).encode("utf-8")),
+                                len(json.dumps(object_item).encode("utf-8")),
                                 "Revision object metadata byte limit",
                             )
-                            annotations.append(annotation)
+                            object_annotations.setdefault(id(elem), []).append(
+                                object_item
+                            )
                         next_merged = paragraph_next.get(
                             id(elem)
                         ) in merged_paragraphs and any(
@@ -675,6 +623,71 @@ class HwpxParser(BaseParser):
                             for child in text
                             if _strip_ns(child.tag) in _TEXT_REVISION_TAGS
                         )
+            snapshot = None
+            key = revision_key(elem.get("charTcId"))
+            if _strip_ns(elem.tag) == "run" and key not in {None, 0}:
+                assert key is not None
+                current = header_index.char_shapes.get(
+                    str(revision_key(elem.get("charPrIDRef")))
+                )
+                snapshot = character_revision_snapshot(
+                    elem, header_index, supported_markers
+                )
+                properties = (
+                    (
+                        current.bold,
+                        current.italic,
+                        current.underline,
+                        current.font_size,
+                        current.color,
+                        current.font_face,
+                        current.font_face_latin,
+                    )
+                    if current is not None and snapshot is not None
+                    else None
+                )
+                group = character_changes.setdefault(key, set())
+                if properties is None:
+                    character_changes[key] = None
+                elif group is not None and not _empty_text_run(elem):
+                    group.add(properties)
+                    if len(group) > 1:
+                        character_changes[key] = None
+            key = revision_key(elem.get("paraTcId"))
+            if _strip_ns(elem.tag) == "p" and key not in {None, 0}:
+                assert key is not None
+                paragraph_changes[key] = paragraph_changes.get(key, 0) + 1
+                snapshot = paragraph_revision_snapshot(elem, header_index)
+                current_shape = (
+                    revision_key(elem.get("paraPrIDRef"))
+                    if snapshot is not None
+                    and set(cast(dict[str, object], snapshot["original"])) == {"align"}
+                    else None
+                )
+                if key not in paragraph_shapes:
+                    paragraph_shapes[key] = current_shape
+                elif paragraph_shapes[key] != current_shape:
+                    paragraph_shapes[key] = None
+            if snapshot is not None:
+                self._reserve_metadata(
+                    len(json.dumps(snapshot).encode("utf-8")),
+                    "HWPX revision formatting byte limit",
+                )
+                snapshots[id(elem)] = snapshot
+
+        def visit(elem: ET.Element, location: str) -> None:
+            self._checkpoint()
+            location = self._source_locations.get(id(elem), location)
+            tag = _strip_ns(elem.tag)
+            memo_field = tag == "fieldBegin" and elem.get("type") == "MEMO"
+            formatting_id = None
+            if tag == "p":
+                formatting_id = elem.get("paraTcId")
+            elif tag == "run":
+                formatting_id = elem.get("charTcId", elem.get("paraTcId"))
+            formatting = formatting_id is not None and revision_key(formatting_id) != 0
+            if id(elem) in object_annotations:
+                annotations.extend(object_annotations.pop(id(elem)))
             if (
                 formatting
                 or memo_field
@@ -706,13 +719,6 @@ class HwpxParser(BaseParser):
                 )
                 if memo_field:
                     annotations[-1].update(comment_links[id(elem)])
-                    link = comment_links[id(elem)]
-                    if (
-                        link.get("anchor_status") == "resolved"
-                        and link.get("body_status") == "resolved"
-                        and link.get("thread_status") in {"root", "resolved"}
-                    ):
-                        supported_markers.add(id(elem))
                 self._reserve_metadata(
                     len(json.dumps(annotations[-1]).encode("utf-8")),
                     "HWPX annotation metadata byte limit",
@@ -727,38 +733,17 @@ class HwpxParser(BaseParser):
                     metadata_valid = metadata.link_change(
                         annotations[-1], reference, expected
                     )
-                if (
-                    formatting
-                    and metadata_valid
-                    and tag == "run"
-                    and character_changes.get(revision_key(elem.get("charTcId")) or 0)
-                    is not None
-                ):
-                    snapshot = character_revision_snapshot(elem, header_index)
-                    if snapshot is not None:
-                        self._reserve_metadata(
-                            len(json.dumps(snapshot).encode("utf-8")),
-                            "HWPX revision formatting byte limit",
-                        )
-                        self._formatting_revisions[id(elem)] = snapshot
-                        supported_markers.add(id(elem))
-                if (
-                    formatting
-                    and metadata_valid
-                    and tag == "p"
-                    and (
-                        paragraph_changes.get(revision_key(elem.get("paraTcId")) or 0)
-                        == 1
-                        or paragraph_shapes.get(revision_key(elem.get("paraTcId")) or 0)
-                        is not None
-                    )
-                ):
-                    snapshot = paragraph_revision_snapshot(elem, header_index)
-                    if snapshot is not None:
-                        self._reserve_metadata(
-                            len(json.dumps(snapshot).encode("utf-8")),
-                            "HWPX revision formatting byte limit",
-                        )
+                snapshot = snapshots.pop(id(elem), None)
+                if snapshot is not None and metadata_valid:
+                    key = revision_key(formatting_id)
+                    assert key is not None
+                    if tag == "run":
+                        if character_changes[key] is not None:
+                            self._formatting_revisions[id(elem)] = snapshot
+                            supported_markers.add(id(elem))
+                    elif (
+                        paragraph_changes[key] == 1 or paragraph_shapes[key] is not None
+                    ):
                         annotations[-1]["formatting_revision"] = snapshot
                         supported_markers.add(id(elem))
                 if not metadata_valid or id(elem) not in supported_markers:
@@ -1117,8 +1102,12 @@ class HwpxParser(BaseParser):
                 annotations=annotations,
             )
 
-        resolved = self._resolve_memo_replies(document_comments, memo_annotations)
-        for comment in document_comments:
+        previously_resolved = [
+            comment for comment in document_comments
+            if comment["thread_status"] in {"root", "resolved"}
+        ]
+        self._resolve_memo_replies(document_comments, memo_annotations)
+        for comment in previously_resolved:
             if comment["thread_status"] not in {"root", "resolved"}:
                 self._unsupported(
                     "Unresolved document comment identity or reply relationship",
@@ -1129,17 +1118,34 @@ class HwpxParser(BaseParser):
         all_sections = section_indices is None or all(
             index in section_indices for index in range(len(section_files))
         )
-        for annotation in memo_annotations if all_sections else ():
+        if not all_sections or not memo_annotations:
+            return
+        comment_ids = {
+            revision_key(cast(str | None, comment.get("comment_id")))
+            for comment in document_comments
+        }
+        for annotation in memo_annotations:
             for relation in cast(
                 list[dict[str, object]], annotation.get("relationships", [])
             ):
-                if revision_key(cast(str | None, relation.get("id"))) not in resolved:
-                    self._unsupported(
-                        "Unresolved extended memo relationship in document",
-                        feature="comment",
-                        source=str(annotation["source"]),
-                        xml_path=str(annotation["source_ref"]),
+                self._checkpoint()
+                child = revision_key(cast(str | None, relation.get("id")))
+                if child is not None and child in comment_ids:
+                    continue
+                parent = revision_key(cast(str | None, relation.get("parent_id")))
+                reason = "Unresolved extended memo relationship"
+                if child is not None and parent is not None:
+                    reason = (
+                        "No matching memo for extended memo relationship"
+                        if parent in comment_ids
+                        else "Extended memo relationship lacks both memo and parent"
                     )
+                self._unsupported(
+                    reason,
+                    feature="comment",
+                    source=str(annotation["source"]),
+                    xml_path=str(relation["source_ref"]),
+                )
 
     def _extended_memo_annotations(
         self, zf: zipfile.ZipFile, names: list[str]
@@ -1610,12 +1616,24 @@ class HwpxParser(BaseParser):
                     child, body, index, bindata, header_index, headers, footers, fields
                 )
             elif tag == "tbl":
-                table = self._parse_table(child, index, bindata, header_index)
+                table = self._parse_table(
+                    child, index, bindata, header_index,
+                    headers=headers, footers=footers,
+                )
                 if table:
                     body.append(table)
                     index += 1
             elif tag in _DRAWING_TAGS:
-                body.append(self._parse_drawing(child, index, bindata, header_index))
+                body.append(
+                    self._parse_drawing(
+                        child,
+                        index,
+                        bindata,
+                        header_index,
+                        headers=headers,
+                        footers=footers,
+                    )
+                )
                 index += 1
             elif tag in _INLINE_OBJECT_TAGS:
                 image = self._parse_image(child, index, bindata, header_index)
@@ -1710,12 +1728,17 @@ class HwpxParser(BaseParser):
                 ),
                 (style_reference, "style", header_index.styles),
             ):
-                if (
-                    reference is not None
-                    and str(revision_key(reference)) not in definitions
-                ):
+                if reference is None:
+                    continue
+                key = str(revision_key(reference))
+                if key not in definitions:
+                    ambiguous = (
+                        kind == "paragraph shape"
+                        and key in header_index.ambiguous_para_shapes
+                    )
+                    reason = "Ambiguous" if ambiguous else "Unresolved"
                     self._unsupported(
-                        f"Unresolved {kind} reference {reference!r}",
+                        f"{reason} {kind} reference {reference!r}",
                         feature="formatting_reference",
                         source=self._source_part,
                         xml_path=self._source_locations.get(id(p)),
@@ -1909,13 +1932,22 @@ class HwpxParser(BaseParser):
                     append_note(child)
                 elif ctag == "autoNum":
                     append_text(self._automatic_number(child), fmt)
-                elif ctag == "header" and headers is not None:
+                elif ctag == "header" and not in_cell and headers is not None:
                     self._parse_header_footer(child, headers, bindata, header_index)
-                elif ctag == "footer" and footers is not None:
+                elif ctag == "footer" and not in_cell and footers is not None:
                     self._parse_header_footer(child, footers, bindata, header_index)
                 elif ctag in _DRAWING_TAGS:
                     flush_paragraph()
-                    blocks.append(self._parse_drawing(child, 0, bindata, header_index))
+                    blocks.append(
+                        self._parse_drawing(
+                            child,
+                            0,
+                            bindata,
+                            header_index,
+                            headers=headers,
+                            footers=footers,
+                        )
+                    )
                 elif id(child) in self._chart_data:
                     flush_paragraph()
                     blocks.append(self._parse_chart(child, 0, bindata, header_index))
@@ -1988,8 +2020,17 @@ class HwpxParser(BaseParser):
                     append_text(" ", fmt, formatting_revision=formatting_revision)
                 elif tag in _DRAWING_TAGS:
                     flush_paragraph()
-                    blocks.append(self._parse_drawing(child, 0, bindata, header_index))
-                elif tag in _TEXT_BOX_TAGS or tag == "subList":
+                    blocks.append(
+                        self._parse_drawing(
+                            child,
+                            0,
+                            bindata,
+                            header_index,
+                            headers=headers,
+                            footers=footers,
+                        )
+                    )
+                elif tag == "subList":
                     flush_paragraph()
                     blocks.extend(self._parse_cell_blocks(child, bindata, header_index))
                 elif tag in _NOTE_TAGS:
@@ -2014,7 +2055,10 @@ class HwpxParser(BaseParser):
                     _handle_ctrl(child, fmt)
                 elif tag == "tbl":
                     flush_paragraph()
-                    table = self._parse_table(child, 0, bindata, header_index)
+                    table = self._parse_table(
+                        child, 0, bindata, header_index,
+                        headers=headers, footers=footers,
+                    )
                     if table:
                         blocks.append(table)
                 elif tag in _INLINE_OBJECT_TAGS:
@@ -2157,6 +2201,9 @@ class HwpxParser(BaseParser):
         index: int,
         bindata: Mapping[str, tuple[bytes, str]] | None = None,
         header_index: HeaderIndex | None = None,
+        *,
+        headers: list[Paragraph | Table | ImageRef | Drawing | Chart] | None = None,
+        footers: list[Paragraph | Table | ImageRef | Drawing | Chart] | None = None,
     ) -> Table | None:
         rows: list[Row] = []
 
@@ -2194,7 +2241,9 @@ class HwpxParser(BaseParser):
                     col_address is not None and col_address < 0
                 ):
                     raise CorruptedFileError("Negative table cell address")
-                blocks = self._parse_cell_blocks(tc, bindata, header_index)
+                blocks = self._parse_cell_blocks(
+                    tc, bindata, header_index, headers=headers, footers=footers
+                )
                 cells.append(
                     Cell(
                         col_span=col_span,
@@ -2235,6 +2284,8 @@ class HwpxParser(BaseParser):
         header_index: HeaderIndex | None = None,
         *,
         exclude_caption: bool = False,
+        headers: list[Paragraph | Table | ImageRef | Drawing | Chart] | None = None,
+        footers: list[Paragraph | Table | ImageRef | Drawing | Chart] | None = None,
     ) -> list[Paragraph | Table | ImageRef | Drawing | Chart]:
         blocks: list[Paragraph | Table | ImageRef | Drawing | Chart] = []
         fields: dict[str, str] = {}
@@ -2262,6 +2313,7 @@ class HwpxParser(BaseParser):
                 if tag == "p":
                     for block in self._parse_paragraph_blocks(
                         child, bindata, header_index, fields=fields,
+                        headers=headers, footers=footers,
                         in_cell=_strip_ns(elem.tag) == "tc",
                     ):
                         append_block(block)
@@ -2270,12 +2322,22 @@ class HwpxParser(BaseParser):
                         self._parse_chart(child, len(blocks), bindata, header_index)
                     )
                 elif tag == "tbl":
-                    table = self._parse_table(child, len(blocks), bindata, header_index)
+                    table = self._parse_table(
+                        child, len(blocks), bindata, header_index,
+                        headers=headers, footers=footers,
+                    )
                     if table:
                         append_block(table)
                 elif tag in _DRAWING_TAGS:
                     append_block(
-                        self._parse_drawing(child, len(blocks), bindata, header_index)
+                        self._parse_drawing(
+                            child,
+                            len(blocks),
+                            bindata,
+                            header_index,
+                            headers=headers,
+                            footers=footers,
+                        )
                     )
                 elif tag in _INLINE_OBJECT_TAGS:
                     image = self._parse_image(child, len(blocks), bindata, header_index)
@@ -2293,6 +2355,9 @@ class HwpxParser(BaseParser):
         index: int,
         bindata: Mapping[str, tuple[bytes, str]] | None,
         header_index: HeaderIndex | None,
+        *,
+        headers: list[Paragraph | Table | ImageRef | Drawing | Chart] | None = None,
+        footers: list[Paragraph | Table | ImageRef | Drawing | Chart] | None = None,
     ) -> Drawing:
         """Retain source ownership and properties without rendering geometry."""
         self._checkpoint()
@@ -2343,7 +2408,7 @@ class HwpxParser(BaseParser):
                 elem,
                 bindata,
                 header_index,
-                exclude_caption=True,
+                exclude_caption=True, headers=headers, footers=footers,
             ),
             caption_blocks=self._caption_blocks(elem, bindata, header_index),
             width=dimension("width"),

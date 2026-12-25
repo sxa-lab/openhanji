@@ -61,6 +61,11 @@ class History:
                 checkpoint()
                 if not isinstance(item, dict) or item.get("kind_raw") not in {18, 19}:
                     return False
+                if (
+                    item.get("status") == "unassigned"
+                    and item.get("scope") != "paragraph_end"
+                ):
+                    return False
                 paragraph_ranges += item.get("kind_raw") == 19
         if not paragraph_ranges:
             return True
@@ -158,6 +163,9 @@ class History:
         discarded: set[int] = set()
         for key, count in counts.items():
             checkpoint()
+            if key == (18, "0"):
+                unresolved.append((*key, "unassigned character ranges", False))
+                continue
             if len(owners[key]) != count or None in owners[key]:
                 reason = f"snapshot owners {len(owners[key])}, ranges {count}"
             elif key[0] == 19 and None in shapes[key]:
@@ -282,6 +290,10 @@ def section_history(
         for item in definitions
         if item.get("record_tag") == 96 and "revision_id" in item
     }
+    formatting_only = bool(changes) and all(
+        isinstance(change, dict) and change.get("kind_raw") in {18, 19}
+        for change in changes.values()
+    )
     change_refs = {
         str(item["revision_id"]): item.get("source_ref")
         for item in definitions
@@ -390,15 +402,19 @@ def section_history(
                     continue
                 kind, identifier = tag >> 24, str(tag & 0xFFFFFF)
                 change = changes.get(identifier)
+                terminated = kind == 18 and bool(tokens) and tokens[-1][1].code == 13
                 character_end = (
-                    kind == 18
-                    and bool(tokens)
-                    and tokens[-1][1].code == 13
-                    and start == tokens[-1][0]
-                    and end == start + tokens[-1][1].units
+                    terminated and start == tokens[-1][0] and end == position
                 )
-                unassigned_end = character_end and identifier == "0"
-                if not unassigned_end and (
+                unassigned = identifier == "0" and terminated and (
+                    character_end
+                    or (
+                        formatting_only
+                        and start == 0
+                        and end in (tokens[-1][0], position)
+                    )
+                )
+                if not unassigned and (
                     kind not in {16, 17, 18, 19}
                     or not isinstance(change, dict)
                     or change.get("kind_raw") != kind
@@ -430,7 +446,7 @@ def section_history(
                         f"change {identifier} range [{start}, {end}) has an invalid "
                         f"boundary or control in a {position}-unit paragraph"
                     )
-                if not unassigned_end:
+                if not unassigned:
                     result.change_ids.add(identifier)
                 decoded_range: dict[str, object] = {
                     "start": start,
@@ -440,8 +456,8 @@ def section_history(
                 }
                 if character_end:
                     decoded_range["scope"] = "paragraph_end"
-                    if unassigned_end:
-                        decoded_range["status"] = "unassigned"
+                if unassigned:
+                    decoded_range["status"] = "unassigned"
                 reserve(
                     len(json.dumps(decoded_range).encode("utf-8"))
                     + (2 if decoded else 0)
@@ -449,12 +465,14 @@ def section_history(
                 decoded.append(decoded_range)
                 if character_end:
                     continue
-                assert isinstance(change, dict)
                 if kind in {18, 19}:
                     reference = node.record.context
                     formatting_counts[reference] = (
                         formatting_counts.get(reference, 0) + 1
                     )
+                    if unassigned:
+                        continue
+                    assert isinstance(change, dict)
                     shape_id = change.get("formatting_id")
                     change_ref = change_refs.get(identifier)
                     if (
@@ -569,7 +587,7 @@ def section_history(
                     result.objects[candidates[ordinal].record.context] = token_revision
         if wholly_deleted:
             deleted_paragraphs.add(node.record.context)
-    if not any(item["type"] == "revision" for item in result.annotations):
+    if not result.change_ids:
         raise UnsupportedHistory("no verified revision ranges")
     expected_merged: set[str] = set()
     optional_merged: set[str] = set()

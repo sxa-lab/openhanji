@@ -617,3 +617,28 @@ def test_command_only_hyperlink_target(tmp_path, command, target):
     )
     assert next(r for r in doc.paragraphs[0].runs if r.text).href == target
     assert doc.to_text() == "display"
+
+
+@pytest.mark.parametrize("depth", [0, 1, 2])
+def test_drawing_page_controls_belong_to_section(tmp_path, depth):
+    controls = (
+        f"<header><subList>{paragraph('Title')}</subList></header>"
+        f"<footer><subList>{paragraph('Page')}</subList></footer>"
+    )
+    content = (
+        "<p><run><rect><drawText><subList><p><run>"
+        f"<ctrl>{controls}</ctrl><t>Caption</t>"
+        "</run></p></subList></drawText></rect></run></p>"
+    )
+    for _ in range(depth):
+        content = f"<p><run>{table(content)}</run></p>"
+    doc = load(tmp_path, content, strict=True)
+    section = doc.sections[0]
+    assert [p.text for p in section.headers] == ["Title"]
+    assert [p.text for p in section.footers] == ["Page"]
+    blocks = section.blocks
+    for _ in range(depth):
+        blocks = blocks[0].rows[0].cells[0].blocks
+    assert [p.text for p in blocks[0].children] == ["Caption"]
+    for output in (doc.to_text(), doc.to_markdown()):
+        assert output.count("Title") == output.count("Page") == 1

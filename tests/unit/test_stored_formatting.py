@@ -106,16 +106,26 @@ def test_equivalent_numeric_definition_ids_remain_ambiguous(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "attribute,kind", [("paraPrIDRef", "paragraph"), ("styleIDRef", "style")]
+    "attribute,definitions,reason",
+    [
+        ("paraPrIDRef", "", "Unresolved paragraph shape"),
+        ("styleIDRef", "", "Unresolved style"),
+        (
+            "paraPrIDRef",
+            '<paraPr id="9"><align horizontal="LEFT"/></paraPr>'
+            '<paraPr id="09"><align horizontal="RIGHT"/></paraPr>',
+            "Ambiguous paragraph shape",
+        ),
+    ],
 )
-def test_missing_paragraph_formatting_reference_has_explicit_diagnostic(
-    tmp_path, attribute, kind
+def test_unresolved_paragraph_formatting_preserves_reference(
+    tmp_path, attribute, definitions, reason
 ):
-    path = document(tmp_path, '<charPr id="4"/>')
-    with zipfile.ZipFile(path) as source:
-        header = source.read("Contents/header.xml")
+    path = tmp_path / "formatting.hwpx"
     with zipfile.ZipFile(path, "w") as target:
-        target.writestr("Contents/header.xml", header)
+        target.writestr(
+            "Contents/header.xml", f'<head><charPr id="4"/>{definitions}</head>'
+        )
         target.writestr(
             "Contents/section0.xml",
             f'<sec><p {attribute}="9"><run charPrIDRef="4">'
@@ -123,8 +133,14 @@ def test_missing_paragraph_formatting_reference_has_explicit_diagnostic(
         )
     doc = openhanji.open(path)
     assert doc.paragraphs[0].text == "stored"
-    assert any(d.feature == "formatting_reference" for d in doc.report.diagnostics)
-    with pytest.raises(openhanji.UnknownRecordError, match=kind):
+    assert doc.paragraphs[0].align is None
+    key = "paragraph_shape_id" if attribute == "paraPrIDRef" else "style_id"
+    assert doc.paragraphs[0].formatting[key] == "9"
+    assert any(
+        d.feature == "formatting_reference" and reason in d.message
+        for d in doc.report.diagnostics
+    )
+    with pytest.raises(openhanji.UnknownRecordError, match=reason):
         openhanji.open(path, strict=True)
 
 

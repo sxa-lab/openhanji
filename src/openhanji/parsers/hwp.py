@@ -100,37 +100,6 @@ class Node:
     children: list[Node] = field(default_factory=list)
 
 
-def empty_master_page(header: Node, paragraph: Node) -> dict[str, int] | None:
-    data = header.record.payload
-    if (
-        header.children
-        or len(data) != 34
-        or data[:8] != b"\x01" + bytes(7)
-        or any(data[18:])
-    ):
-        return None
-    para = paragraph.record
-    if (
-        para.tag != 66
-        or len(para.payload) != 22
-        or para.payload[:4] != struct.pack("<I", 0x80000001)
-        or struct.unpack_from("<3H", para.payload, 12) != (1, 0, 1)
-    ):
-        return None
-    if len(paragraph.children) != 2 or any(c.children for c in paragraph.children):
-        return None
-    layout = [(c.record.tag, len(c.record.payload)) for c in paragraph.children]
-    if layout != [(68, 8), (69, 36)]:
-        return None
-    width, height, text_mask, number_mask = struct.unpack_from("<IIBB", data, 8)
-    return {
-        "width": width,
-        "height": height,
-        "text_mask": text_mask,
-        "number_mask": number_mask,
-    }
-
-
 def tree(
     items: list[Record], *, cancelled: Callable[[], bool] | None = None
 ) -> list[Node]:
@@ -223,6 +192,7 @@ class HwpParser(BaseParser):
                     ctx.info,
                     lambda: check_cancelled(self._poll_cancellation),
                     self.limits.text_units,
+                    ctx.missing,
                 )
                 ctx.assets = ctx.info.assets
                 memo_annotations: list[dict[str, object]] = []
@@ -565,6 +535,7 @@ class Context:
         source_position = 0
         ranges: list[Node] = []
         controls: dict[str, list[Node]] = {}
+        memo_numbers: list[int] = []
         for child in node.children:
             if id(child) in self.comments.nodes:
                 continue
@@ -599,7 +570,9 @@ class Context:
                     reader.take(9)
                     command = reader.string()
                     reader.take(4)
-                    if memo_number(command, reader.data[reader.pos :]) is not None:
+                    memo_id = memo_number(command, reader.data[reader.pos :])
+                    if memo_id is not None:
+                        memo_numbers.append(memo_id)
                         name = "%%me"
                 controls.setdefault(name, []).append(child)
             elif tag == 70:
@@ -705,7 +678,7 @@ class Context:
                 last_run_key = key
 
         formatting_history = self.formatting_history(
-            node, tokens, spans, para_ref, section,
+            node, tokens, spans, para_ref, section, memo_numbers,
             owned_formatting_history=owned_formatting_history
         )
         formatting_cache: dict[str | None, dict[str, object]] = {}
@@ -1313,6 +1286,7 @@ class Context:
         spans: list[tuple[int, int]],
         para_ref: int,
         section: Section,
+        memo_numbers: list[int],
         *,
         owned_formatting_history: bool = False,
     ) -> tuple[int, int, int, dict[str, object]] | None:
@@ -1321,10 +1295,7 @@ class Context:
             return None
         start, end, descriptor = found
         changes = self.history.paragraphs.get(node.record.context, [])
-        if changes and (
-            descriptor["kind_raw"] != 18
-            or any(left < end and start < right for left, right, _ in changes)
-        ):
+        if changes and descriptor["kind_raw"] != 18:
             return None
         if node.record.level != 0 and not owned_formatting_history:
             return None
@@ -1397,17 +1368,34 @@ class Context:
                 )
                 for position, ref in spans
             )
-            or any(
-                not token.text
-                and not (
-                    token.code == 13
-                    and token is tokens[-1]
-                    and token.position + token.units == end
-                )
-                for token in tokens
-                if start <= token.position < end
-            )
         ):
+            return None
+        memo_ids = iter(memo_numbers)
+        active_memo = None
+        for token in tokens:
+            if token.position >= end:
+                break
+            if token.text:
+                continue
+            if token.code == 3 and token.control == "%%me":
+                number = next(memo_ids, None)
+                if token.position >= start:
+                    if active_memo is not None or number is None:
+                        return None
+                    active_memo = number
+            elif token.position < start:
+                continue
+            elif (
+                token.comment_number is not None and token.comment_number == active_memo
+            ):
+                active_memo = None
+            elif not (
+                token.code == 13
+                and token is tokens[-1]
+                and token.position + token.units == end
+            ):
+                return None
+        if active_memo is not None:
             return None
         return start, end, original_ref, descriptor
 
@@ -1476,6 +1464,8 @@ class Context:
             else:
                 self.missing(context, "style", style_ref)
         if shape and shape.kind in (2, 3):
+            if shape.kind == 3:
+                para.formatting["bullet_id"] = str(shape.numbering)
             definitions = self.info.numberings if shape.kind == 2 else self.info.bullets
             if not 1 <= shape.numbering <= len(definitions):
                 self.missing(
@@ -1579,6 +1569,67 @@ class Context:
         self.annotate(section, item)
         return True
 
+    def master_page(self, header: Node, paragraph: Node) -> dict[str, object] | None:
+        data = header.record.payload
+        para = paragraph.record
+        if (
+            header.children
+            or len(data) != 34
+            or data[:8] != b"\x01" + bytes(7)
+            or any(data[18:])
+            or para.tag != 66
+            or len(para.payload) not in (22, 24)
+            or struct.unpack_from("<3H", para.payload, 12) != (1, 0, 1)
+        ):
+            return None
+        count = struct.unpack_from("<I", para.payload)[0]
+        component = None
+        if count == 0x80000001:
+            layout = paragraph.children
+        elif count == 0x80000009 and len(paragraph.children) == 4:
+            text, *layout, control = paragraph.children
+            if (
+                text.record.tag != 67
+                or text.children
+                or text.record.payload != struct.pack("<H4s8xHH", 11, b" osg", 11, 13)
+                or control.record.tag != 71
+                or len(control.record.payload) < 40
+                or control_id(control.record.payload) != "gso "
+                or len(control.children) != 1
+            ):
+                return None
+            component = control.children[0]
+        else:
+            return None
+        if any(c.children for c in layout) or [
+            (c.record.tag, len(c.record.payload)) for c in layout
+        ] != [(68, 8), (69, 36)]:
+            return None
+        width, height, text_mask, number_mask = struct.unpack_from("<IIBB", data, 8)
+        page: dict[str, object] = {
+            "width": width,
+            "height": height,
+            "text_mask": text_mask,
+            "number_mask": number_mask,
+        }
+        if component is not None:
+            if (
+                component.record.tag != 76
+                or control_id(component.record.payload) != "$lin"
+            ):
+                return None
+            points = line_geometry(
+                component, lambda: check_cancelled(self.parser._poll_cancellation)
+            )
+            if points is None:
+                return None
+            geometry, _, _ = self.component_geometry(component, root=True)
+            page["line"] = {
+                "source_ref": component.record.context,
+                "geometry": {**geometry, **points},
+            }
+        return page
+
     def check_layout_control(self, node: Node, section: Section) -> None:
         skip = -1
         for index, child in enumerate(node.children):
@@ -1592,7 +1643,7 @@ class Context:
                 and index + 1 < len(node.children)
             ):
                 para = node.children[index + 1]
-                page = empty_master_page(child, para)
+                page = self.master_page(child, para)
                 if page is not None:
                     skip = index + 1
                     self.annotate(
@@ -1908,30 +1959,11 @@ class Context:
             )
         ]
 
-    def drawing_component(
-        self,
-        node: Node,
-        section: Section,
-        fallback_size: tuple[int, int],
-        *,
-        root: bool = False,
-    ) -> list[Block]:
+    def component_geometry(
+        self, node: Node, *, root: bool
+    ) -> tuple[dict[str, object], int, int]:
         r = Reader(node.record.payload, node.record.context)
-        name = control_id(r.take(4))
-        content_types = {"$con", "$pic", "$rec"}
-        geometry_types = content_types | {
-            "$lin",
-            "$ell",
-            "$arc",
-            "$pol",
-            "$cur",
-            "$ole",
-        }
-        if name not in geometry_types or (
-            name not in content_types | {"$ole", "$ell", "$lin", "$arc", "$pol"}
-            and self.parser.strict
-        ):
-            return self.unknown_drawing_component(node, name)
+        r.take(4)
         if root and node.record.payload[:4] == node.record.payload[4:8]:
             r.take(4)  # GenShapeObject repeats its ID before element properties.
         offset_x, offset_y = r.number("i"), r.number("i")
@@ -1985,6 +2017,33 @@ class Context:
         geometry["transforms"] = transforms
         if unparsed:
             geometry["unparsed"] = unparsed
+        return geometry, width, height
+
+    def drawing_component(
+        self,
+        node: Node,
+        section: Section,
+        fallback_size: tuple[int, int],
+        *,
+        root: bool = False,
+    ) -> list[Block]:
+        r = Reader(node.record.payload, node.record.context)
+        name = control_id(r.take(4))
+        content_types = {"$con", "$pic", "$rec"}
+        geometry_types = content_types | {
+            "$lin",
+            "$ell",
+            "$arc",
+            "$pol",
+            "$cur",
+            "$ole",
+        }
+        if name not in geometry_types or (
+            name not in content_types | {"$ole", "$ell", "$lin", "$arc", "$pol"}
+            and self.parser.strict
+        ):
+            return self.unknown_drawing_component(node, name)
+        geometry, width, height = self.component_geometry(node, root=root)
         if name == "$ole":
             objects = [child for child in node.children if child.record.tag == 84]
             if len(objects) > 1:

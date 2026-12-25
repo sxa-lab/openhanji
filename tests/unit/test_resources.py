@@ -185,6 +185,23 @@ def test_hwpx_resource_references_preserve_occurrences_after_payload_dedup(tmp_p
     assert load_resources(path)[0].references == ()
 
 
+def test_hwp_unindexed_streams_require_a_declared_resource(tmp_path):
+    assets = {"BinData/BIN0001.png": b"unknown", "BinData/BIN0002.jpg": b"unknown"}
+    path = make_hwp(tmp_path / "unindexed.hwp", assets=assets)
+    with pytest.raises(CorruptedFileError, match="Unindexed HWP resource"):
+        load_resources(path)
+
+    assets["BinData/BIN0002.png"] = raw_deflate(PNG)
+    path = make_hwp(
+        tmp_path / "mixed.hwp", docinfo=bindata(storage_id=2), assets=assets
+    )
+    with pytest.warns(RuntimeWarning, match="2 unindexed") as issues:
+        (resource,) = load_resources(path)
+    assert len(issues) == 1
+    assert resource.source_paths == ("BinData/BIN0002.png",)
+    assert resource.payload == PNG
+
+
 def test_hwp_picture_resource_reference_matches_source_record(tmp_path):
     from tests.helpers.hwp_fixtures import anchor, picture
 

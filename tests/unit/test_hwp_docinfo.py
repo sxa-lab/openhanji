@@ -251,9 +251,10 @@ def test_native_revision_source_links_are_charged_to_the_metadata_budget():
         DocInfo(items, lambda *args: None, max_metadata_bytes=info.retained_bytes - 1)
 
 
-def test_tracking_flags_and_memo_appearance_preserve_source_bytes():
+@pytest.mark.parametrize("trailer", [0, 1, 0x80000001])
+def test_tracking_flags_and_memo_appearance_preserve_source_bytes(trailer):
     tracking = struct.pack("<I", 57) + bytes(range(256)) * 4 + bytes(4)
-    memo = struct.pack("<IBBIIII", 19842, 2, 7, 0x5252C7, 0xF5EADF, 0xD2EDFA, 0)
+    memo = struct.pack("<IBBIIII", 19842, 2, 7, 0x5252C7, 0xF5EADF, 0xD2EDFA, trailer)
     data = record(17, bytes(60)) + record(92, memo, 1)
     data += record(30, bytes(4)) + record(32, tracking, 1)
     info = DocInfo(list(records(data, "DocInfo")), lambda _, msg: pytest.fail(msg))
@@ -264,7 +265,9 @@ def test_tracking_flags_and_memo_appearance_preserve_source_bytes():
         "line_color": 0x5252C7,
         "fill_color": 0xF5EADF,
         "active_color": 0xD2EDFA,
+        "trailing_word_raw": trailer,
     }
+    assert info.annotations[1]["payload_hex"] == memo.hex()
     assert info.annotations[3]["track_change_flags"] == 57
     assert info.annotations[3]["payload_hex"] == tracking.hex()
 
