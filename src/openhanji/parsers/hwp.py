@@ -404,10 +404,11 @@ class HwpParser(BaseParser):
                         section.annotations,
                         lambda: check_cancelled(self._poll_cancellation),
                     )
-                    for kind, identifier, reason in unresolved:
+                    for kind, identifier, reason, shared in unresolved:
                         ctx.unsupported(
                             name,
-                            f"shared {'character' if kind == 18 else 'paragraph'} "
+                            f"{'shared ' if shared else ''}"
+                            f"{'character' if kind == 18 else 'paragraph'} "
                             f"history {identifier}: {reason}",
                         )
                     document_comments.extend(ctx.comments.annotations)

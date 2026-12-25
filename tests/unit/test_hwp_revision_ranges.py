@@ -2,9 +2,7 @@
 
 import json
 import struct
-from pathlib import Path
 
-import jsonschema
 import pytest
 
 import openhanji
@@ -16,7 +14,9 @@ from tests.helpers.hwp_fixtures import (
     paragraph,
     raw_deflate,
     record,
+    string,
 )
+from tests.unit.test_rich_document import VALIDATOR
 
 
 def tracked_document(
@@ -67,12 +67,7 @@ def test_native_section_history_preserves_source_and_projects_views(tmp_path):
     assert ranges[0]["change_id"] == "1"
     assert (ranges[0]["start"], ranges[0]["end"]) == (0, 3)
     assert "id" not in ranges[0]
-    schema = json.loads(
-        (
-            Path(openhanji.__file__).parent / "schemas/document-v2.schema.json"
-        ).read_text()
-    )
-    jsonschema.validate(json.loads(before), schema)
+    VALIDATOR.validate(json.loads(before))
     assert doc.to_json(schema_version=2) == before
     assert path.read_bytes() == original
 
@@ -466,77 +461,108 @@ def test_native_formatting_ranges_are_retained_without_applying_history(tmp_path
         assert doc.to_text(revision_view=view) == "source"
 
 
-@pytest.mark.parametrize(
-    "kind,alignment,paragraph_end,previous_alignment",
-    [(18, 12, False, 0), (18, 12, True, 0), (19, 12, False, 0),
-     (19, 0, False, 0), (19, 16, False, 20)],
-)
-@pytest.mark.parametrize("shared_change", [False, True])
-@pytest.mark.parametrize("flags", [1, 2, 3])
-def test_native_stored_formatting_history_keeps_source_and_original_views(
-    tmp_path, kind, alignment, paragraph_end, previous_alignment, shared_change, flags
-):
+def revision_font_and_mappings(changes, *, numbered=False):
+    counts = [0] * 18
+    counts[2] = 1
+    counts[9] = 2
+    if numbered:
+        counts[11] = 1
+        counts[13] = 2
+    counts[16:] = [changes, 1]
+    return record(17, struct.pack("<18I", *counts)) + record(
+        19, b"\0" + string("Arial")
+    )
+
+
+def formatting_document(tmp_path, kind, shared, *, flags=3, end=4, align=12, prior=0):
     chars = b"".join(
-        record(21, bytes(42) + struct.pack("<iI", 1000, flags) + bytes(24))
-        for flags in (0, flags)
+        record(21, bytes(42) + struct.pack("<iI", 1000, bits) + bytes(24))
+        for bits in (0, flags)
     )
     previous = (
-        struct.pack("<I", (2 << 23) | previous_alignment)
-        + bytes(26) + struct.pack("<H", 1) + bytes(22)
+        struct.pack("<I", (2 << 23) | prior)
+        + bytes(26)
+        + struct.pack("<H", 1)
+        + bytes(22)
     )
     current = bytearray(previous)
-    struct.pack_into("<I", current, 0, (2 << 23) | alignment)
+    struct.pack_into("<I", current, 0, (2 << 23) | align)
     struct.pack_into("<i", current, 20, 1200)
     paras = record(25, previous) + record(25, bytes(current))
     change = record(
         96, struct.pack("<I5HHHIII", kind, 2026, 12, 15, 4, 21, 1, 0, 4, 0, 0)
     )
     author = record(
-        97, struct.pack("<I", 9) + "OpenHanji".encode("utf-16le") + bytes(8)
+        97,
+        struct.pack("<I", 9)
+        + "OpenHanji".encode("utf-16le")
+        + struct.pack("<II", 1, 0),
     )
     source = bytearray(paragraph("Read\r", shape=1, runs=[(0, 1)]))
     struct.pack_into("<H", source, 4 + 14, 1)
     source += record(
-        70, struct.pack("<III", 0, 5 if paragraph_end else 4, kind << 24 | 1), 1
+        70, struct.pack("<III", 0, end, kind << 24 | 1), 1
     )
-    if shared_change:
+    if shared:
         source *= 2
     path = make_hwp(
         tmp_path / "formatting.hwp",
         body={0: paragraph("Read\r", shape=1, runs=[(0, 1)])},
-        docinfo=chars + record(23, numbering()) + paras + change + author,
+        docinfo=revision_font_and_mappings(1, numbered=True)
+        + chars
+        + record(23, numbering())
+        + paras
+        + change
+        + author,
         flags=1 << 14,
         assets={"ViewText/Section0": raw_deflate(bytes(source))},
     )
-    doc = openhanji.open(path)
+    return openhanji.open(path, strict=True)
+
+
+@pytest.mark.parametrize("kind", [18, 19])
+def test_formatting_changes_preserve_list_numbers(tmp_path, kind):
+    doc = formatting_document(tmp_path, kind, shared=True)
     before = doc.to_json(schema_version=2)
-    projected = doc._revision_projection("original")
-    property_name = "italic" if flags == 1 else "bold"
-    assert getattr(doc.paragraphs[0].runs[0], property_name) is True
-    current_align = {0: "justify", 12: "center", 16: "distribute"}[alignment]
-    assert doc.paragraphs[0].align == current_align
-    if kind == 18:
-        assert getattr(projected.paragraphs[0].runs[0], property_name) is False
-        assert projected.paragraphs[0].align == current_align
-    else:
-        assert projected.paragraphs[0].align == (
-            "distribute" if previous_alignment else "justify"
-        )
-        assert projected.paragraphs[0].formatting["paragraph_shape_id"] == "0"
-        assert getattr(projected.paragraphs[0].runs[0], property_name) is True
-    assert doc.to_text(revision_view="original") == doc.to_text()
-    source_text = "\n".join(
-        f"{index + 1}. Read" for index in range(len(doc.paragraphs))
-    )
     for view in ("final", "original", "all"):
-        assert doc.to_text(numbering="source", revision_view=view) == source_text
+        assert doc.to_text(numbering="source", revision_view=view) == "1. Read\n2. Read"
+    VALIDATOR.validate(json.loads(before))
     assert doc.to_json(schema_version=2) == before
-    schema = json.loads(
-        (
-            Path(openhanji.__file__).parent / "schemas/document-v2.schema.json"
-        ).read_text()
-    )
-    jsonschema.validate(json.loads(before), schema)
+
+
+@pytest.mark.parametrize("flags,end", [(1, 4), (2, 4), (3, 4), (3, 5)])
+@pytest.mark.parametrize("shared", [False, True])
+def test_character_history_restores_run_formatting(tmp_path, flags, end, shared):
+    doc = formatting_document(tmp_path, 18, shared, flags=flags, end=end)
+    original = doc._revision_projection("original")
+    assert len(doc.paragraphs) == (2 if shared else 1)
+    for current, prior in zip(doc.paragraphs, original.paragraphs, strict=True):
+        run = current.runs[0]
+        assert (run.italic, run.bold) == (bool(flags & 1), bool(flags & 2))
+        assert not prior.runs[0].italic and not prior.runs[0].bold
+        assert current.align == prior.align == "center"
+        assert current.text == prior.text == "Read"
+
+
+@pytest.mark.parametrize(
+    "align,prior,expected",
+    [
+        (12, 0, ("center", "justify")),
+        (0, 0, ("justify", "justify")),
+        (16, 20, ("distribute", "distribute")),
+    ],
+)
+@pytest.mark.parametrize("shared", [False, True])
+def test_paragraph_history_restores_alignment(tmp_path, align, prior, expected, shared):
+    doc = formatting_document(tmp_path, 19, shared, align=align, prior=prior)
+    original = doc._revision_projection("original")
+    assert len(doc.paragraphs) == (2 if shared else 1)
+    for current, previous in zip(doc.paragraphs, original.paragraphs, strict=True):
+        assert (current.align, previous.align) == expected
+        assert previous.formatting["paragraph_shape_id"] == "0"
+        assert current.text == previous.text == "Read"
+        assert current.runs[0].italic and current.runs[0].bold
+        assert previous.runs[0].italic and previous.runs[0].bold
 
 
 @pytest.mark.parametrize("kind", [18, 19])
@@ -643,11 +669,15 @@ def test_original_character_shape_requires_disjoint_text_changes(tmp_path, start
     path = make_hwp(
         tmp_path / "title.hwp",
         body={0: paragraph(" title\r")},
-        docinfo=chars + change + deletion + author,
+        docinfo=revision_font_and_mappings(2) + chars + change + deletion + author,
         flags=1 << 14,
         assets={"ViewText/Section0": raw_deflate(bytes(source))},
     )
-    doc = openhanji.open(path)
+    doc = openhanji.open(path, strict=start == 3)
+    if start == 2:
+        assert any("snapshot" in d.message for d in doc.report.diagnostics)
+        with pytest.raises(openhanji.UnknownRecordError, match="snapshot"):
+            openhanji.open(path, strict=True)
     original = doc._revision_projection("original").paragraphs[0]
     assert doc.to_text() == " title"
     assert doc.to_text(revision_view="original") == "Old title"
@@ -951,8 +981,6 @@ def test_native_range_reservations_equal_retained_metadata_without_double_charge
 def test_native_revision_projection_is_independent_of_range_record_order(tmp_path):
     from itertools import permutations
 
-    from tests.unit.test_rich_document import SCHEMA
-
     ranges = [(0, 3, 0x11000001), (1, 5, 0x10000002), (4, 6, 0x11000001)]
     source = "ABCDEF"
     expected = {
@@ -966,7 +994,7 @@ def test_native_revision_projection_is_independent_of_range_record_order(tmp_pat
         doc = openhanji.open(path)
         assert doc.sections[0].source_path == "ViewText/Section0"
         before = doc.to_json(schema_version=2)
-        jsonschema.validate(json.loads(before), SCHEMA)
+        VALIDATOR.validate(json.loads(before))
         for view, text in expected.items():
             assert doc.to_text(revision_view=view) == text
             assert doc.to_markdown(revision_view=view) == text

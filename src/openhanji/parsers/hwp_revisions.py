@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import struct
 from bisect import bisect_left
+from collections import defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
@@ -93,7 +94,7 @@ class History:
         paragraphs: Iterable[Paragraph],
         annotations: list[dict[str, object]],
         checkpoint: Callable[[], None],
-    ) -> list[tuple[int, str, str]]:
+    ) -> list[tuple[int, str, str, bool]]:
         counts: dict[tuple[int, str], int] = {}
         for annotation in self.annotations:
             checkpoint()
@@ -103,17 +104,16 @@ class History:
                 if kind in {18, 19} and item.get("scope") != "paragraph_end":
                     key = (kind, str(item["change_id"]))
                     counts[key] = counts.get(key, 0) + 1
-        shared = {key: count for key, count in counts.items() if count > 1}
-        if not shared:
+        if not counts:
             return []
-        runs: dict[tuple[int, str], list[Run]] = {key: [] for key in shared}
-        owners: dict[tuple[int, str], set[str | None]] = {key: set() for key in shared}
-        shapes: dict[tuple[int, str], set[str | None]] = {key: set() for key in shared}
+        runs: dict[tuple[int, str], list[Run]] = defaultdict(list)
+        owners: dict[tuple[int, str], set[str | None]] = defaultdict(set)
+        shapes: dict[tuple[int, str], set[str | None]] = defaultdict(set)
         paragraph_shapes: dict[str, str | None] = {}
-        paragraph_snapshots: dict[tuple[int, str], list[dict[str, object]]] = {
-            key: [] for key in shared
-        }
-        paragraph_groups = any(key[0] == 19 for key in shared)
+        paragraph_snapshots: dict[tuple[int, str], list[dict[str, object]]] = (
+            defaultdict(list)
+        )
+        paragraph_groups = any(key[0] == 19 for key in counts)
         for paragraph in paragraphs:
             checkpoint()
             if paragraph.source_ref is not None and paragraph_groups:
@@ -133,7 +133,7 @@ class History:
                 if not isinstance(snapshot, dict):
                     continue
                 key = (18, str(snapshot.get("change_id")))
-                if key in shared:
+                if key in counts:
                     runs[key].append(run)
                     owners[key].add(paragraph.source_ref)
         for annotation in annotations if paragraph_groups else ():
@@ -142,7 +142,7 @@ class History:
             if not isinstance(snapshot, dict) or snapshot.get("kind") != "paragraph":
                 continue
             key = (19, str(snapshot.get("change_id")))
-            if key not in shared:
+            if key not in counts:
                 continue
             paragraph_snapshots[key].append(annotation)
             snapshot_reference = annotation.get("source_ref")
@@ -150,13 +150,13 @@ class History:
             if (
                 isinstance(snapshot_reference, str)
                 and isinstance(original, dict)
-                and set(original) == {"align"}
+                and (counts[key] == 1 or set(original) == {"align"})
             ):
                 owners[key].add(snapshot_reference)
                 shapes[key].add(paragraph_shapes.get(snapshot_reference))
-        unresolved: list[tuple[int, str, str]] = []
+        unresolved: list[tuple[int, str, str, bool]] = []
         discarded: set[int] = set()
-        for key, count in shared.items():
+        for key, count in counts.items():
             checkpoint()
             if len(owners[key]) != count or None in owners[key]:
                 reason = f"snapshot owners {len(owners[key])}, ranges {count}"
@@ -166,9 +166,9 @@ class History:
                 reason = "conflicting current paragraph shapes"
             else:
                 continue
-            unresolved.append((*key, reason))
-            discarded.update(id(item) for item in paragraph_snapshots[key])
-            for run in runs[key]:
+            unresolved.append((*key, reason, count > 1))
+            discarded.update(id(item) for item in paragraph_snapshots.get(key, ()))
+            for run in runs.get(key, ()):
                 checkpoint()
                 assert run.revision is not None
                 del run.revision["formatting"]

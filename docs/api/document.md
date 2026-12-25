@@ -63,7 +63,9 @@ source references. The supported marked-author layout exposes `mark`.
 Text insertions and deletions require resolved author records and validated
 ranges for complete extraction. Unrecognized record layouts, missing history
 streams and changes without verified ranges produce diagnostics.
-Character- and paragraph-shape revision references are zero-based; `shape_reference_raw` preserves the stored value. Unknown fields
+Supported 30-byte character and paragraph changes link to zero-based shape
+references in the same document. `shape_reference_raw` preserves the stored ID.
+Missing prior shapes and incomplete snapshot coverage produce diagnostics. Unknown fields
 remain raw. Calendar components have no inferred time zone, and these links do
 not establish author history. Supported prior formatting is projected separately.
 

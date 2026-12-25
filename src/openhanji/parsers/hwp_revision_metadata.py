@@ -77,13 +77,11 @@ def revision_metadata(record: Record) -> dict[str, object] | None:
 def complete_revision_record(record: Record, metadata: dict[str, object]) -> bool:
     if record.tag == 97:
         return metadata.get("mark") is True
-    return (
-        len(record.payload) == 26
-        and metadata.get("kind_raw") in (16, 17)
-        and metadata.get("reserved_raw") == 0
-        and metadata.get("properties_raw") == 0
-        and "hide" in metadata
-    )
+    if metadata.get("reserved_raw") != 0 or "hide" not in metadata:
+        return False
+    if metadata.get("kind_raw") in {18, 19}:
+        return len(record.payload) == 30 and metadata.get("properties_raw") == 4
+    return len(record.payload) == 26 and metadata.get("properties_raw") == 0
 
 
 def link_revision_metadata(
@@ -143,4 +141,8 @@ def link_revision_metadata(
             if shape is not None:
                 metadata["formatting_ref"] = shape["source_ref"]
                 metadata["formatting_source"] = shape["source"]
+            else:
+                unknown(
+                    str(item["source_ref"]), "unresolved prior formatting reference"
+                )
         reserve(len(json.dumps(metadata).encode("utf-8")) - previous)

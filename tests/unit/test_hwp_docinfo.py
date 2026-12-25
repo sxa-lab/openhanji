@@ -142,12 +142,15 @@ def test_decoded_revision_metadata_counts_toward_the_retention_budget():
         )
 
 
-@pytest.mark.parametrize("shape_id", [0, 1])
+@pytest.mark.parametrize("shape_id", [0, 1, 2])
 def test_native_revision_links_author_and_zero_based_paragraph_shapes(shape_id):
-    author = struct.pack("<I", 6) + "Author".encode("utf-16le") + bytes(8)
+    author = (
+        struct.pack("<I", 6) + "Author".encode("utf-16le") + struct.pack("<II", 1, 0)
+    )
     change = struct.pack("<I5HHHI", 19, 2026, 6, 15, 4, 30, 1, 0, 4) + struct.pack(
         "<II", shape_id, 0
     )
+    issues = []
     info = DocInfo(
         list(
             records(
@@ -158,15 +161,23 @@ def test_native_revision_links_author_and_zero_based_paragraph_shapes(shape_id):
                 "DocInfo",
             )
         ),
-        lambda *args: None,
+        lambda ref, message: issues.append((ref, message)),
     )
     first, second, writer, revision = info.annotations
-    shape = (first, second)[shape_id]
     metadata = revision["revision_metadata"]
     assert writer["revision_id"] == revision["revision_id"] == "1"
     assert metadata["kind"] == "ParaShape"
     assert metadata["author_id"] == "1" and metadata["author_status"] == "resolved"
     assert metadata["author_ref"] == writer["source_ref"]
+    if shape_id == 2:
+        assert metadata["formatting_status"] == "missing"
+        assert "formatting_ref" not in metadata
+        assert issues == [
+            (revision["source_ref"], "unresolved prior formatting reference")
+        ]
+        return
+    assert not issues
+    shape = (first, second)[shape_id]
     assert (
         metadata["formatting_id"] == str(shape_id)
         and metadata["formatting_status"] == "resolved"
