@@ -45,7 +45,7 @@ existing files are rejected.
 | --- | --- |
 | Markdown | Headings, emphasis, pipe tables or HTML tables, readable notes and image references. |
 | JSON 2 | Owned nodes, sections, source metadata, resource references and extraction report. |
-| JSON 1 | Flat body or section projections for existing consumers. |
+| JSON 1 | Flat body content. |
 | Text | Plain paragraphs and tab-separated table rows. |
 
 ### Directory behavior
@@ -82,5 +82,5 @@ openhanji inspect document.hwpx
 openhanji inspect document.hwp --records
 ```
 
-Prints a content-free container inventory as JSON. `--records` includes bounded
-HWP record framing. Inspection is not full format validation.
+Lists HWP stream names or HWPX archive member names and sizes in JSON.
+`--records` includes bounded HWP record framing. Inspection is not full format validation.

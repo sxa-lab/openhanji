@@ -1,4 +1,4 @@
-"""Content-free container inspection with optional bounded HWP record inventory."""
+"""Container inspection with optional bounded HWP record inventory."""
 
 from __future__ import annotations
 

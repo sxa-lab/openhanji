@@ -65,5 +65,4 @@ Adds ` (N)` before the extension until an unused automatic output path is found.
 
 ## `_EXT_MAP`
 
-Maps `markdown`, `json` and `text` to `.md`, `.json` and `.txt`. Keep it aligned
-with the format choice and `_render` when adding an output format.
+Maps `markdown`, `json` and `text` to `.md`, `.json` and `.txt`.

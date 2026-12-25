@@ -1,4 +1,4 @@
-[한국어](README.md) | [English](README.en.md) | [中文](README.zh.md) | [라이선스](LICENSE) | [고지사항](NOTICE)
+[한국어](https://github.com/sxa-lab/openhanji/blob/develop/README.md) | [English](https://github.com/sxa-lab/openhanji/blob/develop/README.en.md) | [中文](https://github.com/sxa-lab/openhanji/blob/develop/README.zh.md) | [라이선스](https://github.com/sxa-lab/openhanji/blob/develop/LICENSE) | [고지사항](https://github.com/sxa-lab/openhanji/blob/develop/NOTICE)
 
 [![PyPI version](https://badge.fury.io/py/openhanji.svg)](https://badge.fury.io/py/openhanji)
 [![Python Version](https://img.shields.io/pypi/pyversions/openhanji.svg)](https://pypi.org/project/openhanji/)
@@ -71,13 +71,14 @@ openhanji inspect report.hwp
 ## 지원 범위
 
 HWP 5.x와 HWPX의 지원되는 텍스트, 표, 주석, 그리기 개체, 차트와 메타데이터를
-읽습니다. 미지원 내용은 진단에 기록하며, 손상·보호·리소스 한도 초과 입력은 오류를
-발생시킵니다. OCR, 페이지 렌더링, 문서 생성·편집은 제공하지 않습니다.
-[지원 범위](docs/formats.md)를 확인하세요.
+읽습니다. 지원하지 않는 내용과 복구 가능한 오류는 진단에 기록합니다.
+파일 손상을 복구할 수 없거나, 지원하지 않는 보호 방식을 사용하거나,
+리소스 한도를 초과하면 파싱이 중단됩니다. OCR, 페이지 렌더링, 문서 생성·편집은 제공하지 않습니다.
+[지원 범위](https://github.com/sxa-lab/openhanji/blob/develop/docs/formats.md)를 확인하세요.
 
-[시작하기](docs/usage.md) · [CLI](docs/cli.md) · [API](docs/api/index.md) ·
-[기여 안내](docs/contributing.md)
+[시작하기](https://github.com/sxa-lab/openhanji/blob/develop/docs/usage.md) · [CLI](https://github.com/sxa-lab/openhanji/blob/develop/docs/cli.md) · [API](https://github.com/sxa-lab/openhanji/blob/develop/docs/api/index.md) ·
+[기여 안내](https://github.com/sxa-lab/openhanji/blob/develop/docs/contributing.md)
 
 ## 라이선스
 
-Apache 2.0 © [SxA Lab](https://github.com/sxa-lab). [NOTICE](NOTICE) 참조.
+Apache 2.0 © [SxA Lab](https://github.com/sxa-lab). [NOTICE](https://github.com/sxa-lab/openhanji/blob/develop/NOTICE) 참조.

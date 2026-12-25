@@ -43,8 +43,9 @@ openhanji inspect document.hwp
 ```
 
 Parsing preserves source structure. It does not render pages, perform OCR or
-create/edit documents. Unsupported content produces diagnostics; malformed,
-protected or over-budget inputs raise errors.
+create/edit documents. Unsupported content and recoverable errors produce diagnostics.
+Parsing fails if the document is too damaged to read, uses unsupported protection
+or exceeds resource limits.
 
 - [Quickstart](usage.md): installation and Python examples.
 - [CLI](cli.md): file and directory extraction.

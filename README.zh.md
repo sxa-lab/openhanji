@@ -1,4 +1,4 @@
-[한국어](README.md) | [English](README.en.md) | [中文](README.zh.md) | [许可证](LICENSE) | [声明](NOTICE)
+[한국어](https://github.com/sxa-lab/openhanji/blob/develop/README.md) | [English](https://github.com/sxa-lab/openhanji/blob/develop/README.en.md) | [中文](https://github.com/sxa-lab/openhanji/blob/develop/README.zh.md) | [许可证](https://github.com/sxa-lab/openhanji/blob/develop/LICENSE) | [声明](https://github.com/sxa-lab/openhanji/blob/develop/NOTICE)
 
 [![PyPI version](https://badge.fury.io/py/openhanji.svg)](https://badge.fury.io/py/openhanji)
 [![Python Version](https://img.shields.io/pypi/pyversions/openhanji.svg)](https://pypi.org/project/openhanji/)
@@ -71,12 +71,13 @@ openhanji inspect report.hwp
 ## 支持范围
 
 读取 HWP 5.x 和 HWPX 中受支持的文本、表格、注释、绘图对象、图表和元数据。
-不支持的内容会记录诊断；损坏、受保护或超过资源限制的输入会报错。
-不提供 OCR、页面渲染或文档创建和编辑。参阅[支持范围](docs/formats.md)。
+不支持的内容和可恢复的错误会记录在诊断信息中。
+文件损坏且无法恢复、使用不支持的保护方式或超出资源限制时，解析会失败。
+不提供 OCR、页面渲染或文档创建和编辑。参阅[支持范围](https://github.com/sxa-lab/openhanji/blob/develop/docs/formats.md)。
 
-[快速开始](docs/usage.md) · [CLI](docs/cli.md) · [API](docs/api/index.md) ·
-[贡献指南](docs/contributing.md)
+[快速开始](https://github.com/sxa-lab/openhanji/blob/develop/docs/usage.md) · [CLI](https://github.com/sxa-lab/openhanji/blob/develop/docs/cli.md) · [API](https://github.com/sxa-lab/openhanji/blob/develop/docs/api/index.md) ·
+[贡献指南](https://github.com/sxa-lab/openhanji/blob/develop/docs/contributing.md)
 
 ## 许可证
 
-Apache 2.0 © [SxA Lab](https://github.com/sxa-lab)。参阅 [NOTICE](NOTICE)。
+Apache 2.0 © [SxA Lab](https://github.com/sxa-lab)。参阅 [NOTICE](https://github.com/sxa-lab/openhanji/blob/develop/NOTICE)。

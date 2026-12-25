@@ -1,4 +1,4 @@
-[한국어](README.md) | [English](README.en.md) | [中文](README.zh.md) | [License](LICENSE) | [Notice](NOTICE)
+[한국어](https://github.com/sxa-lab/openhanji/blob/develop/README.md) | [English](https://github.com/sxa-lab/openhanji/blob/develop/README.en.md) | [中文](https://github.com/sxa-lab/openhanji/blob/develop/README.zh.md) | [License](https://github.com/sxa-lab/openhanji/blob/develop/LICENSE) | [Notice](https://github.com/sxa-lab/openhanji/blob/develop/NOTICE)
 
 [![PyPI version](https://badge.fury.io/py/openhanji.svg)](https://badge.fury.io/py/openhanji)
 [![Python Version](https://img.shields.io/pypi/pyversions/openhanji.svg)](https://pypi.org/project/openhanji/)
@@ -71,13 +71,14 @@ headings but retains lists. `--with-images` loads supported image payloads.
 ## Scope
 
 HWP 5.x and HWPX parsing covers supported text, tables, notes, drawings, charts
-and stored metadata. Unsupported content produces diagnostics; malformed,
-protected or over-budget inputs raise errors. No OCR, page rendering or document
-creation/editing is provided. See [format support](docs/formats.md).
+and stored metadata. Unsupported content and recoverable errors produce diagnostics.
+Parsing fails if the document is too damaged to read, uses unsupported protection
+or exceeds resource limits. No OCR, page rendering or document
+creation/editing is provided. See [format support](https://github.com/sxa-lab/openhanji/blob/develop/docs/formats.md).
 
-[Quickstart](docs/usage.md) · [CLI](docs/cli.md) · [API](docs/api/index.md) ·
-[Contributing](docs/contributing.md)
+[Quickstart](https://github.com/sxa-lab/openhanji/blob/develop/docs/usage.md) · [CLI](https://github.com/sxa-lab/openhanji/blob/develop/docs/cli.md) · [API](https://github.com/sxa-lab/openhanji/blob/develop/docs/api/index.md) ·
+[Contributing](https://github.com/sxa-lab/openhanji/blob/develop/docs/contributing.md)
 
 ## License
 
-Apache 2.0 © [SxA Lab](https://github.com/sxa-lab). See [NOTICE](NOTICE).
+Apache 2.0 © [SxA Lab](https://github.com/sxa-lab). See [NOTICE](https://github.com/sxa-lab/openhanji/blob/develop/NOTICE).

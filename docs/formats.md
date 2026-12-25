@@ -41,7 +41,7 @@ For API usage, see the [API reference](api/openhanji.md).
 | Limits and large documents | Supported | Validated finite budgets and an explicit larger profile; large exports can still require substantial memory. |
 | Asset loading and deduplication | Partial | Optional image loading, digest-deduplicated JSON resources, reference/inline policies, and asset export; resources are not demand-loaded after parsing. |
 | Recursive queries | Supported | `walk()`, `iter_tables()`, `iter_images()`, and preserved-field queries include nested ownership regions. |
-| Inspection | Partial | Content-free container inventory and optional bounded HWP records; not full document validation. |
+| Inspection | Partial | Stream or archive member names and sizes, with optional HWP record headers. Inspection does not validate the full document. |
 | Exceptions and recovery | Supported | Distinct corruption/protection/unsupported exceptions, default diagnostics, and strict rejection; no repair of arbitrary damaged files. |
 | Export parity | Partial | Text, Markdown, and JSON share the parsed model; text/Markdown and schema 1 JSON flatten or omit rich semantics. |
 | Performance and parallelism | Partial | Section iteration, bounded batch processes, and reproducible measurements; no universal speedup or fixed-memory guarantee. |
