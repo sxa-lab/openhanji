@@ -75,6 +75,7 @@ from openhanji.parsers.hwpx_support import (
     _strip_ns,
     _t_text,
     character_revision_snapshot,
+    control_properties,
     geometry_properties,
     local_properties,
     paragraph_revision_snapshot,
@@ -1692,6 +1693,8 @@ class HwpxParser(BaseParser):
         headers: list[Paragraph | Table | ImageRef | Drawing | Chart] | None = None,
         footers: list[Paragraph | Table | ImageRef | Drawing | Chart] | None = None,
         fields: dict[str, str] | None = None,
+        *,
+        in_cell: bool = False,
     ) -> list[Paragraph | Table | ImageRef | Drawing | Chart]:
         blocks: list[Paragraph | Table | ImageRef | Drawing | Chart] = []
         runs: list[Run] = []
@@ -1913,34 +1916,26 @@ class HwpxParser(BaseParser):
                 elif ctag in _DRAWING_TAGS:
                     flush_paragraph()
                     blocks.append(self._parse_drawing(child, 0, bindata, header_index))
-                elif ctag in {"colPr", "pageHiding"}:
-                    runs.append(
-                        Run(
-                            text="",
-                            semantic={
-                                "type": "layout_control",
-                                "control_type": ctag,
-                                "attributes": dict(child.attrib),
-                                "xml": ET.tostring(child, encoding="unicode"),
-                            },
-                        )
-                    )
                 elif id(child) in self._chart_data:
                     flush_paragraph()
                     blocks.append(self._parse_chart(child, 0, bindata, header_index))
                 elif ctag not in _SKIP_TAGS:
-                    runs.append(
-                        Run(
-                            text="",
-                            semantic={
-                                "type": "unknown_control",
-                                "control_type": ctag,
-                                "attributes": dict(child.attrib),
-                                "xml": ET.tostring(child, encoding="unicode"),
-                            },
+                    semantic = control_properties(child, in_cell=in_cell)
+                    if semantic is None:
+                        self._unsupported(f"Unsupported HWPX control: {ctag}")
+                        semantic = {"type": "unknown_control"}
+                    elif semantic["type"] != "layout_control":
+                        semantic["source_ref"] = self._source_locations[id(child)]
+                        self._reserve_metadata(
+                            len(json.dumps(semantic)),
+                            "HWPX control metadata byte limit",
                         )
+                    semantic.update(
+                        control_type=ctag,
+                        attributes=dict(child.attrib),
+                        xml=ET.tostring(child, encoding="unicode"),
                     )
-                    self._unsupported(f"Unsupported HWPX control: {ctag}")
+                    runs.append(Run(text="", semantic=semantic))
 
         def walk(
             node: ET.Element,
@@ -2266,7 +2261,8 @@ class HwpxParser(BaseParser):
                     continue
                 if tag == "p":
                     for block in self._parse_paragraph_blocks(
-                        child, bindata, header_index, fields=fields
+                        child, bindata, header_index, fields=fields,
+                        in_cell=_strip_ns(elem.tag) == "tc",
                     ):
                         append_block(block)
                 elif id(child) in self._chart_data:

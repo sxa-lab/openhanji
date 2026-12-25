@@ -1108,6 +1108,9 @@ def _metadata_only(node: Paragraph | Table | ImageRef | Drawing | Chart) -> bool
             (run.semantic or {}).get("type")
             in {
                 "layout_control",
+                "page_number_restart",
+                "bookmark",
+                "header_declaration",
                 "title_mark",
                 "paragraph_end",
                 "unknown_control",

@@ -63,6 +63,60 @@ def _strip_ns(tag: str) -> str:
     return tag.split("}", 1)[1] if "}" in tag else tag
 
 
+def control_properties(
+    element: ET.Element, *, in_cell: bool
+) -> dict[str, object] | None:
+    tag = _strip_ns(element.tag)
+    if tag in {"colPr", "pageHiding"}:
+        return {"type": "layout_control"}
+    if tag == "header" and in_cell:
+        side = element.get("applyPageType")
+        identifier = element.get("id", "")
+        if side not in {"ODD", "EVEN"} or not identifier.isdecimal():
+            return None
+        node = element
+        for expected in ("subList", "p"):
+            if len(node) != 1 or _strip_ns(node[0].tag) != expected:
+                return None
+            node = node[0]
+        if len(node) == 2:
+            lines = node[1]
+            if _strip_ns(lines.tag) != "linesegarray" or any(
+                _strip_ns(line.tag) != "lineseg" or len(line) for line in lines
+            ):
+                return None
+        elif len(node) != 1:
+            return None
+        if (
+            _empty_text_run(node[0])
+            and not any(child.attrib for child in node[0])
+            and not "".join(element.itertext()).strip()
+        ):
+            return {
+                "type": "header_declaration",
+                "header_id": identifier,
+                "apply_page_type": side,
+            }
+        return None
+    if len(element) or (element.text or "").strip():
+        return None
+    if tag == "bookmark" and set(element.attrib) == {"name"}:
+        name = element.attrib["name"]
+        if name.strip():
+            return {"type": "bookmark", "name": name}
+    if tag == "newNum" and element.get("numType") == "PAGE":
+        number = element.get("num", "")
+        if (
+            set(element.attrib) == {"num", "numType"}
+            and 0 < len(number) <= 10
+            and number.isascii()
+            and number.isdecimal()
+            and 0 < int(number) <= 0x7FFFFFFF
+        ):
+            return {"type": "page_number_restart", "number": int(number)}
+    return None
+
+
 def _extract_hyperlink_url(field_begin: ET.Element) -> str | None:
     """Return the URL from a fieldBegin[type=HYPERLINK] element, or None."""
     command = None

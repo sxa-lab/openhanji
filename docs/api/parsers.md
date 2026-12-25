@@ -97,6 +97,16 @@ Two sets control text traversal:
 automatic numbers. Drawing/text-box sublists use the same structured traversal
 as table cells, with independent hyperlink scope.
 
+HWPX `Run.semantic` retains the XML location in `source_ref` for these controls.
+
+| Type | Stored values |
+| --- | --- |
+| `page_number_restart` | `number` from a positive `newNum` page restart. |
+| `bookmark` | `name` at the bookmark’s position in its paragraph. |
+| `header_declaration` | `header_id` and `apply_page_type` for empty odd/even headers in table cells. |
+
+These controls add no visible text. Page restarts do not affect list counters.
+
 ### Source numbering annotations
 
 HWP and HWPX section annotations with `type="numbering"` retain the owning source
