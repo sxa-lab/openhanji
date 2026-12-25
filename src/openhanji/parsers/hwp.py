@@ -223,6 +223,7 @@ class HwpParser(BaseParser):
                     ctx.info,
                     lambda: check_cancelled(self._poll_cancellation),
                     self.limits.text_units,
+                    ctx.missing,
                 )
                 ctx.assets = ctx.info.assets
                 memo_annotations: list[dict[str, object]] = []
@@ -1476,6 +1477,8 @@ class Context:
             else:
                 self.missing(context, "style", style_ref)
         if shape and shape.kind in (2, 3):
+            if shape.kind == 3:
+                para.formatting["bullet_id"] = str(shape.numbering)
             definitions = self.info.numberings if shape.kind == 2 else self.info.bullets
             if not 1 <= shape.numbering <= len(definitions):
                 self.missing(

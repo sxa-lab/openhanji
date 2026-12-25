@@ -398,6 +398,7 @@ def test_numbering_preserves_owner_counters_and_unresolved_context(name):
             "Retain the original source document.": "unsupported_owner",
         }
         assert all(item.get("label") is None for item in unresolved.values())
+        assert {item["definition_id"] for item in unresolved.values()} == {"0"}
         output = doc.to_text(numbering="source")
         assert all(output.count(text) == 1 for text in unresolved)
     elif name == "note-numbering-restart":

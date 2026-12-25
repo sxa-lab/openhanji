@@ -1,19 +1,22 @@
+import struct
+
 import pytest
 
 import openhanji
 from openhanji.document import ParagraphStyle
 from tests.helpers.hwp_fixtures import (
     anchor,
+    control,
     formatting_docinfo,
     make_hwp,
     numbering,
     paragraph,
+    record,
 )
 
 
 def test_formatting_spans_use_source_utf16_positions(tmp_path):
     text = "한😀".encode("utf-16le") + anchor("cold", 2) + "AB\r".encode("utf-16le")
-    from tests.helpers.hwp_fixtures import control, record
 
     body = paragraph(text, runs=[(0, 0), (11, 1)]) + record(
         71, control("cold") + bytes(12), 1
@@ -55,29 +58,18 @@ def test_heading_modes_and_lists(tmp_path, mode, expected):
 
 
 def test_version_required_formatting_tail_is_not_silently_ignored(tmp_path):
-    from tests.helpers.hwp_fixtures import record
-
     data = record(21, bytes(68))  # v5.0.3.2 also requires border/strike-color fields
     with pytest.raises(openhanji.CorruptedFileError):
         openhanji.open(make_hwp(tmp_path / "bad.hwp", docinfo=data))
 
 
 def test_docinfo_declared_counts_are_validated(tmp_path):
-    import struct
-
-    from tests.helpers.hwp_fixtures import record
-
     data = record(17, struct.pack("<15I", 0, 1, *([0] * 13)))
     with pytest.raises(openhanji.CorruptedFileError):
         openhanji.open(make_hwp(tmp_path / "bad.hwp", docinfo=data))
 
 
-def test_ordered_list_uses_definition_and_reports_missing_reference(tmp_path, caplog):
-    import struct
-
-    from openhanji.document import ParagraphStyle
-    from tests.helpers.hwp_fixtures import record
-
+def test_ordered_list_uses_definition(tmp_path):
     shape = bytearray(54)
     struct.pack_into("<I", shape, 0, (2 << 23) | (1 << 25))
     struct.pack_into("<H", shape, 30, 1)
@@ -87,15 +79,58 @@ def test_ordered_list_uses_definition_and_reports_missing_reference(tmp_path, ca
     assert doc.paragraphs[0].style == ParagraphStyle.LIST_ORDERED
     assert doc.paragraphs[0].level == 1
     assert "  1. item" in doc.to_markdown()
-    struct.pack_into("<H", shape, 30, 2)
-    p = make_hwp(
-        tmp_path / "missing.hwp",
-        docinfo=record(23, numbering()) + record(25, bytes(shape)),
+
+
+@pytest.mark.parametrize("ref,has_table", [(0, False), (2, False), (2, True)])
+def test_unresolved_list_retains_definition_id(tmp_path, ref, has_table):
+    shape = struct.pack("<I26xH22x", 2 << 23, ref)
+    definitions = record(23, numbering()) if has_table else b""
+    path = make_hwp(tmp_path / "missing.hwp", docinfo=definitions + record(25, shape))
+    doc = openhanji.open(path)
+    (item,) = (a for a in doc.sections[0].annotations if a["type"] == "numbering")
+    assert item["definition_id"] == str(ref)
+    assert item["status"] == "unresolved_definition"
+    assert "label" not in item
+    message = f"missing numbering reference {ref}"
+    assert any(message in issue.message for issue in doc.report.diagnostics)
+    with pytest.raises(openhanji.UnknownRecordError, match=message):
+        openhanji.open(path, strict=True)
+
+
+@pytest.mark.parametrize("ref,has_table", [(0, False), (2, False), (2, True)])
+def test_outline_definition_uses_section_reference(tmp_path, ref, has_table):
+    shape = struct.pack("<I26xH22x", 1 << 23, 1)
+    body = paragraph(anchor("secd", 2) + "Title\r".encode("utf-16le"))
+    body += record(71, control("secd") + bytes(14) + struct.pack("<H", ref), 1)
+    definitions = record(23, numbering()) if has_table else b""
+    path = make_hwp(
+        tmp_path / "outline.hwp",
+        docinfo=definitions + record(25, shape),
+        body={0: body},
     )
-    openhanji.open(p)
-    assert "missing numbering reference 2" in caplog.text
-    with pytest.raises(openhanji.UnknownRecordError):
-        openhanji.open(p, strict=True)
+    doc = openhanji.open(path)
+    (item,) = (a for a in doc.sections[0].annotations if a["type"] == "numbering")
+    assert item["definition_id"] == str(ref)
+    assert item["status"] == "unresolved_definition"
+    assert doc.to_text(numbering="source") == "Title"
+    if ref:
+        assert doc.report.status == "partial"
+        message = f"missing numbering reference {ref}"
+        assert any(message in issue.message for issue in doc.report.diagnostics)
+        with pytest.raises(openhanji.UnknownRecordError, match=message):
+            openhanji.open(path, strict=True)
+    else:
+        assert openhanji.open(path, strict=True).report.status == "complete"
+
+
+@pytest.mark.parametrize("ref", [0, 1])
+def test_bullet_reference_preserves_stored_id(tmp_path, ref):
+    shape = struct.pack("<I26xH22x", 3 << 23, ref)
+    data = record(24, bytes(12) + "•".encode("utf-16le")) + record(25, shape)
+    path = make_hwp(tmp_path / "bullet.hwp", docinfo=data, body={0: paragraph("A\r")})
+    doc = openhanji.open(path)
+    assert doc.paragraphs[0].formatting["bullet_id"] == str(ref)
+    assert doc.report.status == ("complete" if ref else "partial")
 
 
 def test_empty_paragraph_retains_alignment_and_style(tmp_path):

@@ -719,6 +719,8 @@ Stored formatting and `style_name` remain available independently.
 Paragraphs and runs expose optional `formatting` dictionaries in the Python API
 and schema 2 JSON. `source` identifies the header part or `DocInfo`;
 `character_shape_id`, `paragraph_shape_id` and `style_id` retain source IDs.
+HWP bulleted paragraphs retain `bullet_id` in their formatting. Numbering
+annotations preserve a stored `definition_id` of `"0"` even when unresolved.
 Shape IDs are local to a file; a vendor resave may renumber definitions.
 The first selected section carries `formatting_definition` annotations: HWPX
 definitions retain XML, attributes and a source location; HWP definitions retain
@@ -748,6 +750,8 @@ substitutes. Explicit numbered-list definitions confined to one footnote, endnot
 rectangle, ellipse, arc or polygon text owner are supported. Drawing lists retain their own stored
 starts and paragraph order. Definitions shared between these owners or with the
 body, implicit zero references and drawing outline counters remain unresolved.
+An HWP outline that refers to a missing nonzero numbering definition produces
+a diagnostic in default mode and raises `UnknownRecordError` in strict mode.
 
 For a continuous single-level decimal list with one definition and one validated
 whole-item deletion, final/original views number the surviving items. A single

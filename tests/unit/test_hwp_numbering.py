@@ -28,7 +28,9 @@ def state():
         ParaFormat(None, 2, 0, 2),
         ParaFormat(None, 1, 0, 0),
     ]
-    return HwpNumberingState(info, lambda: None, 1000)
+    return HwpNumberingState(
+        info, lambda: None, 1000, lambda *args: pytest.fail(str(args))
+    )
 
 
 def annotations(s, body, **kwargs):
