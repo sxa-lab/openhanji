@@ -11,6 +11,7 @@ import pathlib
 import posixpath
 import re
 import struct
+import warnings
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass
@@ -371,14 +372,24 @@ def _hwp(
                 )
             policies[matches[0]] = compressed
             entry_paths[entry_index] = matches[0]
+        unindexed = 0
         for name in names:
             if name and name[0].casefold() == "bindata":
                 target = "/".join(name)
                 _safe_path(target)
                 if target not in policies:
-                    raise CorruptedFileError(
-                        f"Unindexed HWP resource has no compression policy: {target}"
-                    )
+                    unindexed += 1
+        if unindexed:
+            if not policies:
+                raise CorruptedFileError(
+                    "Unindexed HWP resources have no compression policy"
+                )
+            warnings.warn(
+                "Skipped HWP BinData streams without a compression policy "
+                f"({unindexed} unindexed)",
+                RuntimeWarning,
+                stacklevel=3,
+            )
         references: dict[str, list[ResourceReference]] = {}
         if with_references:
             storage = "ViewText" if flags & 4 else "BodyText"
