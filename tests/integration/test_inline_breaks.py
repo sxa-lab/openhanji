@@ -52,7 +52,19 @@ class DescribeInlineLineBreak:
             '<hp:cellSpan colSpan="1" rowSpan="1"/>'
             f"<hp:subList>{cell_para}</hp:subList></hp:tc>"
         )
-        table = f'<hp:tbl rowCnt="1" colCnt="1"><hp:tr>{cell}</hp:tr></hp:tbl>'
+        neighbor = (
+            '<hp:tc><hp:cellAddr colAddr="1" rowAddr="0"/>'
+            '<hp:cellSpan colSpan="1" rowSpan="1"/>'
+            f"<hp:subList>{_para('<hp:t>옆 칸 내용</hp:t>')}</hp:subList></hp:tc>"
+        )
+        table = (
+            f'<hp:tbl rowCnt="1" colCnt="2"><hp:tr>{cell}{neighbor}</hp:tr></hp:tbl>'
+        )
         path = make_hwpx(tmp_path, "cell.hwpx", sec(_para(table)))
-        markdown = to_markdown(openhanji.open(path))
+        doc = openhanji.open(path)
+        assert [cell.text for cell in doc.tables[0].rows[0].cells] == [
+            "담당자 홍길동\n044-000-0000",
+            "옆 칸 내용",
+        ]
+        markdown = to_markdown(doc)
         assert "044-000-0000" in markdown

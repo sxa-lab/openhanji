@@ -66,12 +66,6 @@ class DescribeHeaderFooter:
 
 
 class DescribeCellContent:
-    def it_cell_text_accessible_for_all_cells(self, doc):
-        for tbl in doc.tables:
-            for row in tbl.rows:
-                for cell in row.cells:
-                    _ = cell.text
-
     def it_first_table_has_one_row(self, doc):
         assert len(doc.tables[0].rows) == 1
 

@@ -2,14 +2,13 @@
 
 ## Install
 
+See [versions and supported formats](index.md#install).
+
 ```bash
-pip install openhanji          # pip
-uv pip install openhanji       # uv (venv mode)
-uv add openhanji               # uv (project mode)
-poetry add openhanji           # poetry
+pip install .
 ```
 
-For development (tests, linting, type-checking):
+For tests, lint and type checking:
 
 ```bash
 pip install -e ".[dev]"
@@ -20,157 +19,101 @@ pip install -e ".[dev]"
 ```python
 import openhanji
 
-doc = openhanji.open("document.hwpx")
+doc = openhanji.open("document.hwp")  # also accepts .hwpx
+print(doc.report.status)
+for diagnostic in doc.report.diagnostics:
+    print(diagnostic.code, diagnostic.message)
 ```
 
-Returns a [`Document`](api/document.md#document). Raises
-[`NotSupportedError`](api/exceptions.md#notsupportederror) for
-unsupported extensions, including `.hwp`.
-
-### Options
+Paths, bytes and binary streams are accepted. Container signatures select the
+parser. A `complete` report means no diagnostics were recorded; it does not
+establish complete format coverage.
 
 ```python
 doc = openhanji.open("document.hwpx", strict=True)
-# raises on unknown XML or malformed present XML parts instead of skipping
-
-doc = openhanji.open("document.hwpx", heading_detection="structural")
-# "auto" (default) | "structural" | "none"
-
 doc = openhanji.open("document.hwpx", with_images=True)
-# read image binaries; default skips all BinData/ reads
+doc = openhanji.open("document.hwpx", heading_detection="none")
 ```
 
-See [`openhanji.open()`](api/openhanji.md) for the full parameter reference.
+Strict mode rejects recognized unsupported content. Image loading is optional.
+Heading mode `structural` is the default; `none` suppresses headings while retaining
+lists. See [options and limits](api/openhanji.md).
 
-## Walk the document
+## Walk content
 
 ```python
-# all top-level blocks in document order
 for block in doc.blocks:
-    ...
+    print(type(block).__name__)
 
-# filtered views (do not recurse into tables)
-for para in doc.paragraphs:
-    print(para.style.value, para.text)
+for visit in doc.walk():
+    print(visit.node_id, type(visit.node).__name__)
 
-for table in doc.tables:
+for table in doc.iter_tables():
     for row in table.rows:
         for cell in row.cells:
-            print(cell.text)           # flattened plain text
-            for block in cell.blocks:  # structure-aware walk
-                ...
-
-for image in doc.images:
-    print(image.caption, image.width, image.height)
+            print(cell.text)
 ```
 
-### Lists
+`doc.blocks` traverses body drawing wrappers but not cells or notes. `doc.walk()`
+and recursive iterators include owned content. Use `Section.blocks` and
+`Cell.blocks` for source structure.
+
+## Export
 
 ```python
-from openhanji.models.document import ParagraphStyle
-
-for para in doc.paragraphs:
-    if para.style == ParagraphStyle.LIST_ORDERED:
-        print(f"{para.level * '  '}1. {para.text}")
-    elif para.style == ParagraphStyle.LIST_UNORDERED:
-        print(f"{para.level * '  '}- {para.text}")
+print(doc.to_json(schema_version=2))
+print(doc.to_markdown())
+print(doc.to_text())
+print(doc.to_text(revision_view="original", numbering="source"))
 ```
 
-Lists inside table cells work identically — `cell.blocks` contains
-`Paragraph` instances with list styles.
+Schema 2 retains ownership, source annotations, resource references and the report.
+`to_json()` defaults to schema 1 for existing consumers; see
+[JSON options](api/document.md#to_json).
 
-### Sections, headers, and footers
+Text and Markdown apply supported revision views. Source numbering uses resolved
+labels, including [supported revision cases](api/document.md#source-numbering-in-readable-exports).
+Unresolved labels are omitted.
 
-```python
-for section in doc.sections:
-    print(section.index, section.source_path)
+## Notes, drawings and equations
 
-# flattened across all sections
-for block in doc.headers:
-    ...
-for block in doc.footers:
-    ...
-```
+Footnote/endnote bodies are stored in the owning run's `children`. Readable exports
+include `[footnote: text]` and `[endnote: text]` at the reference point. Comment
+bodies remain separate; use `doc.iter_comments()`.
 
-### Run-level formatting and hyperlinks
+Drawings retain supported text boxes, captions, geometry and owned blocks.
+Charts retain stored caches in `doc.charts`; readable exports can project those
+caches as tables. Equations retain available HWP/HWPX equation expressions as
+`[수식: expression]`. When an HWPX equation has no script, readable exports use
+its display text or `[수식]` if empty. Display text does not populate the stored
+script in `Run.semantic["expression"]`.
 
-```python
-for para in doc.paragraphs:
-    for run in para.runs:
-        if run.bold or run.italic:
-            print(run.text, run.font_size, run.color)
-        if run.href:
-            print(f"{run.text!r} → {run.href}")
-```
+See [format support](formats.md) for limits.
 
-See [`Run`](api/document.md#run) for the full field reference.
-
-## Special content
-
-**Equations** are inlined as `[수식]` at their position in the paragraph
-flow. HWPX stores formula content in Hancom's proprietary notation;
-the formula itself is not extracted.
-
-**Footnotes and endnotes** are inlined as `[footnote: text]` /
-`[endnote: text]` at the point of the reference.
-
-**Text boxes** are inlined at the position where they are anchored in
-the flow.
-
-## Images
+## Images and resources
 
 ```python
-# default — structure only, no binary reads
-for img in doc.images:
-    print(img.caption, img.width, img.height)  # always available
-    print(img.data)    # None
-
-# opt in to binaries
 doc = openhanji.open("document.hwpx", with_images=True)
-for img in doc.images:
-    print(img.format, len(img.data))  # "png", 42318
+for image in doc.iter_images():
+    print(image.format, len(image.data) if image.data is not None else None)
+
+for resource in openhanji.load_resources("document.hwp", with_references=True):
+    print(resource.resource_id, len(resource.payload))
 ```
 
-Images inside cells are in `cell.images`.
+Image payloads are not loaded by default. Chart and metadata parsing may still
+read binary parts. Resource extraction does not fetch external targets or execute
+embedded objects.
 
-## Convert to JSON / Markdown / text
+## Metadata
 
 ```python
-from openhanji.converters.json import to_json
-
-print(to_json(doc))                     # flat body list, run-level detail
-print(to_json(doc, mode="structured"))  # one object per section
-print(doc.to_markdown())                # GFM; complex tables → HTML
-print(doc.to_text())                    # plain text, no formatting
+print(doc.metadata.title, doc.metadata.author)
+print(doc.metadata.created_at, doc.metadata.modified_at)
 ```
 
-| Format     | Best for                                 | Note                                             |
-| ---------- | ---------------------------------------- | ------------------------------------------------ |
-| `json`     | Structured metadata and document blocks  | Images `null` by default; use `with_images=True` |
-| `markdown` | LLM context, human-readable rendering    | Underline HTML-only; complex tables fall back to `<table>`  |
-| `text`     | Plain-text chunking, search indexing     | Drops all formatting                             |
+Metadata fields are optional. HWPX header values take precedence over OPF
+fallbacks; HWP reads its summary-information stream.
 
-See [`Document`](api/document.md#document) for the JSON schema and
-Markdown rendering rules.
-
-## Read metadata
-
-```python
-m = doc.metadata
-print(m.title, m.author, m.subject)
-print(m.created_at, m.modified_at)
-print(m.keywords)   # list[str]
-print(m.page_count) # int or None
-```
-
-Title, author, and subject are read from `header.xml` (Dublin Core
-fields) first; `content.hpf` (the OWPML OPF package file) fills in
-only what `header.xml` left empty. In practice `header.xml` is more
-reliably populated in Hancom-saved files. Dates and keywords come from
-`content.hpf` only and are reliably present in HWPX files.
-
-## What's next
-
-- [CLI](cli.md) — extract from the command line, including batch directory mode.
-- [API reference](api/index.md) — complete reference for every type and function.
-- [Format support](formats.md) — coverage matrix and known limitations.
+Continue with the [CLI](cli.md), [document model](api/document.md) or
+[format support](formats.md).

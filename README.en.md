@@ -1,4 +1,4 @@
-[한국어](https://github.com/sxa-lab/openhanji/blob/main/README.md) | [English](https://github.com/sxa-lab/openhanji/blob/main/README.en.md) | [中文](https://github.com/sxa-lab/openhanji/blob/main/README.zh.md) | [License](https://github.com/sxa-lab/openhanji/blob/main/LICENSE) | [Notice](https://github.com/sxa-lab/openhanji/blob/main/NOTICE)
+[한국어](https://github.com/sxa-lab/openhanji/blob/develop/README.md) | [English](https://github.com/sxa-lab/openhanji/blob/develop/README.en.md) | [中文](https://github.com/sxa-lab/openhanji/blob/develop/README.zh.md) | [License](https://github.com/sxa-lab/openhanji/blob/develop/LICENSE) | [Notice](https://github.com/sxa-lab/openhanji/blob/develop/NOTICE)
 
 [![PyPI version](https://badge.fury.io/py/openhanji.svg)](https://badge.fury.io/py/openhanji)
 [![Python Version](https://img.shields.io/pypi/pyversions/openhanji.svg)](https://pypi.org/project/openhanji/)
@@ -6,153 +6,79 @@
 [![Downloads](https://static.pepy.tech/badge/openhanji)](https://pepy.tech/project/openhanji)
 [![ReadTheDocs](https://img.shields.io/readthedocs/openhanji?label=ReadTheDocs)](https://openhanji.readthedocs.io/)
 
-**Open-source Python parser and converter for Hancom Office documents**
+# OpenHanji
 
-`v0.1.0` parses HWPX documents into a structured Python document model that can be exported as:
-- JSON
-- Markdown
-- plain text
+Python HWP and HWPX document parsing.
 
-**Useful for:**
-- document ingestion and search
-- RAG and NLP workflows
-- backend services that need HWPX text or metadata
+Read documents into a typed model and export JSON, Markdown or plain text.
+No Hancom Office installation or external converter is required.
 
----
+[*Hanji*](https://simple.wikipedia.org/wiki/Korean_paper) (한지) literally means “paper of Korea.” *Han* (한) stands for “Korea,” and *ji* (지) means “paper.” Welcome to OpenHanji!
 
 ## Install
+
+| Version | Availability | Formats |
+| --- | --- | --- |
+| `0.1.0` | Published | HWPX |
+| `0.1.1` | In development | HWP 5.x, HWPX |
+
+Published package:
 
 ```bash
 pip install openhanji
 ```
 
-## Quickstart
+From a cloned source checkout:
+
+```bash
+pip install .
+```
+
+## Python
 
 ```python
 import openhanji
 
-doc = openhanji.open("report.hwpx")
-
-# Iterate paragraphs
-for paragraph in doc.paragraphs:
-    print(paragraph.text)
-
-# Iterate all blocks (flattened across sections)
-for block in doc.blocks:
-    print(type(block).__name__, getattr(block, "text", ""))
-
-# Structured output
-print(doc.to_json())                        # flat "body" array (default)
-print(doc.to_json(mode="structured"))       # section-aware array
-print(doc.to_markdown())
+doc = openhanji.open("report.hwp")  # also accepts .hwpx
 print(doc.to_text())
+print(doc.to_markdown())
+print(doc.to_json(schema_version=2))
+print(doc.report.status)
 
-# Metadata
-print(doc.metadata.title)
-print(doc.metadata.author)
+for table in doc.iter_tables():
+    for row in table.rows:
+        print([cell.text for cell in row.cells])
 ```
+
+`doc.blocks` is a flattened body view. `Section.blocks` retains source wrappers;
+`doc.walk()` and recursive iterators include cells, notes and captions.
+Schema 2 preserves owned nodes, source metadata, resource references and reports.
+`to_json()` defaults to schema 1 for existing consumers.
 
 ## CLI
 
-Markdown output (default):
-
 ```bash
-openhanji extract document.hwpx
+openhanji extract report.hwpx --stdout
+openhanji extract report.hwp --format json --schema-version 2 --out report.json
+openhanji extract ./inputs --types hwp,hwpx --out ./output
+openhanji info report.hwp
+openhanji inspect report.hwp
 ```
 
-Recursive plain-text extraction:
+Headings use structural metadata by default. `--heading-detection none` suppresses
+headings but retains lists. `--with-images` loads supported image payloads.
 
-```bash
-openhanji extract document.hwpx --format text
-```
+## Scope
 
-JSON output with run-level formatting metadata.
+HWP 5.x and HWPX parsing covers supported text, tables, notes, drawings, charts
+and stored metadata. Unsupported content and recoverable errors produce diagnostics.
+Parsing fails if the document is too damaged to read, uses unsupported protection
+or exceeds resource limits. No OCR, page rendering or document
+creation/editing is provided. See [format support](https://github.com/sxa-lab/openhanji/blob/develop/docs/formats.md).
 
-Non-default `bold`, `italic`, `font_size`, and `color` values are included in the output.
-
-```bash
-openhanji extract document.hwpx --format json
-```
-
-Short format alias:
-
-```bash
-openhanji extract document.hwpx -f json
-```
-
-JSON includes resolved `font_face` on runs, plus paragraph `align` and `style_name` values when defined in `header.xml`.
-
-Fields at default values are omitted — a plain run serialises as:
-
-```json
-{"text": "..."}
-```
-
-Save output to a file:
-
-```bash
-openhanji extract document.hwpx -o output.md
-```
-
-Recursively convert every `.hwpx` under the input directory into the output directory:
-
-```bash
-openhanji extract ./docs/ -o ./output/ -f markdown
-```
-
-Strict mode raises on unknown content and malformed present XML parts
-instead of skipping them:
-
-```bash
-openhanji extract document.hwpx --strict
-```
-
-Read and embed image binaries as base64.
-
-By default, binary image reads are skipped and images render as placeholders.
-
-```bash
-openhanji extract document.hwpx --with-images
-```
-
-Heading classification strategy (`auto`, `structural`, `none`).
-
-`structural` uses only structural heading signals.
-`none` treats all paragraphs as `BODY`.
-
-```bash
-openhanji extract document.hwpx --heading-detection structural
-openhanji extract document.hwpx --heading-detection none
-```
-
-Print version:
-
-```bash
-openhanji --version
-```
-
-Print document metadata and content statistics, including title, author, keywords, dates, page count, and paragraph/table/image counts:
-
-```bash
-openhanji info document.hwpx
-```
-
----
-
-## Format support
-
-| Format | Status | Notes |
-|--------|--------|-------|
-| `.hwpx` | Supported | v0.1.0, ZIP + OWPML XML |
-
----
-
-## Contributing
-
-You are welcome to contribute to the project. Open an issue or PR.
-
----
+[Quickstart](https://github.com/sxa-lab/openhanji/blob/develop/docs/usage.md) · [CLI](https://github.com/sxa-lab/openhanji/blob/develop/docs/cli.md) · [API](https://github.com/sxa-lab/openhanji/blob/develop/docs/api/index.md) ·
+[Contributing](https://github.com/sxa-lab/openhanji/blob/develop/docs/contributing.md)
 
 ## License
 
-Apache 2.0 © [SxA Lab](https://github.com/sxa-lab)
+Apache 2.0 © [SxA Lab](https://github.com/sxa-lab). See [NOTICE](https://github.com/sxa-lab/openhanji/blob/develop/NOTICE).

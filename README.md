@@ -1,4 +1,4 @@
-[한국어](https://github.com/sxa-lab/openhanji/blob/main/README.md) | [English](https://github.com/sxa-lab/openhanji/blob/main/README.en.md) | [中文](https://github.com/sxa-lab/openhanji/blob/main/README.zh.md) | [라이선스](https://github.com/sxa-lab/openhanji/blob/main/LICENSE) | [고지사항](https://github.com/sxa-lab/openhanji/blob/main/NOTICE)
+[한국어](https://github.com/sxa-lab/openhanji/blob/develop/README.md) | [English](https://github.com/sxa-lab/openhanji/blob/develop/README.en.md) | [中文](https://github.com/sxa-lab/openhanji/blob/develop/README.zh.md) | [라이선스](https://github.com/sxa-lab/openhanji/blob/develop/LICENSE) | [고지사항](https://github.com/sxa-lab/openhanji/blob/develop/NOTICE)
 
 [![PyPI version](https://badge.fury.io/py/openhanji.svg)](https://badge.fury.io/py/openhanji)
 [![Python Version](https://img.shields.io/pypi/pyversions/openhanji.svg)](https://pypi.org/project/openhanji/)
@@ -6,153 +6,79 @@
 [![Downloads](https://static.pepy.tech/badge/openhanji)](https://pepy.tech/projects/openhanji?timeRange=threeMonths&category=version&includeCIDownloads=true&granularity=weekly&viewType=line&versions=Total%2C0)
 [![ReadTheDocs](https://img.shields.io/readthedocs/openhanji?label=ReadTheDocs)](https://openhanji.readthedocs.io/)
 
-**한컴오피스 문서를 위한 오픈소스 Python 파서 및 변환기**
+# OpenHanji
 
-`v0.1.0`은 HWPX 문서를 구조화된 Python 문서 모델로 파싱하며 다음 형식으로 내보낼 수 있습니다:
-- JSON
-- Markdown
-- 일반 텍스트
+Python HWP/HWPX 문서 파싱 라이브러리.
 
-**유용한 용도:**
-- 문서 수집과 검색
-- RAG 및 NLP 워크플로
-- HWPX 텍스트나 메타데이터가 필요한 백엔드 서비스
+문서를 구조화된 모델로 읽고 JSON, Markdown, 일반 텍스트로 내보냅니다.
+한컴오피스나 외부 변환기를 설치할 필요가 없습니다.
 
----
+[*한지*](https://simple.wikipedia.org/wiki/Korean_paper)는 문자 그대로 “한국의 종이”를 뜻합니다. *한*은 “한국”을, *지*는 “종이”를 의미합니다. OpenHanji에 오신 것을 환영합니다!
 
 ## 설치
+
+| 버전 | 배포 상태 | 지원 형식 |
+| --- | --- | --- |
+| `0.1.0` | 배포됨 | HWPX |
+| `0.1.1` | 개발 중 | HWP 5.x, HWPX |
+
+배포된 패키지 설치:
 
 ```bash
 pip install openhanji
 ```
 
-## 빠른 시작
+복제한 소스 저장소에서 설치:
+
+```bash
+pip install .
+```
+
+## Python
 
 ```python
 import openhanji
 
-doc = openhanji.open("report.hwpx")
-
-# 문단 반복
-for paragraph in doc.paragraphs:
-    print(paragraph.text)
-
-# 모든 블록 반복 (섹션을 가로질러 평탄화)
-for block in doc.blocks:
-    print(type(block).__name__, getattr(block, "text", ""))
-
-# 구조화된 출력
-print(doc.to_json())                        # 평탄화된 "body" 배열 (기본값)
-print(doc.to_json(mode="structured"))       # 섹션별 배열
-print(doc.to_markdown())
+doc = openhanji.open("report.hwp")  # .hwpx도 지원
 print(doc.to_text())
+print(doc.to_markdown())
+print(doc.to_json(schema_version=2))
+print(doc.report.status)
 
-# 메타데이터
-print(doc.metadata.title)
-print(doc.metadata.author)
+for table in doc.iter_tables():
+    for row in table.rows:
+        print([cell.text for cell in row.cells])
 ```
+
+`doc.blocks`는 본문 블록의 평탄화된 뷰입니다. `Section.blocks`는 원본 소유 구조를,
+`doc.walk()`와 재귀 순회 메서드는 셀·주석·캡션 내부 내용까지 제공합니다.
+JSON 스키마 2는 소유 관계, 원본 메타데이터, 리소스 참조와 추출 보고서를 보존합니다.
+기존 소비자를 위한 `to_json()` 기본값은 스키마 1입니다.
 
 ## CLI
 
-마크다운 출력 (기본값):
-
 ```bash
-openhanji extract document.hwpx
+openhanji extract report.hwpx --stdout
+openhanji extract report.hwp --format json --schema-version 2 --out report.json
+openhanji extract ./inputs --types hwp,hwpx --out ./output
+openhanji info report.hwp
+openhanji inspect report.hwp
 ```
 
-재귀적 일반 텍스트 추출:
+제목은 기본적으로 명시적 구조 정보로 판별합니다. `--heading-detection none`은
+목록을 유지하고 제목 판별만 끕니다. `--with-images`는 지원되는 이미지 바이트를 읽습니다.
 
-```bash
-openhanji extract document.hwpx --format text
-```
+## 지원 범위
 
-런(run) 수준의 서식 메타데이터를 포함한 JSON 출력.
+HWP 5.x와 HWPX의 지원되는 텍스트, 표, 주석, 그리기 개체, 차트와 메타데이터를
+읽습니다. 지원하지 않는 내용과 복구 가능한 오류는 진단에 기록합니다.
+파일 손상을 복구할 수 없거나, 지원하지 않는 보호 방식을 사용하거나,
+리소스 한도를 초과하면 파싱이 중단됩니다. OCR, 페이지 렌더링, 문서 생성·편집은 제공하지 않습니다.
+[지원 범위](https://github.com/sxa-lab/openhanji/blob/develop/docs/formats.md)를 확인하세요.
 
-기본값이 아닌 `bold`, `italic`, `font_size`, `color` 값이 출력에 포함됩니다.
-
-```bash
-openhanji extract document.hwpx --format json
-```
-
-단축 형식 별칭:
-
-```bash
-openhanji extract document.hwpx -f json
-```
-
-JSON은 `header.xml`에 정의된 경우 Run의 `font_face`와 문단의 `align`, `style_name` 값을 포함합니다.
-
-기본값 필드는 생략됩니다 — 단순 텍스트 Run은 다음과 같이 직렬화됩니다:
-
-```json
-{"text": "..."}
-```
-
-출력을 파일로 저장:
-
-```bash
-openhanji extract document.hwpx -o output.md
-```
-
-입력 디렉터리의 모든 `.hwpx`를 재귀적으로 변환하여 출력 디렉터리에 저장:
-
-```bash
-openhanji extract ./docs/ -o ./output/ -f markdown
-```
-
-Strict 모드는 알 수 없는 콘텐츠와 잘못된 현재 XML 파트를 건너뛰지 않고
-오류를 발생시킵니다:
-
-```bash
-openhanji extract document.hwpx --strict
-```
-
-이미지 바이너리를 읽어 base64로 포함합니다.
-
-기본적으로 바이너리 이미지 읽기는 건너뛰며 이미지가 플레이스홀더로 렌더됩니다.
-
-```bash
-openhanji extract document.hwpx --with-images
-```
-
-헤딩 분류 전략 (`auto`, `structural`, `none`).
-
-`structural`은 구조적 헤딩 신호만 사용합니다.
-`none`은 모든 문단을 `BODY`로 처리합니다.
-
-```bash
-openhanji extract document.hwpx --heading-detection structural
-openhanji extract document.hwpx --heading-detection none
-```
-
-버전 출력:
-
-```bash
-openhanji --version
-```
-
-문서 메타데이터와 콘텐츠 통계를 출력합니다 — 제목, 작성자, 키워드, 날짜, 페이지 수, 문단/표/이미지 개수 등을 포함합니다:
-
-```bash
-openhanji info document.hwpx
-```
-
----
-
-## 지원 형식
-
-| 형식 | 상태 | 비고 |
-|------|------|------|
-| `.hwpx` | 지원 | v0.1.0, ZIP + OWPML XML |
-
----
-
-## 기여하기
-
-프로젝트에 기여해 주셔서 감사드립니다. 이슈나 PR을 열어 주세요.
-
----
+[시작하기](https://github.com/sxa-lab/openhanji/blob/develop/docs/usage.md) · [CLI](https://github.com/sxa-lab/openhanji/blob/develop/docs/cli.md) · [API](https://github.com/sxa-lab/openhanji/blob/develop/docs/api/index.md) ·
+[기여 안내](https://github.com/sxa-lab/openhanji/blob/develop/docs/contributing.md)
 
 ## 라이선스
 
-Apache 2.0 © [SxA Lab](https://github.com/sxa-lab)
+Apache 2.0 © [SxA Lab](https://github.com/sxa-lab). [NOTICE](https://github.com/sxa-lab/openhanji/blob/develop/NOTICE) 참조.

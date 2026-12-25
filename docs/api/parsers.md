@@ -1,81 +1,12 @@
 # Parsers
 
-The parser layer turns a file on disk into a `HancomDocument`.
+The parser layer turns a file on disk into a [`Document`](document.md#document).
 
 For most users, [`openhanji.open()`](openhanji.md#open) is all you need —
 it dispatches to the correct parser and returns the document. The
 classes here are documented for contributors and embedders who need
-to drive parsing directly (e.g. running multiple parsers in parallel
-threads, or providing a pre-opened file handle).
-
-## `HancomDocument`
-
-::: openhanji.parsers.base.HancomDocument
-
-A `@runtime_checkable` `Protocol` satisfied by every document model
-returned by `openhanji.open()`. It is the declared return type of
-`openhanji.open()` and `BaseParser.parse()`.
-
-Importable directly from the top-level package:
-
-```python
-import openhanji
-
-doc = openhanji.open("file.hwpx")
-assert isinstance(doc, openhanji.HancomDocument)   # True at runtime
-```
-
-The protocol guarantees these members on every returned document:
-
-| Member           | Type                          | Notes                                                              |
-| ---------------- | ----------------------------- | ------------------------------------------------------------------ |
-| `metadata`       | [`HancomMetadata`](#hancommetadata) | Title, author, dates, keywords, page count.                  |
-| `paragraphs`     | `Sequence[object]`            | All paragraphs, flattened across sections.                         |
-| `tables`         | `Sequence[object]`            | All top-level tables, flattened across sections.                   |
-| `images`         | `Sequence[object]`            | All top-level image refs, flattened across sections.               |
-| `to_markdown()`  | `str`                         | GFM output.                                                        |
-| `to_text()`      | `str`                         | Plain text output.                                                 |
-
-`to_json()` is **not** part of the protocol — it is a standalone
-converter function (`openhanji.converters.json.to_json()`) that accepts
-a `Document` instance.
-
----
-
-## `HancomMetadata`
-
-::: openhanji.parsers.base.HancomMetadata
-
-A `@runtime_checkable` `Protocol` satisfied by every metadata object
-on a `HancomDocument`. Accessed via `doc.metadata`.
-
-| Property      | Type                  | Notes                                                         |
-| ------------- | --------------------- | ------------------------------------------------------------- |
-| `title`       | `str \| None`         | Document title from OPF / Dublin Core. Commonly `None`.       |
-| `author`      | `str \| None`         | Creator field. Often the OS username.                         |
-| `subject`     | `str \| None`         | Subject / description field.                                  |
-| `keywords`    | `Sequence[str]`       | Keywords split on commas and newlines. Empty list when absent.|
-| `created_at`  | `datetime \| None`    | Creation timestamp from `content.hpf`.                        |
-| `modified_at` | `datetime \| None`    | Last-modified timestamp from `content.hpf`.                   |
-| `page_count`  | `int \| None`         | Page count from `content.hpf`. `None` when absent.            |
-
----
-
-## `HeadingDetection`
-
-`HeadingDetection = Literal["auto", "structural", "none"]`
-
-Importable from `openhanji.parsers.base`. Accepted by `openhanji.open()`,
-`BaseParser.__init__()`, and `HwpxParser`. Controls how the parser
-classifies paragraph styles:
-
-| Value          | Behaviour                                                                                     |
-| -------------- | --------------------------------------------------------------------------------------------- |
-| `"auto"`       | Structural signals first (`outlineLevel`, style name), then font/size heuristic as fallback.  |
-| `"structural"` | Structural signals only; font heuristic is skipped.                                           |
-| `"none"`       | All paragraphs are forced to `BODY` — no heading detection at all.                            |
-
----
+to drive format-specific parsing directly. Use the public input pipeline for
+bytes and borrowed streams.
 
 ## `BaseParser`
 
@@ -84,17 +15,16 @@ classifies paragraph styles:
 The ABC for all format-specific parsers. The contract is intentionally
 narrow:
 
-- `__init__(self, strict: bool = False, with_images: bool = False, heading_detection: str = "auto")` —
+- `__init__(self, strict: bool = False, with_images: bool = False, heading_detection: str = "structural")` —
   accepts the strict, with_images, and heading_detection flags.
-- `parse(self, path: pathlib.Path) -> HancomDocument` — parses the
-  file at `path` and returns a `HancomDocument`. Must raise an
+- `parse(self, path: pathlib.Path) -> Document` — parses the file at
+  `path` and returns a `Document`. Must raise an
   [`OpenHanjiError`](exceptions.md#openhanjierror) subclass on
-  failure; `HwpxParser` wraps unexpected exceptions as
-  `CorruptedFileError`.
+  parsing failure. See [exceptions](exceptions.md) for public error handling.
 
 `strict`, `with_images`, and `heading_detection` are stored on `self`
-and read by subclasses. `with_images=False` (the default) skips all
-binary reads from the zip. `heading_detection` is typed as
+and read by subclasses. `with_images=False` (the default) avoids loading
+image payloads. `heading_detection` is typed as
 `HeadingDetection = Literal["auto", "structural", "none"]`
 (importable from `openhanji.parsers.base`). Validation happens in
 `openhanji.open()` before the parser is instantiated.
@@ -102,11 +32,12 @@ binary reads from the zip. `heading_detection` is typed as
 ### Adding a new parser
 
 1. Subclass `BaseParser`.
-2. Implement `parse()`.
-3. Wire dispatch into `openhanji.open()` by adding the extension to
-   the supported set and lazily importing the parser class.
+2. Implement `iter_sections(path, *, section_indices=None)` for streaming and
+   `parse(path)` for eager extraction. Expose `metadata` and `report` during iteration.
+3. Add signature detection in `inputs.py` and parser construction in
+   `streaming.py:_make_parser`, including resource limits and cancellation.
 
-The v0.2 plan for `.hwp` binary support follows exactly this shape.
+The `.hwp` parser implements the same interface.
 
 ---
 
@@ -115,87 +46,185 @@ The v0.2 plan for `.hwp` binary support follows exactly this shape.
 ::: openhanji.parsers.hwpx.HwpxParser
 
 The HWPX implementation. Opens the HWPX as a zip, indexes
-`header.xml`, then walks sections in the OPF spine order declared by
-`content.hpf`. Spine hrefs are resolved against both the zip root and
-the `content.hpf` directory because Hancom-saved files appear in both
-forms; non-section spine entries such as `header.xml` are ignored. If
-the package has no usable section spine, it falls back to numeric
-filename order (`section0.xml`, `section1.xml`, …, **not**
-lexicographic, so `section10.xml` correctly comes after `section9.xml`).
-Package/header indexing lives in the internal `openhanji.parsers.hwpx_index`
-module; document XML walking and block construction stay in
-`openhanji.parsers.hwpx`.
+`header.xml`, then walks sections in package-spine order when available, falling back to
+`section*.xml` numeric order
+(`section0.xml`, `section1.xml`, …, **not** lexicographic, so
+`section10.xml` comes after `section9.xml`).
 
 ### Pipeline
 
 1. **Open the zip.** Raise [`CorruptedFileError`](exceptions.md#corruptedfileerror)
-   if the file is not a valid zip.
-2. **Read `header.xml`** for title, creator/author, and subject —
-   Dublin Core fields, matched by local element name after namespace
-   stripping. Also builds the `HeaderIndex`: font face
-   table, char shapes table, para shapes table, styles table.
-   `header.xml` is read first because it is more reliably populated in
-   Hancom-saved files than `content.hpf`, even though the OWPML model
-   (`hancom-io/hwpx-owpml-model`) designates `content.hpf` as the
-   canonical OPF metadata location.
-3. **Read `content.hpf`** for OPF metadata: title (`<opf:title>`),
-   author (`<opf:meta name="creator">`), subject (`<opf:meta name="subject">`),
-   dates, and keywords (split on commas and newlines). Title, author,
-   and subject from `content.hpf` fill in only if `header.xml` left
-   those fields empty — `header.xml` wins when both have a value.
-4. **Walk sections** in OPF spine order, or numeric filename order when
-   no usable section spine exists. For each `<hp:p>`, build a `Paragraph`,
-   group consecutive `<hp:t>` nodes into `Run` objects
-   keyed by `charPrIDRef`, attach character formatting from the
+   if the file is not a valid zip or required parts are missing.
+2. **Read `header.xml`** for initial title, author and subject values.
+   It also supplies the [`HeaderIndex`](#headerindex): fonts, character and
+   paragraph shapes, styles, numbering and revision/author source records.
+3. **Read `content.hpf`** for OPF metadata. It fills missing title, author and
+   subject values and supplies dates and keywords. Existing header values retain
+   precedence in the current parser.
+4. **Walk sections** in package-spine order, with numeric filename fallback. For each `<hp:p>`, build
+   `Paragraph` and `Run` objects, attach character formatting from the
    `charPr` index, and resolve paragraph style/alignment from the
-   `paraPr` and styles indices. Paragraph style detection runs four
-   paths in order: `heading` child element, then `outlineLevel`
-   attribute, then styleIDRef name matching a heading pattern, then
-   font heuristic (display font face + size threshold, short paragraphs only).
+   `paraPr` and styles indices. Explicit `hh:heading` or `outlineLevel`
+   metadata determines headings. Font properties, style names and style-ID
+   substrings do not classify paragraphs.
 5. **Inline tables and images.** OWPML allows `<hp:tbl>` and
    `<hp:pic>` to appear inline inside `<hp:p><hp:run>`. The walker
-   emits these as separate top-level `Table` / `ImageRef` nodes at
-   their position in document order.
+   emits `Table` / `ImageRef` blocks at their source positions within the
+   current owner.
 6. **Extract headers and footers.** `ctrl > header` / `ctrl > footer`
    elements are walked for their `subList > p` paragraphs. Header and
    footer paragraphs are stored per-section on `Section.headers` /
    `Section.footers`; `Document.headers` / `Document.footers` flatten
    across all sections.
-7. **Produce one `Section` per `section*.xml` file**, storing blocks,
-   headers, footers, section index, and source path. The parser returns
-   a `list[Section]` which `Document` stores on `doc.sections`.
-8. **Resolve image binaries** via `binaryItemIDRef` against `BinData/`
-   parts in the zip. Skipped entirely when `with_images=False`.
+7. **Resolve image binaries** via `binaryItemIDRef` and the resource index while
+   parsing section content. Image nodes retain references and geometry without
+   loading payload bytes when `with_images=False`.
+8. **Yield one `Section` per selected section part**, storing blocks,
+   headers, footers, section index, source path and annotations. Eager `parse()`
+   collects these sections into a `Document`; streaming exposes section events.
 
 ### Skip lists
 
-Two named skip sets control what the walker ignores:
+Two sets control text traversal:
 
-- **`_SKIP_TAGS`** — layout-only elements that contribute no
-  extractable text or structure (line segments, char/para shape
-  references, page numbers, cell geometry, drawing transforms, …).
-  Recursive descent stops at these.
-- **`_SPACE_TAGS`** — elements that contribute a single space when
-  flattening cell text (`tab`, `nbSpace`, `fwSpace`).
-- **`_HEADING_FONT_FACES`** — Korean display font faces used as a
-  heading signal by the font heuristic (`HY헤드라인M`, `HY헤드라인B`,
-  `HY울릉도M`, `HY견고딕`, `바탕`). Extend this set when you encounter
-  documents that use other dedicated display fonts for headings.
-- **`_BODY_FONT_FACES`** — fonts that are always body text regardless
-  of size or bold (`맑은 고딕`). Takes precedence over `_HEADING_FONT_FACES`
-  and the size/bold thresholds — the heuristic returns `None` immediately
-  for any paragraph whose dominant font is in this set.
+- **`_SKIP_TAGS`** — elements excluded from generic text descent, including
+  layout data, shape references and field markers. Dedicated handlers decode
+  their source properties or semantics separately.
+- **`_SPACE_TAGS`** — text controls that contribute a single space
+  (`tab`, `nbSpace`, `fwSpace`).
 
-`ctrl` elements are walked for `header` / `footer` children. Other
-ctrl content — `fieldBegin`, `fieldEnd`, `colPr`, `pageNum` — is in
-`_SKIP_TAGS` and carries no extractable text.
+`ctrl` elements handle headers, footers, hyperlink fields, notes and stored
+automatic numbers. Drawing/text-box sublists use the same structured traversal
+as table cells, with independent hyperlink scope.
+
+HWPX `Run.semantic` retains the XML location in `source_ref` for these controls.
+
+| Type | Stored values |
+| --- | --- |
+| `page_number_restart` | `number` from a positive `newNum` page restart. |
+| `bookmark` | `name` at the bookmark’s position in its paragraph. |
+| `header_declaration` | `header_id` and `apply_page_type` for empty odd/even headers in table cells. |
+
+These controls add no visible text. Page restarts do not affect list counters.
+
+### Source numbering annotations
+
+HWP and HWPX section annotations with `type="numbering"` retain the owning source
+paragraph (XML location or HWP record context), definition ID, zero-based source level and `label_basis="source"`.
+For supported source-numbering patterns, `status="resolved"` includes
+`counter`, `format`, `num_format` and `label`. Counters are per definition;
+outline counters continue across sections unless the source requests a restart.
+Empty numbered paragraphs count before their table cells.
+
+These annotations describe source order, not renumbered final/original revision
+views. Missing preceding sections, ambiguous definitions, revisions, unverified
+owners and unsupported formats produce explicit unresolved statuses without a
+label. Schema 2 includes these annotations; readable exports use resolved labels
+when `numbering="source"`. Supported revision views can project labels separately
+under the [source-numbering limits](document.md#source-numbering-in-readable-exports).
+Label generation obeys text limits and cancellation.
 
 ### Strict mode behaviour
 
-When `self.strict` is `True`, unrecognised top-level elements raise
-[`UnknownRecordError`](exceptions.md#unknownrecorderror) instead of
-being skipped with a `WARNING` log. Malformed present XML parts
-(`header.xml`, `content.hpf`, or section XML) raise
-[`CorruptedFileError`](exceptions.md#corruptedfileerror). Missing optional
-metadata/header parts remain allowed. Zip-level errors raise
-[`CorruptedFileError`](exceptions.md#corruptedfileerror) in both modes.
+Recognized unsupported objects and field semantics warn in default mode and
+raise `UnknownRecordError` in strict mode. Unknown wrappers are traversed.
+Malformed section XML raises `CorruptedFileError` in both modes. Resource limits and DTD rejection apply in both
+modes. See [format support](../formats.md) for exact coverage and limits.
+
+---
+
+## `HwpParser`
+
+::: openhanji.parsers.hwp.HwpParser
+
+Reads HWP 5.x OLE streams, including supported distribution-document streams.
+`DocInfo` supplies formatting and source definitions; section streams supply
+paragraphs, tables, controls and owned content. Validated tracked sections can
+use `ViewText`; unsupported history retains `BodyText` with diagnostics.
+
+Embedded images are optional. Revisions, comments, numbering, drawings and legacy
+charts have format-specific limits; see [format support](../formats.md).
+HWP 3.x and recognized unsupported protection modes are rejected.
+
+HWP compressed streams use raw DEFLATE, optionally followed by an eight-byte
+CRC32/uncompressed-size footer. A nonzero CRC32 must match the decoded data.
+The [hwplib footer](https://github.com/neolord0/hwplib/blob/f59018d8e31acb285e180f00f5637ae36532df16/src/main/java/kr/dogfoot/hwplib/util/binary/Compressor.java)
+stores zero instead of a checksum; the decoded size must still match.
+Nonzero checksums, stream termination, byte limits and trailing-data checks remain
+enforced for document records and extracted binary resources.
+
+Distribution streams also accept separate block-aligned CRC32 and size fields
+or a contiguous CRC32 and size followed by one zero byte. Both layouts require
+matching checksums and sizes.
+
+### HWP records
+
+`Section.annotations` and schema 2 retain the following source data.
+
+| Record | Stored values |
+| --- | --- |
+| Document settings | `track_change_flags` holds the flag word from a 1,032-byte tracking record. `memo_shape` holds the width, line settings and colors of a supported 22-byte memo definition. Both retain the complete payload. |
+| `control_data` | Bookmark names or typed parameter sets, with references to the control and its data record. Embedded commands remain data. |
+| `paragraph_range` | Stored UTF-16 offsets, kind and low 24 data bits for zero tags and kind 2. These markers do not select a revision view. |
+| `image_description` | The picture control’s description and image reference. Only caption blocks supply readable captions. |
+| `master_page` | Text dimensions and reference masks for the single empty paragraph layout. |
+
+`Run.semantic` retains title marks, composed-character properties and checkbox
+properties. Readable exports include the stored characters and checkbox captions.
+A checkbox value does not generate a check mark.
+
+HWP hyperlink fields expose stored targets through `Document.iter_fields()` and
+schema 2. A web host without a scheme has `target.kind = "web"` and `target.host`.
+An outline link has `target.kind = "outline"` and `target.instance_id`. After
+all sections are read, a unique outline paragraph supplies `target.source_ref`.
+When streaming, exhaust the iterator before reading resolved references.
+Partial section selections retain the instance ID without resolving the target.
+Both forms retain display text without generating a URL.
+
+Missing or ambiguous targets, unresolved bullet references and mismatched memo
+endpoints produce diagnostics.
+
+## Internal helpers
+
+These are not public API — their signatures may change without a
+major version bump. Documented here for contributors.
+
+### `HeaderIndex`
+
+::: openhanji.parsers.hwpx.HeaderIndex
+
+A bundle of lookup tables built once per document from `header.xml`:
+
+- `font_faces` — language → `{font ID: face name}` lookup tables.
+- `char_shapes` — `charPrID → CharShape` character formatting.
+- `para_shapes` — `paraPrID → ParaShape` paragraph formatting (`outline_level`, `list_kind`, `align`).
+- `styles` — `styleID → name` named-style table.
+- `revision_metadata` — source change/author records and numeric reference indexes.
+
+The walker holds a `HeaderIndex` and consults it for every `<hp:p>`
+and `<hp:run>`. Building it once up-front avoids repeated XML scans.
+
+### `CharShape`
+
+::: openhanji.parsers.hwpx.CharShape
+
+The denormalised character formatting record indexed by `charPrID`.
+Supplies character properties for [`Run`](document.md#run) instances.
+Carries both `font_face` (Hangul) and `font_face_latin` (Latin/ASCII),
+resolved from the `refList` font face table in `header.xml`.
+
+### `ParaShape`
+
+::: openhanji.parsers.hwpx.ParaShape
+
+The denormalised paragraph formatting record indexed by `paraPrID`.
+Includes paragraph classification fields: `outline_level`
+(maps to heading depth), `list_kind` (`"ordered"` / `"unordered"` /
+`""`), and `align` (the stored horizontal alignment string, such as `"CENTER"`,
+or `""` when absent).
+
+`outline_level` is resolved with a preference order: a
+`<hh:heading type="OUTLINE" level="N">` child element on `<hh:paraPr>`
+takes precedence over the `outlineLevel` attribute. The child element
+is the more explicit structural signal; the attribute is the fallback
+for older documents that don't include it.

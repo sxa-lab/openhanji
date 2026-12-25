@@ -36,13 +36,18 @@ pytest --cov=openhanji --cov-report=term-missing    # with coverage
 
 The test suite is split into:
 
-- **`tests/unit/`** — exercises the in-memory document model and
-  converters. No HWPX parser, no test documents.
-- **`tests/integration/`** — runs `HwpxParser` and the CLI against
-  real HWPX test files in `tests/test_files/hwpx/`.
+- **`tests/unit/`** — document models, converters, record decoders and synthetic
+  HWP/HWPX parser cases.
+- **`tests/integration/`** — HWP/HWPX parsing, exports and CLI workflows using
+  synthetic inputs and repository fixtures.
 
-Any parser change must keep the integration tests passing. Files
-that surface new bugs become regression test files.
+In `tests/test_files/`, `shared/` contains paired HWP and HWPX documents.
+Format-specific cases live in `hwp/` and `hwpx/`. The fixture paths in
+`manifest.json` are relative to `tests/test_files/` and identify source
+expectations and independently saved revision results.
+
+Use project-authored documents or synthetic inputs for regression tests.
+Keep private documents and their output out of the repository.
 
 ## Lint, format, type-check
 
@@ -65,87 +70,36 @@ pip install -r docs/requirements.txt
 mkdocs serve
 ```
 
-Read the Docs builds from `.readthedocs.yaml` on pushes and PRs.
+CI builds the documentation for pushes and PRs on both branches. Read the Docs
+uses `.readthedocs.yaml` for its configured builds.
 
 ### Editing the API reference
 
-The API pages under `docs/api/` mix two layers:
-
-1. **Auto-generated** — `:::` directives (e.g. `::: openhanji.models.document.Run`)
-   render the signature, fields, and types directly from the source.
-   These stay in sync with the code automatically.
-2. **Hand-written prose** — everything around the directives.
-   Behavioral notes, gotchas, examples, and design rationale live in
-   the `.md` file, **not** in source docstrings. Keep source
-   docstrings short; put the depth here.
-
-When a public symbol is renamed or a field is added, the autodoc
-section updates without any docs edit. The surrounding prose needs a follow-up.
+MkDocs generates signatures from the `:::` directives in `docs/api/`.
+When renaming a public symbol, update the directive, links and examples.
+Document behavior in the surrounding Markdown.
 
 ## Adding a new output format
 
 Four touch points, in order:
 
 1. Add a `Document.to_<format>()` method in
-   [`models/document.py`](api/document.md) (or a standalone
+   [`document.py`](api/document.md) (or a standalone
    converter function in `openhanji/converters/`).
 2. Add the format name to the `--format` `click.Choice` in
    [`cli.py`](cli.md) `extract`.
-3. Add the format-to-extension mapping to `_EXT_MAP` in `cli.py`
+3. Add the format → extension mapping to `_EXT_MAP` in `cli.py`
    (used for output filenames in directory mode).
-4. Add a branch to `_convert` in `cli.py`.
+4. Add a branch to `_render` in `cli.py`.
 
 ## Behavioral rule for the parser
 
-**Never crash on unknown content** in the default (non-strict) mode.
-Unknown XML must be skipped and logged at `WARNING`. Use the
-`strict=True` path to escalate to
-[`UnknownRecordError`](api/exceptions.md#unknownrecorderror) /
-[`CorruptedFileError`](api/exceptions.md#corruptedfileerror).
+Unsupported content must produce diagnostics and retain available source data;
+strict mode rejects unsupported variants. Malformed inputs, protection, resource
+limits and cancellation use the documented exceptions in either mode.
+Do not hide extraction failures behind empty output or undocumented fallback paths.
 
-PRs that crash the default path on previously-handled inputs will be
-rejected.
-
-## Parser internals
-
-These are not public API. Signatures change freely between versions.
-
-### `HeaderIndex`
-
-::: openhanji.parsers.hwpx_support.HeaderIndex
-
-A bundle of lookup tables built once per document from `header.xml`:
-
-- `font_faces` — maps `id` to `{hangul, latin, hanja, …}` font face metadata.
-- `char_shapes` — maps `charPrID` to `CharShape` character formatting.
-- `para_shapes` — maps `paraPrID` to `ParaShape` paragraph formatting (`outline_level`, `list_kind`, `align`).
-- `styles` — maps `styleID` to a named-style string.
-
-The walker holds a `HeaderIndex` and consults it for every `<hp:p>`
-and `<hp:run>`. Building it once up-front avoids repeated XML scans.
-
-### `CharShape`
-
-::: openhanji.parsers.hwpx_support.CharShape
-
-The denormalised character formatting record indexed by `charPrID`.
-Mirrors the [`Run`](api/document.md#run) formatting fields exactly —
-copying `CharShape` attributes onto a `Run` is the parser's hot path.
-Carries both `font_face` (Hangul) and `font_face_latin` (Latin/ASCII),
-resolved from the `refList` font face table in `header.xml`.
-
-### `ParaShape`
-
-::: openhanji.parsers.hwpx_support.ParaShape
-
-The denormalised paragraph formatting record indexed by `paraPrID`.
-Holds the three fields the walker needs per paragraph: `outline_level`
-(maps to heading depth), `list_kind` (`"ordered"` / `"unordered"` /
-`""`), and `align` (`"left"` / `"center"` / `"right"` / `"justify"` /
-`""`).
-
-`outline_level` is resolved with a preference order: a
-`<hh:heading type="OUTLINE" level="N">` child element on `<hh:paraPr>`
-takes precedence over the `outlineLevel` attribute. The child element
-is the more explicit structural signal; the attribute is the fallback
-for older documents that don't include it.
+For isolated first-section latency and peak RSS, run
+`PYTHONPATH=src python scripts/benchmark_native.py --first-section input.hwp`.
+The worker closes the stream after its first event. Omit `--first-section` for
+full parsing and export measurements; these are separate measurements.

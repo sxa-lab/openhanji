@@ -1,0 +1,1248 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OpenHanji document schema version 2",
+  "description": "Owned paragraph, table, chart, image and drawing source nodes. Generated chart-table exports are not source nodes.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": 2
+    },
+    "metadata": {
+      "$ref": "#/$defs/metadata"
+    },
+    "report": {
+      "$ref": "#/$defs/report"
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/paragraph"
+          },
+          {
+            "$ref": "#/$defs/table"
+          },
+          {
+            "$ref": "#/$defs/image"
+          },
+          {
+            "$ref": "#/$defs/drawing"
+          },
+          {
+            "$ref": "#/$defs/chart"
+          }
+        ]
+      }
+    },
+    "sections": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/section"
+      }
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "sha256": {
+            "type": "string"
+          },
+          "format": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "data": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "sha256",
+          "format",
+          "size",
+          "data"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "metadata",
+    "report",
+    "nodes",
+    "sections"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "nodeId": {
+      "type": "string",
+      "pattern": "^sections/[0-9]+/(headers|blocks|footers)/[0-9]+(/(rows/[0-9]+/cells/[0-9]+|caption|children|runs/[0-9]+/children)/[0-9]+)*$"
+    },
+    "run": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "bold": {
+          "type": "boolean"
+        },
+        "italic": {
+          "type": "boolean"
+        },
+        "underline": {
+          "type": "boolean"
+        },
+        "font_size": {
+          "type": "number"
+        },
+        "color": {
+          "type": "string"
+        },
+        "font_face": {
+          "type": "string"
+        },
+        "href": {
+          "type": "string"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/nodeId"
+          }
+        },
+        "semantic": {
+          "type": "object"
+        },
+        "revision": {
+          "type": "object",
+          "properties": {
+            "ranges": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "insert",
+                      "delete"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "change_id": {
+                    "type": "string"
+                  },
+                  "source_ref": {
+                    "type": "string"
+                  },
+                  "start": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "end": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  }
+                },
+                "required": [
+                  "kind",
+                  "change_id"
+                ],
+                "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "required": [
+                      "id"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "source_ref",
+                      "start",
+                      "end"
+                    ]
+                  }
+                ]
+              }
+            },
+            "formatting": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "character"
+                },
+                "change_id": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "change_ref": {
+                  "type": "string"
+                },
+                "original_character_shape_id": {
+                  "type": "string"
+                },
+                "original": {
+                  "type": "object",
+                  "properties": {
+                    "bold": {
+                      "type": "boolean"
+                    },
+                    "italic": {
+                      "type": "boolean"
+                    },
+                    "underline": {
+                      "type": "boolean"
+                    },
+                    "font_size": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "color": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "font_face": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "bold",
+                    "italic",
+                    "underline",
+                    "font_size",
+                    "color",
+                    "font_face"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "kind",
+                "change_id",
+                "source",
+                "change_ref",
+                "original_character_shape_id",
+                "original"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "ranges"
+          ],
+          "additionalProperties": false
+        },
+        "formatting": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "paragraph": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/nodeId"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/nodeId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "part": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "location": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "part"
+          ],
+          "additionalProperties": false
+        },
+        "type": {
+          "const": "paragraph"
+        },
+        "index": {
+          "type": "integer"
+        },
+        "style": {
+          "enum": [
+            "HEADING1",
+            "HEADING2",
+            "HEADING3",
+            "HEADING4",
+            "HEADING5",
+            "HEADING6",
+            "BODY",
+            "LIST_UNORDERED",
+            "LIST_ORDERED"
+          ]
+        },
+        "level": {
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/run"
+          }
+        },
+        "align": {
+          "type": "string"
+        },
+        "style_name": {
+          "type": "string"
+        },
+        "formatting": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "parent_id",
+        "source",
+        "type",
+        "index",
+        "style",
+        "level",
+        "text",
+        "runs"
+      ],
+      "additionalProperties": false
+    },
+    "cell": {
+      "type": "object",
+      "properties": {
+        "row": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "column": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "row_span": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "col_span": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/nodeId"
+          }
+        },
+        "is_header": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "row",
+        "column",
+        "row_span",
+        "col_span",
+        "children"
+      ],
+      "additionalProperties": false
+    },
+    "table": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/nodeId"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/nodeId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "part": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "location": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "part"
+          ],
+          "additionalProperties": false
+        },
+        "type": {
+          "const": "table"
+        },
+        "index": {
+          "type": "integer"
+        },
+        "caption": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "cells": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/cell"
+                }
+              }
+            },
+            "required": [
+              "cells"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "header_rows": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "uniqueItems": true
+        },
+        "caption_children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/nodeId"
+          }
+        },
+        "semantic": {
+          "type": "object"
+        },
+        "repeat_header": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "parent_id",
+        "source",
+        "type",
+        "index",
+        "caption",
+        "rows"
+      ],
+      "additionalProperties": false
+    },
+    "image": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/nodeId"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/nodeId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "part": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "location": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "part"
+          ],
+          "additionalProperties": false
+        },
+        "type": {
+          "const": "image"
+        },
+        "index": {
+          "type": "integer"
+        },
+        "caption": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "width": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "height": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "format": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "data": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "contentEncoding": "base64"
+        },
+        "caption_children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/nodeId"
+          }
+        },
+        "resource_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_resource": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "geometry": {
+          "$ref": "#/$defs/geometry"
+        }
+      },
+      "required": [
+        "id",
+        "parent_id",
+        "source",
+        "type",
+        "index",
+        "caption",
+        "width",
+        "height",
+        "format",
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "author": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "modified_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "page_count": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "subject": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "keywords": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "title",
+        "author",
+        "created_at",
+        "modified_at",
+        "page_count",
+        "subject",
+        "keywords"
+      ],
+      "additionalProperties": false
+    },
+    "diagnostic": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "severity": {
+          "enum": [
+            "warning",
+            "error"
+          ]
+        },
+        "recovery": {
+          "type": "string"
+        },
+        "feature": {
+          "type": "string"
+        },
+        "affected_node": {
+          "type": "string"
+        },
+        "source_location": {
+          "type": "object",
+          "properties": {
+            "source_path": {
+              "type": "string"
+            },
+            "section_index": {
+              "type": "integer"
+            },
+            "record_offset": {
+              "type": "integer"
+            },
+            "record_tag": {
+              "type": "integer"
+            },
+            "xml_path": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "source",
+        "severity",
+        "recovery"
+      ],
+      "additionalProperties": false
+    },
+    "report": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": [
+            "complete",
+            "partial",
+            "cancelled",
+            "failed"
+          ]
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/diagnostic"
+          }
+        }
+      },
+      "required": [
+        "status",
+        "diagnostics"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "complete"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "diagnostics": {
+                "maxItems": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "diagnostics": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "section": {
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "integer"
+        },
+        "source_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "headers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/nodeId"
+          }
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/nodeId"
+          }
+        },
+        "footers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/nodeId"
+          }
+        },
+        "annotations": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "required": [
+        "index",
+        "source_path",
+        "headers",
+        "blocks",
+        "footers"
+      ],
+      "additionalProperties": false
+    },
+    "drawing": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/nodeId"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/nodeId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "part": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "location": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "part"
+          ],
+          "additionalProperties": false
+        },
+        "index": {
+          "type": "integer"
+        },
+        "width": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "height": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "caption_children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/nodeId"
+          }
+        },
+        "type": {
+          "const": "drawing"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "source_properties": {
+          "type": "object"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/nodeId"
+          }
+        },
+        "geometry": {
+          "$ref": "#/$defs/geometry"
+        }
+      },
+      "required": [
+        "id",
+        "parent_id",
+        "source",
+        "index",
+        "width",
+        "height",
+        "caption_children",
+        "type",
+        "kind",
+        "source_properties",
+        "children"
+      ],
+      "additionalProperties": false
+    },
+    "geometry": {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "const": "hwpunit"
+        },
+        "size": {
+          "type": "object",
+          "properties": {
+            "width": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "width_relative_to": {
+              "type": "string"
+            },
+            "height_relative_to": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "original_size": {
+          "type": "object",
+          "properties": {
+            "width": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "width_relative_to": {
+              "type": "string"
+            },
+            "height_relative_to": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "current_size": {
+          "type": "object",
+          "properties": {
+            "width": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "width_relative_to": {
+              "type": "string"
+            },
+            "height_relative_to": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "offset": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "integer"
+            },
+            "y": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": false
+        },
+        "rotation": {
+          "type": "object",
+          "properties": {
+            "angle_degrees": {
+              "type": "integer"
+            },
+            "center_x": {
+              "type": "integer"
+            },
+            "center_y": {
+              "type": "integer"
+            },
+            "rotate_image": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "flip": {
+          "type": "object",
+          "properties": {
+            "horizontal": {
+              "type": "boolean"
+            },
+            "vertical": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "crop": {
+          "type": "object",
+          "properties": {
+            "left": {
+              "type": "integer"
+            },
+            "top": {
+              "type": "integer"
+            },
+            "right": {
+              "type": "integer"
+            },
+            "bottom": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": false
+        },
+        "anchor": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "integer"
+            },
+            "y": {
+              "type": "integer"
+            },
+            "horizontal_reference": {
+              "type": "string"
+            },
+            "vertical_reference": {
+              "type": "string"
+            },
+            "horizontal_alignment": {
+              "type": "string"
+            },
+            "vertical_alignment": {
+              "type": "string"
+            },
+            "inline": {
+              "type": "boolean"
+            },
+            "paragraph_source_ref": {
+              "type": "string"
+            },
+            "flow_with_text": {
+              "type": "boolean"
+            },
+            "allow_overlap": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "transforms": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "translation",
+                  "scale",
+                  "rotation"
+                ]
+              },
+              "matrix": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 6,
+                "maxItems": 6
+              }
+            },
+            "required": [
+              "kind",
+              "matrix"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "unparsed": {
+          "type": "object"
+        },
+        "unsigned_coordinates": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "start": {
+          "$ref": "#/$defs/geometry/properties/offset"
+        },
+        "end": {
+          "$ref": "#/$defs/geometry/properties/offset"
+        },
+        "line_flags": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "point0": {
+          "$ref": "#/$defs/geometry/properties/offset"
+        },
+        "point1": {
+          "$ref": "#/$defs/geometry/properties/offset"
+        },
+        "point2": {
+          "$ref": "#/$defs/geometry/properties/offset"
+        },
+        "point3": {
+          "$ref": "#/$defs/geometry/properties/offset"
+        },
+        "center": {
+          "$ref": "#/$defs/geometry/properties/offset"
+        },
+        "axis1": {
+          "$ref": "#/$defs/geometry/properties/offset"
+        },
+        "axis2": {
+          "$ref": "#/$defs/geometry/properties/offset"
+        },
+        "start1": {
+          "$ref": "#/$defs/geometry/properties/offset"
+        },
+        "end1": {
+          "$ref": "#/$defs/geometry/properties/offset"
+        },
+        "start2": {
+          "$ref": "#/$defs/geometry/properties/offset"
+        },
+        "end2": {
+          "$ref": "#/$defs/geometry/properties/offset"
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/geometry/properties/offset"
+          }
+        }
+      },
+      "required": [
+        "unit"
+      ],
+      "additionalProperties": false
+    },
+    "chart": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/nodeId"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/nodeId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "part": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "location": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "part"
+          ],
+          "additionalProperties": false
+        },
+        "index": {
+          "type": "integer"
+        },
+        "caption_children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/nodeId"
+          }
+        },
+        "type": {
+          "const": "chart"
+        },
+        "geometry": {
+          "$ref": "#/$defs/geometry"
+        },
+        "data": {
+          "type": "object"
+        },
+        "caption": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "parent_id",
+        "source",
+        "index",
+        "caption_children",
+        "type",
+        "data",
+        "caption"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

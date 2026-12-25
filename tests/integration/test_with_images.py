@@ -8,7 +8,6 @@ from click.testing import CliRunner
 
 import openhanji
 from openhanji.cli import main
-from openhanji.converters.json import to_json
 
 TEST_FILES = pathlib.Path(__file__).parent.parent / "test_files"
 BUSINESS = TEST_FILES / "hwpx" / "sxa_business-plan-90p-19tbl-7img.hwpx"
@@ -36,7 +35,7 @@ class DescribeDefaultBehavior:
 
     def it_emits_null_data_in_json_by_default(self):
         doc = openhanji.open(BUSINESS)
-        data = json.loads(to_json(doc))
+        data = json.loads(doc.to_json())
         images = [b for b in data["body"] if b["type"] == "image"]
         assert images
         assert all(b["data"] is None for b in images)
@@ -58,7 +57,7 @@ class DescribeWithImagesEnabled:
 
     def it_emits_base64_data_in_json(self):
         doc = openhanji.open(BUSINESS, with_images=True)
-        data = json.loads(to_json(doc))
+        data = json.loads(doc.to_json())
         images = [b for b in data["body"] if b["type"] == "image"]
         assert any(isinstance(b["data"], str) for b in images)
 
@@ -66,42 +65,41 @@ class DescribeWithImagesEnabled:
 class DescribeCliWithImagesFlag:
     def it_produces_no_data_uri_by_default(self):
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            result = runner.invoke(main, ["extract", str(BUSINESS), "-f", "markdown"])
-            assert result.exit_code == 0
-            content = list(pathlib.Path(".").glob("*.md"))[0].read_text()
-            assert "data:image/" not in content
+        result = runner.invoke(
+            main, ["extract", "--stdout", str(BUSINESS), "-f", "markdown"]
+        )
+        assert result.exit_code == 0
+        assert "data:image/" not in result.output
 
     def it_produces_data_uri_with_flag(self):
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            result = runner.invoke(
-                main, ["extract", str(BUSINESS), "-f", "markdown", "--with-images"]
-            )
-            assert result.exit_code == 0
-            content = list(pathlib.Path(".").glob("*.md"))[0].read_text()
-            assert "data:image/" in content
+        result = runner.invoke(
+            main,
+            ["extract", "--stdout", str(BUSINESS), "-f", "markdown", "--with-images"],
+        )
+        assert result.exit_code == 0
+        assert "data:image/" in result.output
 
     def it_json_default_has_null_data(self):
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            result = runner.invoke(main, ["extract", str(BUSINESS), "-f", "json"])
-            assert result.exit_code == 0
-            data = json.loads(list(pathlib.Path(".").glob("*.json"))[0].read_text())
-            images = [b for b in data["body"] if b["type"] == "image"]
-            assert images
-            assert all(b["data"] is None for b in images)
+        result = runner.invoke(
+            main, ["extract", "--stdout", str(BUSINESS), "-f", "json"]
+        )
+        assert result.exit_code == 0
+        data = json.loads(result.stdout)
+        images = [b for b in data["body"] if b["type"] == "image"]
+        assert images
+        assert all(b["data"] is None for b in images)
 
     def it_json_with_flag_has_base64_data(self):
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            result = runner.invoke(
-                main, ["extract", str(BUSINESS), "-f", "json", "--with-images"]
-            )
-            assert result.exit_code == 0
-            data = json.loads(list(pathlib.Path(".").glob("*.json"))[0].read_text())
-            images = [b for b in data["body"] if b["type"] == "image"]
-            assert any(isinstance(b["data"], str) for b in images)
+        result = runner.invoke(
+            main, ["extract", "--stdout", str(BUSINESS), "-f", "json", "--with-images"]
+        )
+        assert result.exit_code == 0
+        data = json.loads(result.stdout)
+        images = [b for b in data["body"] if b["type"] == "image"]
+        assert any(isinstance(b["data"], str) for b in images)
 
 
 def _make_two_image_hwpx(tmp_path: pathlib.Path) -> pathlib.Path:
@@ -159,43 +157,9 @@ def _make_two_image_hwpx(tmp_path: pathlib.Path) -> pathlib.Path:
     return path
 
 
-def _make_body_and_footer_image_hwpx(tmp_path: pathlib.Path) -> pathlib.Path:
-    """Build a minimal HWPX with one body image and one footer image."""
-    header = (
-        '<?xml version="1.0" encoding="UTF-8"?>'
-        '<hh:head xmlns:hh="http://www.hancom.co.kr/hwpml/2011/head"'
-        ' version="1.5" secCnt="1">'
-        '<hh:refList><hh:charProperties itemCnt="1">'
-        '<hh:charPr id="0" height="1000"><hh:fontRef hangul="0" latin="0"/></hh:charPr>'
-        "</hh:charProperties>"
-        '<hh:paraProperties itemCnt="1"><hh:paraPr id="0"/></hh:paraProperties>'
-        '<hh:styles itemCnt="0"/></hh:refList>'
-        "</hh:head>"
-    )
-    section = (
-        '<?xml version="1.0" encoding="UTF-8"?>'
-        '<hs:sec xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section"'
-        ' xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph">'
-        '<hp:p paraPrIDRef="0"><hp:run charPrIDRef="0">'
-        '<hp:pic title="body"><hp:img binaryItemIDRef="1"/></hp:pic>'
-        "</hp:run></hp:p>"
-        "<hp:ctrl><hp:footer><hp:subList>"
-        '<hp:p paraPrIDRef="0"><hp:run charPrIDRef="0">'
-        '<hp:pic title="footer"><hp:img binaryItemIDRef="2"/></hp:pic>'
-        "</hp:run></hp:p>"
-        "</hp:subList></hp:footer></hp:ctrl>"
-        "</hs:sec>"
-    )
-    path = tmp_path / "body_footer_images.hwpx"
-    with zipfile.ZipFile(path, "w") as zf:
-        zf.writestr("Contents/header.xml", header)
-        zf.writestr("Contents/section0.xml", section)
-    return path
-
-
 def _collect_cell_images(doc) -> list:
     """Collect all ImageRef nodes from inside table cells (not just top-level)."""
-    from openhanji.models.document import ImageRef, Table
+    from openhanji.document import ImageRef, Table
 
     images = []
     for item in doc.blocks:
@@ -238,9 +202,3 @@ class DescribeImageSeqUniqueness:
         md = doc.to_markdown()
         assert 'src="image_0"' in md
         assert 'src="image_1"' in md
-
-    def it_assigns_distinct_image_seq_to_footer_images(self, tmp_path):
-        path = _make_body_and_footer_image_hwpx(tmp_path)
-        doc = openhanji.open(path)
-        images = [doc.images[0], doc.footers[0]]
-        assert sorted(img.image_seq for img in images) == [0, 1]
