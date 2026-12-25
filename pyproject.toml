@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "openhanji"
-version = "0.1.0"
-description = "Open-source Python parser for Hancom Office HWPX documents"
+version = "0.1.1"
+description = "Python HWP and HWPX document parsing"
 readme = "README.md"
 license = { text = "Apache-2.0" }
 authors = [{ name = "SxA Lab", email = "dev@sxa-lab.com" }]
@@ -28,10 +28,13 @@ requires-python = ">=3.10"
 dependencies = [
     "click>=8.3.3",
     "tqdm>=4.64",
+    "olefile>=0.47",
+    "cryptography>=43",
 ]
 
 [project.optional-dependencies]
 dev = [
+    "jsonschema>=4.19",
     "build>=1.5.0",
     "pytest>=9.0.3",
     "pytest-cov>=7.1.0",
@@ -42,6 +45,7 @@ dev = [
 docs = [
     "mkdocs-material>=9.7.6",
     "mkdocstrings[python]>=1.0.4",
+    "pymdown-extensions<12; python_version == '3.10'",
 ]
 
 [project.scripts]
@@ -51,7 +55,7 @@ openhanji = "openhanji.cli:main"
 Homepage = "https://github.com/sxa-lab/openhanji"
 Repository = "https://github.com/sxa-lab/openhanji"
 Issues = "https://github.com/sxa-lab/openhanji/issues"
-Documentation = "https://openhanji.readthedocs.io/"
+Documentation = "https://openhanji.readthedocs.io"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/openhanji"]
@@ -60,6 +64,7 @@ packages = ["src/openhanji"]
 only-include = [
     ".github",
     "docs",
+    "scripts",
     "src",
     "tests",
     ".gitignore",
@@ -89,6 +94,5 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
 python_classes = ["Test*", "Describe*"]
 python_functions = ["test_*", "it_*"]

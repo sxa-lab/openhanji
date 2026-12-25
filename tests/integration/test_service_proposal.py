@@ -41,14 +41,14 @@ class DescribeStructure:
 
         assert isinstance(doc, Document)
 
-    def it_has_59_paragraphs(self, doc):
-        assert len(doc.paragraphs) == 59
+    def it_has_63_paragraphs(self, doc):
+        assert len(doc.paragraphs) == 63
 
     def it_has_21_tables(self, doc):
         assert len(doc.tables) == 21
 
-    def it_has_80_blocks(self, doc):
-        assert len(doc.blocks) == 80
+    def it_has_84_blocks(self, doc):
+        assert len(doc.blocks) == 84
 
     def it_has_no_images(self, doc):
         assert len(doc.images) == 0
@@ -73,13 +73,7 @@ class DescribeContent:
 
     def it_has_list_ordered_paragraphs(self, doc):
         lists = [p for p in doc.paragraphs if p.style == ParagraphStyle.LIST_ORDERED]
-        assert len(lists) == 41
-
-    def it_cell_text_accessible_for_all_cells(self, doc):
-        for tbl in doc.tables:
-            for row in tbl.rows:
-                for cell in row.cells:
-                    _ = cell.text
+        assert len(lists) == 44
 
 
 class DescribeRunTextInvariant:
@@ -110,7 +104,7 @@ class DescribeOutputFormats:
 class DescribeStrictMode:
     def it_parses_under_strict_true(self):
         doc = openhanji.open(FIXTURE, strict=True)
-        assert len(doc.blocks) == 80
+        assert len(doc.blocks) == 84
 
     def it_block_count_unchanged_in_strict_mode(self):
         assert_strict_block_count_unchanged(FIXTURE)

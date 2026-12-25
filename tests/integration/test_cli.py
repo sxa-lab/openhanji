@@ -158,9 +158,7 @@ class TestExtractSingleFileOutput:
 
     def test_out_as_directory_places_file_inside(self, runner, tmp_path):
         """--out pointing to a directory places the file inside it."""
-        result = runner.invoke(
-            main, ["extract", str(BASIC), "--out", str(tmp_path)]
-        )
+        result = runner.invoke(main, ["extract", str(BASIC), "--out", str(tmp_path)])
         assert result.exit_code == 0
         md_files = list(tmp_path.glob("*.md"))
         assert len(md_files) == 1
@@ -427,7 +425,90 @@ class TestExtractMixedBatch:
         shutil.copy(BASIC, mixed / "b.hwpx")
         (mixed / "b.hwpx").rename(mixed / "b.cell")
         out = tmp_path / "out"
-        # b.cell raises NotSupportedError (skipped); a.hwpx succeeds
-        runner.invoke(main, ["extract", str(mixed), "--out", str(out)])
+        result = runner.invoke(main, ["extract", str(mixed), "--out", str(out)])
+        assert result.exit_code == 0, result.output
+        assert "Done: 1 succeeded, 0 failed, 1 skipped" in result.output
         assert (out / "hwpx").is_dir()
         assert len(list((out / "hwpx").glob("*.md"))) == 1
+
+
+class TestJsonSchemaCompatibility:
+    @pytest.mark.parametrize(
+        "schema,key", [(None, "body"), ("1", "body"), ("2", "sections")]
+    )
+    def test_json_output(self, runner, schema, key):
+        args = ["extract", str(BASIC), "--stdout", "-f", "json"]
+        if schema:
+            args.extend(["--schema-version", schema])
+        result = runner.invoke(main, args)
+        assert result.exit_code == 0
+        assert not result.stderr
+        data = json.loads(result.stdout)
+        assert key in data
+        if schema == "2":
+            assert data["schema_version"] == 2
+
+    def test_directory_json_defaults_to_flat_output(self, runner, tmp_path):
+        source = tmp_path / "source"
+        source.mkdir()
+        for name in ("one.hwpx", "two.hwpx"):
+            (source / name).write_bytes(BASIC.read_bytes())
+        result = runner.invoke(
+            main, ["extract", str(source), "-f", "json", "--out", str(tmp_path / "out")]
+        )
+        assert result.exit_code == 0
+        assert not result.stderr
+        outputs = list((tmp_path / "out").glob("*.json"))
+        assert len(outputs) == 2
+        for path in outputs:
+            assert "body" in json.loads(path.read_text())
+
+    def test_text_stdout_has_no_warnings(self, runner):
+        result = runner.invoke(main, ["extract", str(BASIC), "--stdout", "-f", "text"])
+        assert result.exit_code == 0
+        assert not result.stderr
+
+
+class TestInspectAndSelection:
+    def test_inspect_records_does_not_extract_text(self, runner, tmp_path):
+        from tests.helpers.hwp_fixtures import make_hwp, paragraph
+
+        path = make_hwp(tmp_path / "inspect.hwp", body={0: paragraph("secret body")})
+        result = runner.invoke(main, ["inspect", str(path), "--records"])
+        assert result.exit_code == 0
+        data = json.loads(result.stdout)
+        assert data["format"] == "hwp"
+        assert data["records"]
+        assert "secret body" not in result.stdout
+        assert not result.stderr
+
+    def test_section_selection_large_profile(self, runner, tmp_path):
+        from tests.helpers.hwp_fixtures import make_hwp, paragraph
+
+        path = make_hwp(
+            tmp_path / "select.hwp",
+            body={0: paragraph("first"), 1: paragraph("second")},
+        )
+        result = runner.invoke(
+            main,
+            [
+                "extract",
+                str(path),
+                "--stdout",
+                "-f",
+                "text",
+                "--section",
+                "1",
+                "--large-document",
+            ],
+        )
+        assert result.exit_code == 0
+        assert "second" in result.stdout
+        assert "first" not in result.stdout
+
+        invalid = runner.invoke(
+            main, ["extract", str(path), "--stdout", "--section", "2"]
+        )
+        assert invalid.exit_code == 1
+        assert invalid.stdout == ""
+        assert "Section 2 is out of range" in invalid.stderr

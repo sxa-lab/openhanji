@@ -1,0 +1,2186 @@
+{
+  "files": [
+    {
+      "path": "hwpx/revisions/openhanji-tracked-review.hwpx",
+      "comments_expected": [
+        {
+          "id": "1273770821",
+          "author": "OpenHanji",
+          "text": "Keep the description focused on parsing and extraction.",
+          "paragraph": "OpenHanji numbering and controls",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[0]/run[1]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[0]/run[1]/ctrl[2]/fieldEnd[0]"
+          }
+        }
+      ]
+    },
+    {
+      "path": "hwpx/revisions/openhanji-review-accepted.hwpx",
+      "comments_expected": [
+        {
+          "id": "1273775410",
+          "author": "OpenHanji",
+          "text": "Keep the description focused on parsing and extraction.",
+          "paragraph": "OpenHanji numbering and controls",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[0]/run[1]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[0]/run[1]/ctrl[2]/fieldEnd[0]"
+          }
+        }
+      ]
+    },
+    {
+      "path": "hwpx/revisions/openhanji-review-rejected.hwpx",
+      "comments_expected": [
+        {
+          "id": "1273765549",
+          "author": "OpenHanji",
+          "text": "Keep the description focused on parsing and extraction.",
+          "paragraph": "OpenHanji numbering and controls",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[0]/run[1]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[0]/run[1]/ctrl[2]/fieldEnd[0]"
+          }
+        }
+      ]
+    },
+    {
+      "path": "shared/revisions/openhanji-note-revisions.hwp",
+      "comments_expected": [
+        {
+          "id": "1273816452",
+          "author": "OpenHanji",
+          "text": "Are footnotes included in the plain text export?",
+          "paragraph": "OpenHanji numbering and controls",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "ViewText/Section0",
+            "source_ref": "ViewText/Section0, offset 407, tag 71",
+            "anchor_owner_ref": "ViewText/Section0",
+            "anchor_end_source": "ViewText/Section0",
+            "anchor_end_ref": "ViewText/Section0, offset 0, tag 66, text offset 34"
+          }
+        }
+      ]
+    },
+    {
+      "path": "shared/revisions/openhanji-note-revisions.hwpx",
+      "comments_expected": [
+        {
+          "id": "1273765549",
+          "author": "OpenHanji",
+          "text": "Are footnotes included in the plain text export?",
+          "paragraph": "OpenHanji numbering and controls",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[0]/run[1]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[0]/run[1]/ctrl[2]/fieldEnd[0]"
+          }
+        }
+      ]
+    },
+    {
+      "path": "shared/revisions/openhanji-note-accepted.hwp",
+      "comments_expected": [
+        {
+          "id": "1273816452",
+          "author": "OpenHanji",
+          "text": "Are footnotes included in the plain text export?",
+          "paragraph": "OpenHanji numbering and controls",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "BodyText/Section0",
+            "source_ref": "BodyText/Section0, offset 407, tag 71",
+            "anchor_owner_ref": "BodyText/Section0",
+            "anchor_end_source": "BodyText/Section0",
+            "anchor_end_ref": "BodyText/Section0, offset 0, tag 66, text offset 34"
+          }
+        }
+      ]
+    },
+    {
+      "path": "shared/revisions/openhanji-note-accepted.hwpx",
+      "comments_expected": [
+        {
+          "id": "1273765549",
+          "author": "OpenHanji",
+          "text": "Are footnotes included in the plain text export?",
+          "paragraph": "OpenHanji numbering and controls",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[0]/run[1]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[0]/run[1]/ctrl[2]/fieldEnd[0]"
+          }
+        }
+      ]
+    },
+    {
+      "path": "shared/revisions/openhanji-note-rejected.hwp",
+      "comments_expected": [
+        {
+          "id": "1273816452",
+          "author": "OpenHanji",
+          "text": "Are footnotes included in the plain text export?",
+          "paragraph": "OpenHanji numbering and controls",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "BodyText/Section0",
+            "source_ref": "BodyText/Section0, offset 407, tag 71",
+            "anchor_owner_ref": "BodyText/Section0",
+            "anchor_end_source": "BodyText/Section0",
+            "anchor_end_ref": "BodyText/Section0, offset 0, tag 66, text offset 34"
+          }
+        }
+      ],
+      "metadata_expected": {
+        "author": "OpenHanji",
+        "subject": "Copyright property of OpenHanji"
+      },
+      "paragraph_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/9/rows/0/cells/1/1/runs/1/children/0",
+          "text": "OpenHanji parses HWP and HWPX documents.",
+          "align": "justify",
+          "original_align": "justify",
+          "current_shape_id": "0",
+          "original_shape_id": "0",
+          "change_id": null
+        }
+      ]
+    },
+    {
+      "path": "shared/revisions/openhanji-note-rejected.hwpx",
+      "comments_expected": [
+        {
+          "id": "1273765549",
+          "author": "OpenHanji",
+          "text": "Are footnotes included in the plain text export?",
+          "paragraph": "OpenHanji numbering and controls",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[0]/run[1]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[0]/run[1]/ctrl[2]/fieldEnd[0]"
+          }
+        }
+      ],
+      "metadata_expected": {
+        "author": "OpenHanji",
+        "subject": "Copyright property of OpenHanji"
+      },
+      "paragraph_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/9/rows/0/cells/1/1/runs/1/children/0",
+          "text": "OpenHanji parses HWP and HWPX documents.",
+          "align": "JUSTIFY",
+          "original_align": "JUSTIFY",
+          "current_shape_id": "0",
+          "original_shape_id": "0",
+          "change_id": null
+        }
+      ]
+    },
+    {
+      "path": "shared/revisions/openhanji-author-labels.hwp",
+      "comments_expected": [
+        {
+          "id": "1273771294",
+          "author": "OpenHanji",
+          "text": "OpenHanji retains source text and document structure.",
+          "paragraph": "OpenHanji numbering and controls OpenHanji retains source authorship.",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "ViewText/Section0",
+            "source_ref": "ViewText/Section0, offset 497, tag 71",
+            "anchor_owner_ref": "ViewText/Section0",
+            "anchor_end_source": "ViewText/Section0",
+            "anchor_end_ref": "ViewText/Section0, offset 0, tag 66, text offset 34"
+          }
+        },
+        {
+          "id": "1274027735",
+          "author": "아심위",
+          "text": "OpenHanji 문서의 작성자와 원문을 보존합니다.",
+          "paragraph": "Read documents into a typed model.",
+          "owner_path": "sections/0/blocks/1",
+          "source": {
+            "source": "ViewText/Section0",
+            "source_ref": "ViewText/Section0, offset 758, tag 71",
+            "anchor_owner_ref": "ViewText/Section0",
+            "anchor_end_source": "ViewText/Section0",
+            "anchor_end_ref": "ViewText/Section0, offset 612, tag 66, text offset 42"
+          }
+        }
+      ]
+    },
+    {
+      "path": "shared/revisions/openhanji-author-labels.hwpx",
+      "comments_expected": [
+        {
+          "id": "1273765549",
+          "author": "OpenHanji",
+          "text": "OpenHanji retains source text and document structure.",
+          "paragraph": "OpenHanji numbering and controls OpenHanji retains source authorship.",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[0]/run[1]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[0]/run[1]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1273967747",
+          "author": "아심위",
+          "text": "OpenHanji 문서의 작성자와 원문을 보존합니다.",
+          "paragraph": "Read documents into a typed model.",
+          "owner_path": "sections/0/blocks/1",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[1]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[1]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        }
+      ]
+    },
+    {
+      "path": "shared/comments/openhanji-owned-content-reference.hwp",
+      "comments_expected": [
+        {
+          "id": "1273109843",
+          "author": "Frost",
+          "text": "SECTION_COMMENT_ONE",
+          "paragraph": "SECTION_ANCHOR alpha beta gamma.",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "BodyText/Section0",
+            "source_ref": "BodyText/Section0, offset 407, tag 71",
+            "anchor_owner_ref": "BodyText/Section0",
+            "anchor_end_source": "BodyText/Section0",
+            "anchor_end_ref": "BodyText/Section0, offset 0, tag 66, text offset 38"
+          }
+        },
+        {
+          "id": "1273109850",
+          "author": "Frost",
+          "text": "CELL_COMMENT_THREE",
+          "paragraph": "CELL_RIGHT right body.",
+          "owner_path": "sections/0/blocks/2/rows/0/cells/1/0",
+          "source": {
+            "source": "BodyText/Section0",
+            "source_ref": "BodyText/Section0, offset 1438, tag 71",
+            "anchor_owner_ref": "BodyText/Section0, offset 1265, tag 72",
+            "anchor_end_source": "BodyText/Section0",
+            "anchor_end_ref": "BodyText/Section0, offset 1316, tag 66, text offset 18"
+          }
+        },
+        {
+          "id": "1273109851",
+          "author": "Frost",
+          "text": "Please review the selected text.",
+          "paragraph": "LOWER_RIGHT fourth cell.",
+          "owner_path": "sections/0/blocks/2/rows/1/cells/1/0",
+          "source": {
+            "source": "BodyText/Section0",
+            "source_ref": "BodyText/Section0, offset 1863, tag 71",
+            "anchor_owner_ref": "BodyText/Section0, offset 1686, tag 72",
+            "anchor_end_source": "BodyText/Section0",
+            "anchor_end_ref": "BodyText/Section0, offset 1737, tag 66, text offset 19"
+          }
+        },
+        {
+          "id": "1273109846",
+          "author": "Frost",
+          "text": "DRAWING_COMMENT_TWO",
+          "paragraph": "DRAWING_ANCHOR textbox body.",
+          "owner_path": "sections/0/blocks/4/children/0",
+          "source": {
+            "source": "BodyText/Section0",
+            "source_ref": "BodyText/Section0, offset 3069, tag 71",
+            "anchor_owner_ref": "BodyText/Section0, offset 2642, tag 76",
+            "anchor_end_source": "BodyText/Section0",
+            "anchor_end_ref": "BodyText/Section0, offset 2935, tag 66, text offset 22"
+          }
+        }
+      ],
+      "metadata_expected": {
+        "title": "OpenHanji parser fixtures",
+        "author": "OpenHanji",
+        "subject": "Copyright property of OpenHanji",
+        "keywords": [
+          "OpenHanji HWP HWPX parser fixtures"
+        ]
+      }
+    },
+    {
+      "path": "shared/comments/openhanji-owned-content-reference.hwpx",
+      "comments_expected": [
+        {
+          "id": "1273109843",
+          "author": "Frost",
+          "text": "SECTION_COMMENT_ONE",
+          "paragraph": "SECTION_ANCHOR alpha beta gamma.",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[0]/run[1]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[0]/run[1]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1273109850",
+          "author": "Frost",
+          "text": "CELL_COMMENT_THREE",
+          "paragraph": "CELL_RIGHT right body.",
+          "owner_path": "sections/0/blocks/2/rows/0/cells/1/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[2]/run[0]/tbl[0]/tr[4]/tc[1]/subList[0]/p[0]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec/p[2]/run[0]/tbl[0]/tr[4]/tc[1]/subList[0]",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[2]/run[0]/tbl[0]/tr[4]/tc[1]/subList[0]/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1273109851",
+          "author": "Frost",
+          "text": "Please review the selected text.",
+          "paragraph": "LOWER_RIGHT fourth cell.",
+          "owner_path": "sections/0/blocks/2/rows/1/cells/1/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[2]/run[0]/tbl[0]/tr[5]/tc[1]/subList[0]/p[0]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec/p[2]/run[0]/tbl[0]/tr[5]/tc[1]/subList[0]",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[2]/run[0]/tbl[0]/tr[5]/tc[1]/subList[0]/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1273109846",
+          "author": "Frost",
+          "text": "DRAWING_COMMENT_TWO",
+          "paragraph": "DRAWING_ANCHOR textbox body.",
+          "owner_path": "sections/0/blocks/4/children/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[4]/run[0]/rect[0]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec/p[4]/run[0]/rect[0]/drawText[9]/subList[0]",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[4]/run[0]/rect[0]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        }
+      ],
+      "metadata_expected": {
+        "title": "OpenHanji parser fixtures",
+        "author": "OpenHanji",
+        "subject": "Copyright property of OpenHanji",
+        "keywords": [
+          "OpenHanji HWP HWPX parser fixtures"
+        ]
+      }
+    },
+    {
+      "path": "hwpx/comments/openhanji-document-comments.hwpx",
+      "comments_expected": [
+        {
+          "id": "1273109843",
+          "author": "Frost",
+          "text": "Keep the description focused on parsing and extraction.",
+          "paragraph": "SECTION_ANCHOR parses HWP and HWPX documents.",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[0]/run[1]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[0]/run[1]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1273109850",
+          "author": "Frost",
+          "text": "CELL_COMMENT_THREE",
+          "paragraph": "Table ownership is preserved.",
+          "owner_path": "sections/0/blocks/2/rows/0/cells/1/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[2]/run[0]/tbl[0]/tr[4]/tc[1]/subList[0]/p[0]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec/p[2]/run[0]/tbl[0]/tr[4]/tc[1]/subList[0]",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[2]/run[0]/tbl[0]/tr[4]/tc[1]/subList[0]/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1273109851",
+          "author": "Frost",
+          "text": "Please review the selected text.",
+          "paragraph": "Markdown retains supported structure.",
+          "owner_path": "sections/0/blocks/2/rows/1/cells/1/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[2]/run[0]/tbl[0]/tr[5]/tc[1]/subList[0]/p[0]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec/p[2]/run[0]/tbl[0]/tr[5]/tc[1]/subList[0]",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[2]/run[0]/tbl[0]/tr[5]/tc[1]/subList[0]/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1273109846",
+          "author": "Frost",
+          "text": "DRAWING_COMMENT_TWO",
+          "paragraph": "Images remain extracted resources.",
+          "owner_path": "sections/0/blocks/4/children/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[4]/run[0]/rect[0]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec/p[4]/run[0]/rect[0]/drawText[9]/subList[0]",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[4]/run[0]/rect[0]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        }
+      ],
+      "metadata_expected": {
+        "title": "OpenHanji parser fixtures",
+        "author": "OpenHanji",
+        "subject": "Copyright property of OpenHanji"
+      }
+    },
+    {
+      "path": "shared/revisions/openhanji-drawing-text-history.hwp",
+      "comments_expected": [
+        {
+          "id": "1273109843",
+          "author": "Frost",
+          "text": "SECTION_COMMENT_ONE",
+          "paragraph": "SECTION_ANCHOR alpha beta gamma.",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "ViewText/Section0",
+            "source_ref": "ViewText/Section0, offset 407, tag 71",
+            "anchor_owner_ref": "ViewText/Section0",
+            "anchor_end_source": "ViewText/Section0",
+            "anchor_end_ref": "ViewText/Section0, offset 0, tag 66, text offset 38"
+          }
+        },
+        {
+          "id": "1273109846",
+          "author": "Frost",
+          "text": "DRAWING_COMMENT_TWO",
+          "paragraph": "DRAWING_ANCHOR textbox body.",
+          "owner_path": "sections/0/blocks/2/children/0",
+          "source": {
+            "source": "ViewText/Section0",
+            "source_ref": "ViewText/Section0, offset 1241, tag 71",
+            "anchor_owner_ref": "ViewText/Section0, offset 814, tag 76",
+            "anchor_end_source": "ViewText/Section0",
+            "anchor_end_ref": "ViewText/Section0, offset 1107, tag 66, text offset 22"
+          }
+        },
+        {
+          "id": "1275073095",
+          "author": "OpenHanji",
+          "text": "This comment belongs to the text inside the ellipse. Can we shorten this label a bit?",
+          "paragraph": "OpenHanji preserves document text and comment ownership.relationships.",
+          "owner_path": "sections/0/blocks/3/children/0",
+          "source": {
+            "source": "ViewText/Section0",
+            "source_ref": "ViewText/Section0, offset 1988, tag 71",
+            "anchor_owner_ref": "ViewText/Section0, offset 1449, tag 76",
+            "anchor_end_source": "ViewText/Section0",
+            "anchor_end_ref": "ViewText/Section0, offset 1742, tag 66, text offset 46"
+          }
+        },
+        {
+          "id": "1275076061",
+          "author": "OpenHanji",
+          "text": "This comment belongs to the arc text. Can we shorten this label a bit?",
+          "paragraph": "OpenHanji keeps text with its source drawing.shape.",
+          "owner_path": "sections/0/blocks/4/children/0",
+          "source": {
+            "source": "ViewText/Section0",
+            "source_ref": "ViewText/Section0, offset 2730, tag 71",
+            "anchor_owner_ref": "ViewText/Section0, offset 2229, tag 76",
+            "anchor_end_source": "ViewText/Section0",
+            "anchor_end_ref": "ViewText/Section0, offset 2522, tag 66, text offset 45"
+          }
+        }
+      ],
+      "revision_text_expected": {
+        "original": "SECTION_ANCHOR alpha beta gamma.\nSECOND_PARAGRAPH delta epsilon zeta.\nDRAWING_ANCHOR textbox body.\nOpenHanji preserves document text and comment ownership.\nOpenHanji keeps text with its source drawing.",
+        "final": "SECTION_ANCHOR alpha beta gamma.\nSECOND_PARAGRAPH delta epsilon zeta.\nDRAWING_ANCHOR textbox body.\nOpenHanji preserves document text and comment relationships.\nOpenHanji keeps text with its source shape.",
+        "all": "SECTION_ANCHOR alpha beta gamma.\nSECOND_PARAGRAPH delta epsilon zeta.\nDRAWING_ANCHOR textbox body.\nOpenHanji preserves document text and comment ownership.relationships.\nOpenHanji keeps text with its source drawing.shape."
+      }
+    },
+    {
+      "path": "shared/revisions/openhanji-drawing-text-history.hwpx",
+      "comments_expected": [
+        {
+          "id": "1273109843",
+          "author": "Frost",
+          "text": "SECTION_COMMENT_ONE",
+          "paragraph": "SECTION_ANCHOR alpha beta gamma.",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[0]/run[1]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[0]/run[1]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1273109846",
+          "author": "Frost",
+          "text": "DRAWING_COMMENT_TWO",
+          "paragraph": "DRAWING_ANCHOR textbox body.",
+          "owner_path": "sections/0/blocks/2/children/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[2]/run[0]/rect[0]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec/p[2]/run[0]/rect[0]/drawText[9]/subList[0]",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[2]/run[0]/rect[0]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1275074908",
+          "author": "OpenHanji",
+          "text": "This comment belongs to the text inside the ellipse. Can we shorten this label a bit?",
+          "paragraph": "OpenHanji preserves document text and comment ownership.relationships.",
+          "owner_path": "sections/0/blocks/3/children/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[2]/run[0]/ellipse[1]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec/p[2]/run[0]/ellipse[1]/drawText[9]/subList[0]",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[2]/run[0]/ellipse[1]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1275074935",
+          "author": "OpenHanji",
+          "text": "This comment belongs to the arc text. Can we shorten this label a bit?",
+          "paragraph": "OpenHanji keeps text with its source drawing.shape.",
+          "owner_path": "sections/0/blocks/4/children/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[2]/run[0]/arc[2]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec/p[2]/run[0]/arc[2]/drawText[9]/subList[0]",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[2]/run[0]/arc[2]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        }
+      ],
+      "revision_text_expected": {
+        "original": "SECTION_ANCHOR alpha beta gamma.\nSECOND_PARAGRAPH delta epsilon zeta.\nDRAWING_ANCHOR textbox body.\nOpenHanji preserves document text and comment ownership.\nOpenHanji keeps text with its source drawing.",
+        "final": "SECTION_ANCHOR alpha beta gamma.\nSECOND_PARAGRAPH delta epsilon zeta.\nDRAWING_ANCHOR textbox body.\nOpenHanji preserves document text and comment relationships.\nOpenHanji keeps text with its source shape.",
+        "all": "SECTION_ANCHOR alpha beta gamma.\nSECOND_PARAGRAPH delta epsilon zeta.\nDRAWING_ANCHOR textbox body.\nOpenHanji preserves document text and comment ownership.relationships.\nOpenHanji keeps text with its source drawing.shape."
+      }
+    },
+    {
+      "path": "shared/revisions/openhanji-polygon-text-history.hwp",
+      "comments_expected": [
+        {
+          "id": "1273109843",
+          "author": "Frost",
+          "text": "SECTION_COMMENT_ONE",
+          "paragraph": "SECTION_ANCHOR alpha beta gamma.",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "ViewText/Section0",
+            "source_ref": "ViewText/Section0, offset 407, tag 71",
+            "anchor_owner_ref": "ViewText/Section0",
+            "anchor_end_source": "ViewText/Section0",
+            "anchor_end_ref": "ViewText/Section0, offset 0, tag 66, text offset 38"
+          }
+        },
+        {
+          "id": "1273109846",
+          "author": "Frost",
+          "text": "DRAWING_COMMENT_TWO",
+          "paragraph": "DRAWING_ANCHOR textbox body.",
+          "owner_path": "sections/0/blocks/2/children/0",
+          "source": {
+            "source": "ViewText/Section0",
+            "source_ref": "ViewText/Section0, offset 1225, tag 71",
+            "anchor_owner_ref": "ViewText/Section0, offset 798, tag 76",
+            "anchor_end_source": "ViewText/Section0",
+            "anchor_end_ref": "ViewText/Section0, offset 1091, tag 66, text offset 22"
+          }
+        },
+        {
+          "id": "1275126194",
+          "author": "OpenHanji",
+          "text": "OpenHanji preserves comments with their polygon text. Can we shorten this label a bit?",
+          "paragraph": "OpenHanji preserves document text and comment ownership.relationships.",
+          "owner_path": "sections/0/blocks/3/children/0",
+          "source": {
+            "source": "ViewText/Section0",
+            "source_ref": "ViewText/Section0, offset 1972, tag 71",
+            "anchor_owner_ref": "ViewText/Section0, offset 1433, tag 76",
+            "anchor_end_source": "ViewText/Section0",
+            "anchor_end_ref": "ViewText/Section0, offset 1726, tag 66, text offset 18"
+          }
+        }
+      ],
+      "revision_text_expected": {
+        "final": "SECTION_ANCHOR alpha beta gamma.\nSECOND_PARAGRAPH delta epsilon zeta.\nDRAWING_ANCHOR textbox body.\nOpenHanji preserves document text and comment relationships.",
+        "original": "SECTION_ANCHOR alpha beta gamma.\nSECOND_PARAGRAPH delta epsilon zeta.\nDRAWING_ANCHOR textbox body.\nOpenHanji preserves document text and comment ownership.",
+        "all": "SECTION_ANCHOR alpha beta gamma.\nSECOND_PARAGRAPH delta epsilon zeta.\nDRAWING_ANCHOR textbox body.\nOpenHanji preserves document text and comment ownership.relationships."
+      },
+      "drawing_geometry": "polygon"
+    },
+    {
+      "path": "shared/revisions/openhanji-polygon-text-history.hwpx",
+      "comments_expected": [
+        {
+          "id": "1273109843",
+          "author": "Frost",
+          "text": "SECTION_COMMENT_ONE",
+          "paragraph": "SECTION_ANCHOR alpha beta gamma.",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[0]/run[1]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[0]/run[1]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1273109846",
+          "author": "Frost",
+          "text": "DRAWING_COMMENT_TWO",
+          "paragraph": "DRAWING_ANCHOR textbox body.",
+          "owner_path": "sections/0/blocks/2/children/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[2]/run[0]/rect[0]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec/p[2]/run[0]/rect[0]/drawText[9]/subList[0]",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[2]/run[0]/rect[0]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1275144325",
+          "author": "OpenHanji",
+          "text": "OpenHanji preserves comments with their polygon text. Can we shorten this label a bit?",
+          "paragraph": "OpenHanji preserves document text and comment ownership.relationships.",
+          "owner_path": "sections/0/blocks/3/children/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[2]/run[0]/polygon[1]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec/p[2]/run[0]/polygon[1]/drawText[9]/subList[0]",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[2]/run[0]/polygon[1]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        }
+      ],
+      "revision_text_expected": {
+        "final": "SECTION_ANCHOR alpha beta gamma.\nSECOND_PARAGRAPH delta epsilon zeta.\nDRAWING_ANCHOR textbox body.\nOpenHanji preserves document text and comment relationships.",
+        "original": "SECTION_ANCHOR alpha beta gamma.\nSECOND_PARAGRAPH delta epsilon zeta.\nDRAWING_ANCHOR textbox body.\nOpenHanji preserves document text and comment ownership.",
+        "all": "SECTION_ANCHOR alpha beta gamma.\nSECOND_PARAGRAPH delta epsilon zeta.\nDRAWING_ANCHOR textbox body.\nOpenHanji preserves document text and comment ownership.relationships."
+      },
+      "drawing_geometry": "polygon"
+    },
+    {
+      "path": "hwpx/revisions/openhanji-note-italic-revisions.hwpx",
+      "metadata_expected": {
+        "author": "OpenHanji",
+        "subject": "Copyright property of OpenHanji"
+      },
+      "comments_expected": [],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/9/rows/0/cells/1/1/runs/1/children/0",
+          "text": "OpenHanji parses HWP and HWPX documents.",
+          "italic": true,
+          "original_italic": false,
+          "original_shape_id": "0",
+          "markdown_final": "<td><p>Notes remain attached to their owner.</p><p>Exports retain the document structure.<aside data-type=\"footnote\"><p><em>OpenHanji parses HWP and HWPX documents.</em></p><p>It exports JSON, Markdown and plain text.</p><p>Unsupported content produces diagnostics.</p></aside></p></td>",
+          "markdown_original": "<td><p>Notes remain attached to their owner.</p><p>Exports retain the document structure.<aside data-type=\"footnote\"><p>OpenHanji parses HWP and HWPX documents.</p><p>It exports JSON, Markdown and plain text.</p><p>Unsupported content produces diagnostics.</p></aside></p></td>"
+        }
+      ]
+    },
+    {
+      "path": "hwpx/revisions/openhanji-note-italic-rejected.hwpx",
+      "metadata_expected": {
+        "author": "OpenHanji",
+        "subject": "Copyright property of OpenHanji"
+      },
+      "comments_expected": [],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/9/rows/0/cells/1/1/runs/1/children/0",
+          "text": "OpenHanji parses HWP and HWPX documents.",
+          "italic": false,
+          "original_italic": false,
+          "original_shape_id": null,
+          "markdown_final": "<td><p>Notes remain attached to their owner.</p><p>Exports retain the document structure.<aside data-type=\"footnote\"><p>OpenHanji parses HWP and HWPX documents.</p><p>It exports JSON, Markdown and plain text.</p><p>Unsupported content produces diagnostics.</p></aside></p></td>",
+          "markdown_original": "<td><p>Notes remain attached to their owner.</p><p>Exports retain the document structure.<aside data-type=\"footnote\"><p>OpenHanji parses HWP and HWPX documents.</p><p>It exports JSON, Markdown and plain text.</p><p>Unsupported content produces diagnostics.</p></aside></p></td>"
+        }
+      ]
+    },
+    {
+      "path": "hwpx/revisions/openhanji-endnote-italic-revisions.hwpx",
+      "metadata_expected": {
+        "author": "OpenHanji",
+        "subject": "Copyright property of OpenHanji"
+      },
+      "comments_expected": [],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/1/runs/1/children/0",
+          "text": "Check the extraction report.",
+          "italic": true,
+          "original_italic": false,
+          "original_shape_id": "0",
+          "markdown_final": "The parser preserves text, tables and notes.<aside data-type=\"endnote\"><p><em>Check the extraction report.</em></p><p>Retain the original source document.</p></aside>",
+          "markdown_original": "The parser preserves text, tables and notes.<aside data-type=\"endnote\"><p>Check the extraction report.</p><p>Retain the original source document.</p></aside>"
+        }
+      ]
+    },
+    {
+      "path": "hwpx/revisions/openhanji-endnote-italic-rejected.hwpx",
+      "metadata_expected": {
+        "author": "OpenHanji",
+        "subject": "Copyright property of OpenHanji"
+      },
+      "comments_expected": [],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/1/runs/1/children/0",
+          "text": "Check the extraction report.",
+          "italic": false,
+          "original_italic": false,
+          "original_shape_id": null,
+          "markdown_final": "The parser preserves text, tables and notes.<aside data-type=\"endnote\"><p>Check the extraction report.</p><p>Retain the original source document.</p></aside>",
+          "markdown_original": "The parser preserves text, tables and notes.<aside data-type=\"endnote\"><p>Check the extraction report.</p><p>Retain the original source document.</p></aside>"
+        }
+      ]
+    },
+    {
+      "path": "hwp/revisions/openhanji-footer-drawing-italic-revisions.hwp",
+      "metadata_expected": {
+        "author": "OpenHanji",
+        "subject": "Copyright property of OpenHanji"
+      },
+      "comments_expected": [],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/7/children/0",
+          "text": "Text inside this drawing belongs to OpenHanji.",
+          "italic": true,
+          "original_italic": false,
+          "original_shape_id": "0",
+          "markdown_final": "_Text inside this drawing belongs to OpenHanji._",
+          "markdown_original": "Text inside this drawing belongs to OpenHanji."
+        },
+        {
+          "owner_path": "sections/0/footers/0",
+          "text": "OpenHanji keeps document ownership.",
+          "italic": true,
+          "original_italic": false,
+          "original_shape_id": "0",
+          "markdown_final": "<!-- footer: OpenHanji keeps document ownership. | Source text remains in its document region. -->",
+          "markdown_original": "<!-- footer: OpenHanji keeps document ownership. | Source text remains in its document region. -->"
+        }
+      ]
+    },
+    {
+      "path": "hwp/revisions/openhanji-footer-drawing-italic-rejected.hwp",
+      "metadata_expected": {
+        "author": "OpenHanji",
+        "subject": "Copyright property of OpenHanji"
+      },
+      "comments_expected": [],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/7/children/0",
+          "text": "Text inside this drawing belongs to OpenHanji.",
+          "italic": false,
+          "original_italic": false,
+          "original_shape_id": null,
+          "markdown_final": "Text inside this drawing belongs to OpenHanji.",
+          "markdown_original": "Text inside this drawing belongs to OpenHanji."
+        },
+        {
+          "owner_path": "sections/0/footers/0",
+          "text": "OpenHanji keeps document ownership.",
+          "italic": false,
+          "original_italic": false,
+          "original_shape_id": null,
+          "markdown_final": "<!-- footer: OpenHanji keeps document ownership. | Source text remains in its document region. -->",
+          "markdown_original": "<!-- footer: OpenHanji keeps document ownership. | Source text remains in its document region. -->"
+        }
+      ]
+    },
+    {
+      "path": "hwpx/revisions/openhanji-owned-character-revisions.hwpx",
+      "metadata_expected": {
+        "author": "OpenHanji",
+        "subject": "Copyright property of OpenHanji"
+      },
+      "comments_expected": [],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/5/children/0",
+          "text": "Text inside this drawing belongs to OpenHanji.",
+          "italic": true,
+          "original_italic": false,
+          "original_shape_id": "0",
+          "markdown_final": "_Text inside this drawing belongs to OpenHanji._",
+          "markdown_original": "Text inside this drawing belongs to OpenHanji."
+        }
+      ]
+    },
+    {
+      "path": "hwpx/revisions/openhanji-owned-character-rejected.hwpx",
+      "metadata_expected": {
+        "author": "OpenHanji",
+        "subject": "Copyright property of OpenHanji"
+      },
+      "comments_expected": [],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/5/children/0",
+          "text": "Text inside this drawing belongs to OpenHanji.",
+          "italic": false,
+          "original_italic": false,
+          "original_shape_id": null,
+          "markdown_final": "Text inside this drawing belongs to OpenHanji.",
+          "markdown_original": "Text inside this drawing belongs to OpenHanji."
+        }
+      ]
+    },
+    {
+      "path": "shared/revisions/openhanji-shape-italic-revisions.hwp",
+      "comments_expected": [
+        {
+          "id": "1273109843",
+          "author": "Frost",
+          "text": "SECTION_COMMENT_ONE",
+          "paragraph": "SECTION_ANCHOR alpha beta gamma.",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "ViewText/Section0",
+            "source_ref": "ViewText/Section0, offset 407, tag 71",
+            "anchor_owner_ref": "ViewText/Section0",
+            "anchor_end_source": "ViewText/Section0",
+            "anchor_end_ref": "ViewText/Section0, offset 0, tag 66, text offset 38"
+          }
+        },
+        {
+          "id": "1273109846",
+          "author": "Frost",
+          "text": "DRAWING_COMMENT_TWO",
+          "paragraph": "DRAWING_ANCHOR textbox body.",
+          "owner_path": "sections/0/blocks/2/children/0",
+          "source": {
+            "source": "ViewText/Section0",
+            "source_ref": "ViewText/Section0, offset 1241, tag 71",
+            "anchor_owner_ref": "ViewText/Section0, offset 814, tag 76",
+            "anchor_end_source": "ViewText/Section0",
+            "anchor_end_ref": "ViewText/Section0, offset 1107, tag 66, text offset 22"
+          }
+        },
+        {
+          "id": "1275073095",
+          "author": "OpenHanji",
+          "text": "This comment belongs to the text inside the ellipse. Can we shorten this label a bit?",
+          "paragraph": "OpenHanji preserves document text and comment ownership.",
+          "owner_path": "sections/0/blocks/3/children/0",
+          "source": {
+            "source": "ViewText/Section0",
+            "source_ref": "ViewText/Section0, offset 1932, tag 71",
+            "anchor_owner_ref": "ViewText/Section0, offset 1449, tag 76",
+            "anchor_end_source": "ViewText/Section0",
+            "anchor_end_ref": "ViewText/Section0, offset 1742, tag 66, text offset 46"
+          }
+        },
+        {
+          "id": "1275076061",
+          "author": "OpenHanji",
+          "text": "This comment belongs to the arc text. Can we shorten this label a bit?",
+          "paragraph": "OpenHanji keeps text with its source drawing.",
+          "owner_path": "sections/0/blocks/4/children/0",
+          "source": {
+            "source": "ViewText/Section0",
+            "source_ref": "ViewText/Section0, offset 2772, tag 71",
+            "anchor_owner_ref": "ViewText/Section0, offset 2311, tag 76",
+            "anchor_end_source": "ViewText/Section0",
+            "anchor_end_ref": "ViewText/Section0, offset 2604, tag 66, text offset 45"
+          }
+        }
+      ],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/3/children/1",
+          "text": "OpenHanji retains the source document.",
+          "italic": true,
+          "original_italic": false,
+          "original_shape_id": "0",
+          "markdown_final": "_OpenHanji retains the source document._",
+          "markdown_original": "OpenHanji retains the source document."
+        },
+        {
+          "owner_path": "sections/0/blocks/4/children/1",
+          "text": "OpenHanji keeps each paragraph with its drawing.",
+          "italic": true,
+          "original_italic": false,
+          "original_shape_id": "0",
+          "markdown_final": "_OpenHanji keeps each paragraph with its drawing._",
+          "markdown_original": "OpenHanji keeps each paragraph with its drawing."
+        }
+      ],
+      "drawing_geometry": "ellipse_and_arc"
+    },
+    {
+      "path": "shared/revisions/openhanji-shape-italic-rejected.hwp",
+      "comments_expected": [
+        {
+          "id": "1273109843",
+          "author": "Frost",
+          "text": "SECTION_COMMENT_ONE",
+          "paragraph": "SECTION_ANCHOR alpha beta gamma.",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "BodyText/Section0",
+            "source_ref": "BodyText/Section0, offset 407, tag 71",
+            "anchor_owner_ref": "BodyText/Section0",
+            "anchor_end_source": "BodyText/Section0",
+            "anchor_end_ref": "BodyText/Section0, offset 0, tag 66, text offset 38"
+          }
+        },
+        {
+          "id": "1273109846",
+          "author": "Frost",
+          "text": "DRAWING_COMMENT_TWO",
+          "paragraph": "DRAWING_ANCHOR textbox body.",
+          "owner_path": "sections/0/blocks/2/children/0",
+          "source": {
+            "source": "BodyText/Section0",
+            "source_ref": "BodyText/Section0, offset 1241, tag 71",
+            "anchor_owner_ref": "BodyText/Section0, offset 814, tag 76",
+            "anchor_end_source": "BodyText/Section0",
+            "anchor_end_ref": "BodyText/Section0, offset 1107, tag 66, text offset 22"
+          }
+        },
+        {
+          "id": "1275073095",
+          "author": "OpenHanji",
+          "text": "This comment belongs to the text inside the ellipse. Can we shorten this label a bit?",
+          "paragraph": "OpenHanji preserves document text and comment ownership.",
+          "owner_path": "sections/0/blocks/3/children/0",
+          "source": {
+            "source": "BodyText/Section0",
+            "source_ref": "BodyText/Section0, offset 1932, tag 71",
+            "anchor_owner_ref": "BodyText/Section0, offset 1449, tag 76",
+            "anchor_end_source": "BodyText/Section0",
+            "anchor_end_ref": "BodyText/Section0, offset 1742, tag 66, text offset 46"
+          }
+        },
+        {
+          "id": "1275076061",
+          "author": "OpenHanji",
+          "text": "This comment belongs to the arc text. Can we shorten this label a bit?",
+          "paragraph": "OpenHanji keeps text with its source drawing.",
+          "owner_path": "sections/0/blocks/4/children/0",
+          "source": {
+            "source": "BodyText/Section0",
+            "source_ref": "BodyText/Section0, offset 2756, tag 71",
+            "anchor_owner_ref": "BodyText/Section0, offset 2295, tag 76",
+            "anchor_end_source": "BodyText/Section0",
+            "anchor_end_ref": "BodyText/Section0, offset 2588, tag 66, text offset 45"
+          }
+        }
+      ],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/3/children/1",
+          "text": "OpenHanji retains the source document.",
+          "italic": false,
+          "original_italic": false,
+          "original_shape_id": null,
+          "markdown_final": "OpenHanji retains the source document.",
+          "markdown_original": "OpenHanji retains the source document."
+        },
+        {
+          "owner_path": "sections/0/blocks/4/children/1",
+          "text": "OpenHanji keeps each paragraph with its drawing.",
+          "italic": false,
+          "original_italic": false,
+          "original_shape_id": null,
+          "markdown_final": "OpenHanji keeps each paragraph with its drawing.",
+          "markdown_original": "OpenHanji keeps each paragraph with its drawing."
+        }
+      ],
+      "drawing_geometry": "ellipse_and_arc"
+    },
+    {
+      "path": "shared/revisions/openhanji-shape-italic-revisions.hwpx",
+      "comments_expected": [
+        {
+          "id": "1273109843",
+          "author": "Frost",
+          "text": "SECTION_COMMENT_ONE",
+          "paragraph": "SECTION_ANCHOR alpha beta gamma.",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[0]/run[1]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[0]/run[1]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1273109846",
+          "author": "Frost",
+          "text": "DRAWING_COMMENT_TWO",
+          "paragraph": "DRAWING_ANCHOR textbox body.",
+          "owner_path": "sections/0/blocks/2/children/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[2]/run[0]/rect[0]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec/p[2]/run[0]/rect[0]/drawText[9]/subList[0]",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[2]/run[0]/rect[0]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1275074908",
+          "author": "OpenHanji",
+          "text": "This comment belongs to the text inside the ellipse. Can we shorten this label a bit?",
+          "paragraph": "OpenHanji preserves document text and comment ownership.",
+          "owner_path": "sections/0/blocks/3/children/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[2]/run[0]/ellipse[1]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec/p[2]/run[0]/ellipse[1]/drawText[9]/subList[0]",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[2]/run[0]/ellipse[1]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1275074935",
+          "author": "OpenHanji",
+          "text": "This comment belongs to the arc text. Can we shorten this label a bit?",
+          "paragraph": "OpenHanji keeps text with its source drawing.",
+          "owner_path": "sections/0/blocks/4/children/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[2]/run[0]/arc[2]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec/p[2]/run[0]/arc[2]/drawText[9]/subList[0]",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[2]/run[0]/arc[2]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        }
+      ],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/3/children/1",
+          "text": "OpenHanji retains the source document.",
+          "italic": true,
+          "original_italic": false,
+          "original_shape_id": "0",
+          "markdown_final": "_OpenHanji retains the source document._",
+          "markdown_original": "OpenHanji retains the source document."
+        },
+        {
+          "owner_path": "sections/0/blocks/4/children/1",
+          "text": "OpenHanji keeps each paragraph with its drawing.",
+          "italic": true,
+          "original_italic": false,
+          "original_shape_id": "0",
+          "markdown_final": "_OpenHanji keeps each paragraph with its drawing._",
+          "markdown_original": "OpenHanji keeps each paragraph with its drawing."
+        }
+      ],
+      "drawing_geometry": "ellipse_and_arc"
+    },
+    {
+      "path": "shared/revisions/openhanji-shape-italic-rejected.hwpx",
+      "comments_expected": [
+        {
+          "id": "1273109843",
+          "author": "Frost",
+          "text": "SECTION_COMMENT_ONE",
+          "paragraph": "SECTION_ANCHOR alpha beta gamma.",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[0]/run[1]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[0]/run[1]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1273109846",
+          "author": "Frost",
+          "text": "DRAWING_COMMENT_TWO",
+          "paragraph": "DRAWING_ANCHOR textbox body.",
+          "owner_path": "sections/0/blocks/2/children/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[2]/run[0]/rect[0]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec/p[2]/run[0]/rect[0]/drawText[9]/subList[0]",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[2]/run[0]/rect[0]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1275074908",
+          "author": "OpenHanji",
+          "text": "This comment belongs to the text inside the ellipse. Can we shorten this label a bit?",
+          "paragraph": "OpenHanji preserves document text and comment ownership.",
+          "owner_path": "sections/0/blocks/3/children/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[2]/run[0]/ellipse[1]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec/p[2]/run[0]/ellipse[1]/drawText[9]/subList[0]",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[2]/run[0]/ellipse[1]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1275074935",
+          "author": "OpenHanji",
+          "text": "This comment belongs to the arc text. Can we shorten this label a bit?",
+          "paragraph": "OpenHanji keeps text with its source drawing.",
+          "owner_path": "sections/0/blocks/4/children/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[2]/run[0]/arc[2]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec/p[2]/run[0]/arc[2]/drawText[9]/subList[0]",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[2]/run[0]/arc[2]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        }
+      ],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/3/children/1",
+          "text": "OpenHanji retains the source document.",
+          "italic": false,
+          "original_italic": false,
+          "original_shape_id": null,
+          "markdown_final": "OpenHanji retains the source document.",
+          "markdown_original": "OpenHanji retains the source document."
+        },
+        {
+          "owner_path": "sections/0/blocks/4/children/1",
+          "text": "OpenHanji keeps each paragraph with its drawing.",
+          "italic": false,
+          "original_italic": false,
+          "original_shape_id": null,
+          "markdown_final": "OpenHanji keeps each paragraph with its drawing.",
+          "markdown_original": "OpenHanji keeps each paragraph with its drawing."
+        }
+      ],
+      "drawing_geometry": "ellipse_and_arc"
+    },
+    {
+      "path": "shared/revisions/openhanji-polygon-italic-revisions.hwp",
+      "comments_expected": [
+        {
+          "id": "1273109843",
+          "author": "Frost",
+          "text": "SECTION_COMMENT_ONE",
+          "paragraph": "SECTION_ANCHOR alpha beta gamma.",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "ViewText/Section0",
+            "source_ref": "ViewText/Section0, offset 407, tag 71",
+            "anchor_owner_ref": "ViewText/Section0",
+            "anchor_end_source": "ViewText/Section0",
+            "anchor_end_ref": "ViewText/Section0, offset 0, tag 66, text offset 38"
+          }
+        },
+        {
+          "id": "1273109846",
+          "author": "Frost",
+          "text": "DRAWING_COMMENT_TWO",
+          "paragraph": "DRAWING_ANCHOR textbox body.",
+          "owner_path": "sections/0/blocks/2/children/0",
+          "source": {
+            "source": "ViewText/Section0",
+            "source_ref": "ViewText/Section0, offset 1225, tag 71",
+            "anchor_owner_ref": "ViewText/Section0, offset 798, tag 76",
+            "anchor_end_source": "ViewText/Section0",
+            "anchor_end_ref": "ViewText/Section0, offset 1091, tag 66, text offset 22"
+          }
+        },
+        {
+          "id": "1275126194",
+          "author": "OpenHanji",
+          "text": "OpenHanji preserves comments with their polygon text. Can we shorten this label a bit?",
+          "paragraph": "OpenHanji preserves document text and comment ownership.",
+          "owner_path": "sections/0/blocks/3/children/0",
+          "source": {
+            "source": "ViewText/Section0",
+            "source_ref": "ViewText/Section0, offset 1916, tag 71",
+            "anchor_owner_ref": "ViewText/Section0, offset 1433, tag 76",
+            "anchor_end_source": "ViewText/Section0",
+            "anchor_end_ref": "ViewText/Section0, offset 1726, tag 66, text offset 18"
+          }
+        }
+      ],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/3/children/1",
+          "text": "OpenHanji retains polygon text.",
+          "italic": true,
+          "original_italic": false,
+          "original_shape_id": "0",
+          "markdown_final": "_OpenHanji retains polygon text._",
+          "markdown_original": "OpenHanji retains polygon text."
+        }
+      ],
+      "drawing_geometry": "polygon"
+    },
+    {
+      "path": "shared/revisions/openhanji-polygon-italic-rejected.hwp",
+      "comments_expected": [
+        {
+          "id": "1273109843",
+          "author": "Frost",
+          "text": "SECTION_COMMENT_ONE",
+          "paragraph": "SECTION_ANCHOR alpha beta gamma.",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "BodyText/Section0",
+            "source_ref": "BodyText/Section0, offset 407, tag 71",
+            "anchor_owner_ref": "BodyText/Section0",
+            "anchor_end_source": "BodyText/Section0",
+            "anchor_end_ref": "BodyText/Section0, offset 0, tag 66, text offset 38"
+          }
+        },
+        {
+          "id": "1273109846",
+          "author": "Frost",
+          "text": "DRAWING_COMMENT_TWO",
+          "paragraph": "DRAWING_ANCHOR textbox body.",
+          "owner_path": "sections/0/blocks/2/children/0",
+          "source": {
+            "source": "BodyText/Section0",
+            "source_ref": "BodyText/Section0, offset 1225, tag 71",
+            "anchor_owner_ref": "BodyText/Section0, offset 798, tag 76",
+            "anchor_end_source": "BodyText/Section0",
+            "anchor_end_ref": "BodyText/Section0, offset 1091, tag 66, text offset 22"
+          }
+        },
+        {
+          "id": "1275126194",
+          "author": "OpenHanji",
+          "text": "OpenHanji preserves comments with their polygon text. Can we shorten this label a bit?",
+          "paragraph": "OpenHanji preserves document text and comment ownership.",
+          "owner_path": "sections/0/blocks/3/children/0",
+          "source": {
+            "source": "BodyText/Section0",
+            "source_ref": "BodyText/Section0, offset 1916, tag 71",
+            "anchor_owner_ref": "BodyText/Section0, offset 1433, tag 76",
+            "anchor_end_source": "BodyText/Section0",
+            "anchor_end_ref": "BodyText/Section0, offset 1726, tag 66, text offset 18"
+          }
+        }
+      ],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/3/children/1",
+          "text": "OpenHanji retains polygon text.",
+          "italic": false,
+          "original_italic": false,
+          "original_shape_id": null,
+          "markdown_final": "OpenHanji retains polygon text.",
+          "markdown_original": "OpenHanji retains polygon text."
+        }
+      ],
+      "drawing_geometry": "polygon"
+    },
+    {
+      "path": "shared/revisions/openhanji-polygon-italic-revisions.hwpx",
+      "comments_expected": [
+        {
+          "id": "1273109843",
+          "author": "Frost",
+          "text": "SECTION_COMMENT_ONE",
+          "paragraph": "SECTION_ANCHOR alpha beta gamma.",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[0]/run[1]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[0]/run[1]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1273109846",
+          "author": "Frost",
+          "text": "DRAWING_COMMENT_TWO",
+          "paragraph": "DRAWING_ANCHOR textbox body.",
+          "owner_path": "sections/0/blocks/2/children/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[2]/run[0]/rect[0]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec/p[2]/run[0]/rect[0]/drawText[9]/subList[0]",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[2]/run[0]/rect[0]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1275144325",
+          "author": "OpenHanji",
+          "text": "OpenHanji preserves comments with their polygon text. Can we shorten this label a bit?",
+          "paragraph": "OpenHanji preserves document text and comment ownership.",
+          "owner_path": "sections/0/blocks/3/children/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[2]/run[0]/polygon[1]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec/p[2]/run[0]/polygon[1]/drawText[9]/subList[0]",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[2]/run[0]/polygon[1]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        }
+      ],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/3/children/1",
+          "text": "OpenHanji retains polygon text.",
+          "italic": true,
+          "original_italic": false,
+          "original_shape_id": "0",
+          "markdown_final": "_OpenHanji retains polygon text._",
+          "markdown_original": "OpenHanji retains polygon text."
+        }
+      ],
+      "drawing_geometry": "polygon"
+    },
+    {
+      "path": "shared/revisions/openhanji-polygon-italic-rejected.hwpx",
+      "comments_expected": [
+        {
+          "id": "1273109843",
+          "author": "Frost",
+          "text": "SECTION_COMMENT_ONE",
+          "paragraph": "SECTION_ANCHOR alpha beta gamma.",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[0]/run[1]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[0]/run[1]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1273109846",
+          "author": "Frost",
+          "text": "DRAWING_COMMENT_TWO",
+          "paragraph": "DRAWING_ANCHOR textbox body.",
+          "owner_path": "sections/0/blocks/2/children/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[2]/run[0]/rect[0]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec/p[2]/run[0]/rect[0]/drawText[9]/subList[0]",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[2]/run[0]/rect[0]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1275144325",
+          "author": "OpenHanji",
+          "text": "OpenHanji preserves comments with their polygon text. Can we shorten this label a bit?",
+          "paragraph": "OpenHanji preserves document text and comment ownership.",
+          "owner_path": "sections/0/blocks/3/children/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[2]/run[0]/polygon[1]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec/p[2]/run[0]/polygon[1]/drawText[9]/subList[0]",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[2]/run[0]/polygon[1]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        }
+      ],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/3/children/1",
+          "text": "OpenHanji retains polygon text.",
+          "italic": false,
+          "original_italic": false,
+          "original_shape_id": null,
+          "markdown_final": "OpenHanji retains polygon text.",
+          "markdown_original": "OpenHanji retains polygon text."
+        }
+      ],
+      "drawing_geometry": "polygon"
+    },
+    {
+      "path": "shared/revisions/openhanji-note-alignment-revisions.hwp",
+      "comments_expected": [
+        {
+          "id": "1273816452",
+          "author": "OpenHanji",
+          "text": "Are footnotes included in the plain text export?",
+          "paragraph": "OpenHanji numbering and controls",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "ViewText/Section0",
+            "source_ref": "ViewText/Section0, offset 407, tag 71",
+            "anchor_owner_ref": "ViewText/Section0",
+            "anchor_end_source": "ViewText/Section0",
+            "anchor_end_ref": "ViewText/Section0, offset 0, tag 66, text offset 34"
+          }
+        }
+      ],
+      "metadata_expected": {
+        "author": "OpenHanji",
+        "subject": "Copyright property of OpenHanji"
+      },
+      "paragraph_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/9/rows/0/cells/1/1/runs/1/children/0",
+          "text": "OpenHanji parses HWP and HWPX documents.",
+          "align": "center",
+          "original_align": "justify",
+          "current_shape_id": "0",
+          "original_shape_id": "1",
+          "change_id": "1"
+        }
+      ]
+    },
+    {
+      "path": "shared/revisions/openhanji-note-alignment-revisions.hwpx",
+      "comments_expected": [
+        {
+          "id": "1273765549",
+          "author": "OpenHanji",
+          "text": "Are footnotes included in the plain text export?",
+          "paragraph": "OpenHanji numbering and controls",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[0]/run[1]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[0]/run[1]/ctrl[2]/fieldEnd[0]"
+          }
+        }
+      ],
+      "metadata_expected": {
+        "author": "OpenHanji",
+        "subject": "Copyright property of OpenHanji"
+      },
+      "paragraph_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/9/rows/0/cells/1/1/runs/1/children/0",
+          "text": "OpenHanji parses HWP and HWPX documents.",
+          "align": "CENTER",
+          "original_align": "JUSTIFY",
+          "current_shape_id": "0",
+          "original_shape_id": "1",
+          "change_id": "1"
+        }
+      ]
+    },
+    {
+      "path": "shared/formatting/openhanji-caption-character-baseline.hwp",
+      "comments_expected": [
+        {
+          "id": "1273109843",
+          "author": "Frost",
+          "text": "SECTION_COMMENT_ONE",
+          "paragraph": "SECTION_ANCHOR alpha beta gamma.",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "BodyText/Section0",
+            "source_ref": "BodyText/Section0, offset 407, tag 71",
+            "anchor_owner_ref": "BodyText/Section0",
+            "anchor_end_source": "BodyText/Section0",
+            "anchor_end_ref": "BodyText/Section0, offset 0, tag 66, text offset 38"
+          }
+        },
+        {
+          "id": "1273109846",
+          "author": "Frost",
+          "text": "DRAWING_COMMENT_TWO",
+          "paragraph": "DRAWING_ANCHOR textbox body.",
+          "owner_path": "sections/0/blocks/2/children/0",
+          "source": {
+            "source": "BodyText/Section0",
+            "source_ref": "BodyText/Section0, offset 1241, tag 71",
+            "anchor_owner_ref": "BodyText/Section0, offset 814, tag 76",
+            "anchor_end_source": "BodyText/Section0",
+            "anchor_end_ref": "BodyText/Section0, offset 1107, tag 66, text offset 22"
+          }
+        },
+        {
+          "id": "1275073095",
+          "author": "OpenHanji",
+          "text": "This comment belongs to the text inside the ellipse. Can we shorten this label a bit?",
+          "paragraph": "OpenHanji preserves document text and comment ownership.",
+          "owner_path": "sections/0/blocks/3/children/0",
+          "source": {
+            "source": "BodyText/Section0",
+            "source_ref": "BodyText/Section0, offset 1932, tag 71",
+            "anchor_owner_ref": "BodyText/Section0, offset 1449, tag 76",
+            "anchor_end_source": "BodyText/Section0",
+            "anchor_end_ref": "BodyText/Section0, offset 1742, tag 66, text offset 46"
+          }
+        }
+      ],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/4/caption/1",
+          "text": "OpenHanji retains caption text.",
+          "bold": false,
+          "italic": false,
+          "font_face": "맑은 고딕",
+          "original_bold": false,
+          "original_italic": false,
+          "original_font_face": "함초롬돋움",
+          "original_shape_id": null,
+          "markdown_final": "OpenHanji retains caption text.",
+          "markdown_original": "OpenHanji retains caption text."
+        }
+      ],
+      "drawing_geometry": "ellipse_and_arc"
+    },
+    {
+      "path": "shared/revisions/openhanji-caption-character-revisions.hwp",
+      "comments_expected": [
+        {
+          "id": "1273109843",
+          "author": "Frost",
+          "text": "SECTION_COMMENT_ONE",
+          "paragraph": "SECTION_ANCHOR alpha beta gamma.",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "ViewText/Section0",
+            "source_ref": "ViewText/Section0, offset 407, tag 71",
+            "anchor_owner_ref": "ViewText/Section0",
+            "anchor_end_source": "ViewText/Section0",
+            "anchor_end_ref": "ViewText/Section0, offset 0, tag 66, text offset 38"
+          }
+        },
+        {
+          "id": "1273109846",
+          "author": "Frost",
+          "text": "DRAWING_COMMENT_TWO",
+          "paragraph": "DRAWING_ANCHOR textbox body.",
+          "owner_path": "sections/0/blocks/2/children/0",
+          "source": {
+            "source": "ViewText/Section0",
+            "source_ref": "ViewText/Section0, offset 1241, tag 71",
+            "anchor_owner_ref": "ViewText/Section0, offset 814, tag 76",
+            "anchor_end_source": "ViewText/Section0",
+            "anchor_end_ref": "ViewText/Section0, offset 1107, tag 66, text offset 22"
+          }
+        },
+        {
+          "id": "1275073095",
+          "author": "OpenHanji",
+          "text": "This comment belongs to the text inside the ellipse. Can we shorten this label a bit?",
+          "paragraph": "OpenHanji preserves document text and comment ownership.",
+          "owner_path": "sections/0/blocks/3/children/0",
+          "source": {
+            "source": "ViewText/Section0",
+            "source_ref": "ViewText/Section0, offset 1932, tag 71",
+            "anchor_owner_ref": "ViewText/Section0, offset 1449, tag 76",
+            "anchor_end_source": "ViewText/Section0",
+            "anchor_end_ref": "ViewText/Section0, offset 1742, tag 66, text offset 46"
+          }
+        }
+      ],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/4/caption/1",
+          "text": "OpenHanji retains caption text.",
+          "bold": true,
+          "italic": false,
+          "font_face": "맑은 고딕",
+          "original_bold": false,
+          "original_italic": false,
+          "original_font_face": "함초롬돋움",
+          "original_shape_id": "0",
+          "markdown_final": "**OpenHanji retains caption text.**",
+          "markdown_original": "OpenHanji retains caption text."
+        }
+      ],
+      "drawing_geometry": "ellipse_and_arc"
+    },
+    {
+      "path": "shared/revisions/openhanji-caption-character-rejected.hwp",
+      "comments_expected": [
+        {
+          "id": "1273109843",
+          "author": "Frost",
+          "text": "SECTION_COMMENT_ONE",
+          "paragraph": "SECTION_ANCHOR alpha beta gamma.",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "BodyText/Section0",
+            "source_ref": "BodyText/Section0, offset 407, tag 71",
+            "anchor_owner_ref": "BodyText/Section0",
+            "anchor_end_source": "BodyText/Section0",
+            "anchor_end_ref": "BodyText/Section0, offset 0, tag 66, text offset 38"
+          }
+        },
+        {
+          "id": "1273109846",
+          "author": "Frost",
+          "text": "DRAWING_COMMENT_TWO",
+          "paragraph": "DRAWING_ANCHOR textbox body.",
+          "owner_path": "sections/0/blocks/2/children/0",
+          "source": {
+            "source": "BodyText/Section0",
+            "source_ref": "BodyText/Section0, offset 1241, tag 71",
+            "anchor_owner_ref": "BodyText/Section0, offset 814, tag 76",
+            "anchor_end_source": "BodyText/Section0",
+            "anchor_end_ref": "BodyText/Section0, offset 1107, tag 66, text offset 22"
+          }
+        },
+        {
+          "id": "1275073095",
+          "author": "OpenHanji",
+          "text": "This comment belongs to the text inside the ellipse. Can we shorten this label a bit?",
+          "paragraph": "OpenHanji preserves document text and comment ownership.",
+          "owner_path": "sections/0/blocks/3/children/0",
+          "source": {
+            "source": "BodyText/Section0",
+            "source_ref": "BodyText/Section0, offset 1932, tag 71",
+            "anchor_owner_ref": "BodyText/Section0, offset 1449, tag 76",
+            "anchor_end_source": "BodyText/Section0",
+            "anchor_end_ref": "BodyText/Section0, offset 1742, tag 66, text offset 46"
+          }
+        }
+      ],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/4/caption/1",
+          "text": "OpenHanji retains caption text.",
+          "bold": false,
+          "italic": false,
+          "font_face": "함초롬돋움",
+          "original_bold": false,
+          "original_italic": false,
+          "original_font_face": "함초롬돋움",
+          "original_shape_id": null,
+          "markdown_final": "OpenHanji retains caption text.",
+          "markdown_original": "OpenHanji retains caption text."
+        }
+      ],
+      "drawing_geometry": "ellipse_and_arc"
+    },
+    {
+      "path": "shared/formatting/openhanji-caption-character-baseline.hwpx",
+      "comments_expected": [
+        {
+          "id": "1273109843",
+          "author": "Frost",
+          "text": "SECTION_COMMENT_ONE",
+          "paragraph": "SECTION_ANCHOR alpha beta gamma.",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[0]/run[1]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[0]/run[1]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1273109846",
+          "author": "Frost",
+          "text": "DRAWING_COMMENT_TWO",
+          "paragraph": "DRAWING_ANCHOR textbox body.",
+          "owner_path": "sections/0/blocks/2/children/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[2]/run[0]/rect[0]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec/p[2]/run[0]/rect[0]/drawText[9]/subList[0]",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[2]/run[0]/rect[0]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1275074908",
+          "author": "OpenHanji",
+          "text": "This comment belongs to the text inside the ellipse. Can we shorten this label a bit?",
+          "paragraph": "OpenHanji preserves document text and comment ownership.",
+          "owner_path": "sections/0/blocks/3/children/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[2]/run[0]/ellipse[1]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec/p[2]/run[0]/ellipse[1]/drawText[9]/subList[0]",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[2]/run[0]/ellipse[1]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        }
+      ],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/4/caption/1",
+          "text": "OpenHanji retains caption text.",
+          "bold": false,
+          "italic": false,
+          "font_face": "맑은 고딕",
+          "original_bold": false,
+          "original_italic": false,
+          "original_font_face": "함초롬돋움",
+          "original_shape_id": null,
+          "markdown_final": "OpenHanji retains caption text.",
+          "markdown_original": "OpenHanji retains caption text."
+        }
+      ],
+      "drawing_geometry": "ellipse_and_arc"
+    },
+    {
+      "path": "shared/revisions/openhanji-caption-character-revisions.hwpx",
+      "comments_expected": [
+        {
+          "id": "1273109843",
+          "author": "Frost",
+          "text": "SECTION_COMMENT_ONE",
+          "paragraph": "SECTION_ANCHOR alpha beta gamma.",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[0]/run[1]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[0]/run[1]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1273109846",
+          "author": "Frost",
+          "text": "DRAWING_COMMENT_TWO",
+          "paragraph": "DRAWING_ANCHOR textbox body.",
+          "owner_path": "sections/0/blocks/2/children/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[2]/run[0]/rect[0]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec/p[2]/run[0]/rect[0]/drawText[9]/subList[0]",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[2]/run[0]/rect[0]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1275074908",
+          "author": "OpenHanji",
+          "text": "This comment belongs to the text inside the ellipse. Can we shorten this label a bit?",
+          "paragraph": "OpenHanji preserves document text and comment ownership.",
+          "owner_path": "sections/0/blocks/3/children/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[2]/run[0]/ellipse[1]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec/p[2]/run[0]/ellipse[1]/drawText[9]/subList[0]",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[2]/run[0]/ellipse[1]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        }
+      ],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/4/caption/1",
+          "text": "OpenHanji retains caption text.",
+          "bold": true,
+          "italic": false,
+          "font_face": "맑은 고딕",
+          "original_bold": false,
+          "original_italic": false,
+          "original_font_face": "함초롬돋움",
+          "original_shape_id": "0",
+          "markdown_final": "**OpenHanji retains caption text.**",
+          "markdown_original": "OpenHanji retains caption text."
+        }
+      ],
+      "drawing_geometry": "ellipse_and_arc"
+    },
+    {
+      "path": "shared/revisions/openhanji-caption-character-rejected.hwpx",
+      "comments_expected": [
+        {
+          "id": "1273109843",
+          "author": "Frost",
+          "text": "SECTION_COMMENT_ONE",
+          "paragraph": "SECTION_ANCHOR alpha beta gamma.",
+          "owner_path": "sections/0/blocks/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[0]/run[1]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[0]/run[1]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1273109846",
+          "author": "Frost",
+          "text": "DRAWING_COMMENT_TWO",
+          "paragraph": "DRAWING_ANCHOR textbox body.",
+          "owner_path": "sections/0/blocks/2/children/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[2]/run[0]/rect[0]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec/p[2]/run[0]/rect[0]/drawText[9]/subList[0]",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[2]/run[0]/rect[0]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        },
+        {
+          "id": "1275074908",
+          "author": "OpenHanji",
+          "text": "This comment belongs to the text inside the ellipse. Can we shorten this label a bit?",
+          "paragraph": "OpenHanji preserves document text and comment ownership.",
+          "owner_path": "sections/0/blocks/3/children/0",
+          "source": {
+            "source": "Contents/section0.xml",
+            "source_ref": "/sec/p[2]/run[0]/ellipse[1]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[0]/fieldBegin[0]",
+            "anchor_owner_ref": "/sec/p[2]/run[0]/ellipse[1]/drawText[9]/subList[0]",
+            "anchor_end_source": "Contents/section0.xml",
+            "anchor_end_ref": "/sec/p[2]/run[0]/ellipse[1]/drawText[9]/subList[0]/p[0]/run[0]/ctrl[2]/fieldEnd[0]"
+          }
+        }
+      ],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/4/caption/1",
+          "text": "OpenHanji retains caption text.",
+          "bold": false,
+          "italic": false,
+          "font_face": "함초롬돋움",
+          "original_bold": false,
+          "original_italic": false,
+          "original_font_face": "함초롬돋움",
+          "original_shape_id": null,
+          "markdown_final": "OpenHanji retains caption text.",
+          "markdown_original": "OpenHanji retains caption text."
+        }
+      ],
+      "drawing_geometry": "ellipse_and_arc"
+    },
+    {
+      "path": "hwp/revisions/openhanji-character-italic.hwp",
+      "comments_expected": [
+        {
+          "id": "1275158783",
+          "author": "OpenHanji",
+          "text": "Please review the selected text.",
+          "paragraph": "Export JSON, Markdown or plain text.",
+          "owner_path": "sections/0/blocks/2",
+          "source": {
+            "source": "ViewText/Section0",
+            "source_ref": "ViewText/Section0, offset 655, tag 71",
+            "anchor_owner_ref": "ViewText/Section0",
+            "anchor_end_source": "ViewText/Section0",
+            "anchor_end_ref": "ViewText/Section0, offset 505, tag 66, text offset 15"
+          }
+        }
+      ],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/1",
+          "text": "Read documents into a typed model.",
+          "italic": true,
+          "original_italic": false,
+          "original_shape_id": "0",
+          "markdown_final": "1. _Read documents into a typed model._",
+          "markdown_original": "1. Read documents into a typed model.",
+          "source_markdown_final": "1. _Read documents into a typed model._",
+          "source_markdown_original": "1. Read documents into a typed model."
+        }
+      ]
+    },
+    {
+      "path": "hwpx/revisions/openhanji-shared-italic-revisions.hwpx",
+      "metadata_expected": {
+        "author": "OpenHanji",
+        "subject": "Copyright property of OpenHanji"
+      },
+      "comments_expected": [],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/1",
+          "text": "Read documents into a typed model.",
+          "italic": true,
+          "original_italic": false,
+          "original_shape_id": "0",
+          "markdown_final": "1. _Read documents into a typed model._",
+          "markdown_original": "1. Read documents into a typed model.",
+          "source_markdown_final": "1. _Read documents into a typed model._",
+          "source_markdown_original": "1. Read documents into a typed model."
+        },
+        {
+          "owner_path": "sections/0/blocks/2",
+          "text": "Export JSON, Markdown or plain text.",
+          "italic": true,
+          "original_italic": false,
+          "original_shape_id": "0",
+          "markdown_final": "1. _Export JSON, Markdown or plain text._",
+          "markdown_original": "1. Export JSON, Markdown or plain text.",
+          "source_markdown_final": "2. _Export JSON, Markdown or plain text._",
+          "source_markdown_original": "2. Export JSON, Markdown or plain text."
+        }
+      ]
+    },
+    {
+      "path": "hwpx/revisions/openhanji-shared-italic-rejected.hwpx",
+      "metadata_expected": {
+        "author": "OpenHanji",
+        "subject": "Copyright property of OpenHanji"
+      },
+      "comments_expected": [],
+      "character_revision_expected": [
+        {
+          "owner_path": "sections/0/blocks/1",
+          "text": "Read documents into a typed model.",
+          "italic": false,
+          "original_italic": false,
+          "original_shape_id": null,
+          "markdown_final": "1. Read documents into a typed model.",
+          "markdown_original": "1. Read documents into a typed model.",
+          "source_markdown_final": "1. Read documents into a typed model.",
+          "source_markdown_original": "1. Read documents into a typed model."
+        },
+        {
+          "owner_path": "sections/0/blocks/2",
+          "text": "Export JSON, Markdown or plain text.",
+          "italic": false,
+          "original_italic": false,
+          "original_shape_id": null,
+          "markdown_final": "1. Export JSON, Markdown or plain text.",
+          "markdown_original": "1. Export JSON, Markdown or plain text.",
+          "source_markdown_final": "2. Export JSON, Markdown or plain text.",
+          "source_markdown_original": "2. Export JSON, Markdown or plain text."
+        }
+      ]
+    }
+  ],
+  "revision_cases": [
+    {
+      "tracked": "shared/revisions/openhanji-cell-revisions.hwp",
+      "accepted": "shared/revisions/openhanji-cell-accepted.hwp",
+      "rejected": "hwp/revisions/openhanji-cell-rejected.hwp"
+    },
+    {
+      "tracked": "shared/revisions/openhanji-cell-revisions.hwpx",
+      "accepted": "shared/revisions/openhanji-cell-accepted.hwpx",
+      "rejected": "shared/revisions/openhanji-picture-deletion-rejected.hwpx"
+    },
+    {
+      "tracked": "hwpx/revisions/openhanji-tracked-review.hwpx",
+      "accepted": "hwpx/revisions/openhanji-review-accepted.hwpx",
+      "rejected": "hwpx/revisions/openhanji-review-rejected.hwpx"
+    }
+  ],
+  "drawing_geometry": {
+    "polygon": [
+      {
+        "point0": {
+          "x": 0,
+          "y": 0
+        },
+        "point1": {
+          "x": 8504,
+          "y": 0
+        },
+        "point2": {
+          "x": 8504,
+          "y": 8504
+        },
+        "point3": {
+          "x": 0,
+          "y": 8504
+        }
+      },
+      {
+        "points": [
+          {
+            "x": 0,
+            "y": 0
+          },
+          {
+            "x": 20250,
+            "y": 0
+          },
+          {
+            "x": 18225,
+            "y": 9900
+          },
+          {
+            "x": 2025,
+            "y": 9900
+          },
+          {
+            "x": 0,
+            "y": 0
+          }
+        ]
+      }
+    ],
+    "ellipse_and_arc": [
+      {
+        "point0": {
+          "x": 0,
+          "y": 0
+        },
+        "point1": {
+          "x": 8504,
+          "y": 0
+        },
+        "point2": {
+          "x": 8504,
+          "y": 8504
+        },
+        "point3": {
+          "x": 0,
+          "y": 8504
+        }
+      },
+      {
+        "center": {
+          "x": 10125,
+          "y": 4950
+        },
+        "axis1": {
+          "x": 20250,
+          "y": 4950
+        },
+        "axis2": {
+          "x": 10125,
+          "y": 0
+        }
+      },
+      {
+        "center": {
+          "x": 0,
+          "y": 0
+        },
+        "axis1": {
+          "x": 0,
+          "y": 7875
+        },
+        "axis2": {
+          "x": 20250,
+          "y": 0
+        }
+      }
+    ]
+  },
+  "owned_formatting": {
+    "paragraph_owners": [
+      {
+        "path": "sections/0/blocks/25",
+        "text": "SECTION_ANCHOR alpha beta gamma."
+      },
+      {
+        "path": "sections/0/blocks/26",
+        "text": "OpenHanji preserves document structure."
+      },
+      {
+        "path": "sections/0/blocks/27",
+        "text": "OpenHanji retains stored formatting."
+      },
+      {
+        "path": "sections/0/blocks/53/runs/1/children/2",
+        "text": "Notes retain paragraph alignment."
+      }
+    ],
+    "character_owners": {
+      "hwp": [
+        {
+          "path": "sections/0/headers/0",
+          "text": "OpenHanji document reference"
+        },
+        {
+          "path": "sections/0/blocks/5",
+          "text": "Read documents into a typed model."
+        },
+        {
+          "path": "sections/0/blocks/6",
+          "text": "Export JSON, Markdown or plain text."
+        },
+        {
+          "path": "sections/0/blocks/13/rows/0/cells/0/0",
+          "text": "Text remains in its original cell."
+        },
+        {
+          "path": "sections/0/blocks/13/rows/0/cells/1/1/runs/1/children/2",
+          "text": "Retain the original source document."
+        },
+        {
+          "path": "sections/0/blocks/42/children/1",
+          "text": "OpenHanji retains the source document."
+        },
+        {
+          "path": "sections/0/blocks/53/runs/1/children/1",
+          "text": "OpenHanji parses HWP and HWPX documents."
+        },
+        {
+          "path": "sections/0/blocks/53/runs/2/children/1",
+          "text": "Endnotes retain their source owner."
+        },
+        {
+          "path": "sections/0/footers/0",
+          "text": "OpenHanji keeps document ownership."
+        }
+      ],
+      "hwpx": [
+        {
+          "path": "sections/0/headers/0",
+          "text": "OpenHanji document reference"
+        },
+        {
+          "path": "sections/0/blocks/5",
+          "text": "Read documents into a typed model."
+        },
+        {
+          "path": "sections/0/blocks/6",
+          "text": "Export JSON, Markdown or plain text."
+        },
+        {
+          "path": "sections/0/blocks/13/rows/0/cells/0/0",
+          "text": "Text remains in its original cell."
+        },
+        {
+          "path": "sections/0/blocks/42/children/1",
+          "text": "OpenHanji retains the source document."
+        },
+        {
+          "path": "sections/0/footers/0",
+          "text": "OpenHanji keeps document ownership."
+        }
+      ]
+    }
+  }
+}

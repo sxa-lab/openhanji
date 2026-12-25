@@ -33,63 +33,6 @@ def make_hwpx(
     return path
 
 
-def make_charpr_hwpx(
-    tmp_path: pathlib.Path,
-    font_face: str,
-    font_size_hwpunit: int,
-    bold: bool,
-    text: str,
-    outline_level: str = "",
-    name: str = "para.hwpx",
-) -> pathlib.Path:
-    """Build a minimal HWPX whose single paragraph uses the given charPr.
-
-    font_size_hwpunit is in 1/100 pt units (e.g. 2000 = 20pt).
-    outline_level, if given, sets outlineLevel attribute on paraPr.
-    """
-    bold_val = "1" if bold else "0"
-    outline_attr = f' outlineLevel="{outline_level}"' if outline_level else ""
-    header = (
-        '<?xml version="1.0" encoding="UTF-8"?>'
-        '<hh:head xmlns:hh="http://www.hancom.co.kr/hwpml/2011/head"'
-        ' version="1.5" secCnt="1">'
-        '<hh:beginNum page="1" footnote="1" endnote="1" pic="1" tbl="1" equation="1"/>'
-        "<hh:refList>"
-        '<hh:fontfaces itemCnt="1">'
-        '<hh:fontface lang="HANGUL" fontCnt="1">'
-        f'<hh:font id="0" face="{font_face}"/>'
-        "</hh:fontface>"
-        "</hh:fontfaces>"
-        '<hh:charProperties itemCnt="1">'
-        f'<hh:charPr id="0" height="{font_size_hwpunit}" bold="{bold_val}">'
-        '<hh:fontRef hangul="0" latin="0"/>'
-        "</hh:charPr>"
-        "</hh:charProperties>"
-        '<hh:paraProperties itemCnt="1">'
-        f'<hh:paraPr id="0"{outline_attr}/>'
-        "</hh:paraProperties>"
-        '<hh:styles itemCnt="0"/>'
-        "</hh:refList>"
-        "</hh:head>"
-    )
-    section = (
-        '<?xml version="1.0" encoding="UTF-8"?>'
-        '<hs:sec xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section"'
-        ' xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph">'
-        '<hp:p paraPrIDRef="0">'
-        '<hp:run charPrIDRef="0">'
-        f"<hp:t>{text}</hp:t>"
-        "</hp:run>"
-        "</hp:p>"
-        "</hs:sec>"
-    )
-    path = tmp_path / name
-    with zipfile.ZipFile(path, "w") as zf:
-        zf.writestr("Contents/header.xml", header)
-        zf.writestr("Contents/section0.xml", section)
-    return path
-
-
 # ---------------------------------------------------------------------------
 # Shared assertion helpers — call these from real-document test files instead
 # of repeating the same assertion logic in every file.

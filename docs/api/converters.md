@@ -1,222 +1,93 @@
 # Converters
 
-Converters are **stateless functions** that walk `Document.blocks` and
-emit a string in the target format. They live in
-`openhanji.converters` and are called via convenience methods on
-`Document`:
+`Document.to_markdown()` and `Document.to_text()` apply supported revision and
+numbering options before calling the converters. Prefer these methods when those
+options are needed. Converter functions accept an already constructed document.
 
-```python
-doc.to_markdown()                # → openhanji.converters.markdown.to_markdown(doc)
-doc.to_text()                    # → openhanji.converters.text.to_text(doc)
-doc.to_json()                    # → openhanji.converters.json.to_json(doc)
-doc.to_json(mode="structured")   # section-grouped mode
-```
-
----
+JSON serialization is implemented on the model. The
+`openhanji.converters.json.to_json()` wrapper exposes schema 1;
+use [`Document.to_json()`](document.md#to_json) for schema 2 and asset policies.
 
 ## `to_markdown()`
 
 ::: openhanji.converters.markdown.to_markdown
 
-Renders the document as GitHub Flavoured Markdown. Top-level blocks
-are joined by **two newlines** (a blank line between them). Empty
-paragraphs are dropped from the output.
-
-Headers and footers are emitted as HTML comments at the top and bottom
-of the output respectively. When the header/footer region contains
-multiple paragraphs, their texts are joined with ` | `:
-
-```markdown
-<!-- header: Header text -->
-
-…body…
-
-<!-- footer: Footer text -->
-```
+Markdown output escapes characters that could otherwise be interpreted as formatting.
+Hyperlink destinations are escaped separately.
+Nonempty body blocks are separated by blank lines. Headers and footers use HTML
+comments. Stored captions remain separate from image placeholders.
 
 ### Paragraph rendering rules
 
-| Style                     | Output                                          |
-| ------------------------- | ----------------------------------------------- |
-| `HEADING1`–`HEADING6`     | `# text` … `###### text`                        |
-| `LIST_UNORDERED` (level N)| `<2N spaces>- text`                             |
-| `LIST_ORDERED` (level N)  | `<2N spaces>1. text` (always `1.`, see below)   |
-| `BODY`                    | bare text                                       |
+| Style | Generic numbering output |
+| --- | --- |
+| `HEADING1`–`HEADING6` | `# text` … `###### text` |
+| `LIST_UNORDERED` | `- text`, indented by nesting level |
+| `LIST_ORDERED` | `1. text`, indented by nesting level |
+| `BODY` | Escaped text |
 
-**Why `1.` for every ordered item?** Markdown auto-renumbers ordered
-lists regardless of the literal digit. Always emitting `1.` keeps
-source diffs stable when items are inserted, removed, or reordered —
-no cascade of digit changes for a one-line edit.
+`numbering="source"` on the document method uses resolved source labels instead
+of generic list markers, including [supported revision cases](document.md#source-numbering-in-readable-exports).
+Unresolved labels are omitted.
 
 ### Run-level formatting
 
-A paragraph's runs are walked with `_run_to_md` only if **at least
-one** run has `bold`, `italic`, `underline`, or `href`. Otherwise the
-converter falls back to the flat `paragraph.text`, avoiding double
-emission of the same characters when runs carry no useful formatting.
+| Run state | Output |
+| --- | --- |
+| Bold and italic | `***text***` |
+| Bold | `**text**` |
+| Italic | `_text_` |
+| Hyperlink | `[text](target)`, combined with emphasis where present |
+| Underline | Plain text in GFM; `<u>` in HTML table output |
 
-When the run path is taken, formatting maps as:
-
-| Run state          | Output                  |
-| ------------------ | ----------------------- |
-| bold + italic      | `***text***`            |
-| bold only          | `**text**`              |
-| italic only        | `_text_`                |
-| underline only     | `text` (dropped)        |
-| href set           | `[text](href)`          |
-
-Underline has no GFM syntax, so it's silently dropped from Markdown
-output. It survives in JSON and in the HTML fallback path used for
-complex tables.
+Adjacent text chunks with identical formatting share emphasis/link decoration.
+Semantic and owned-content boundaries remain separate. Readable projections do
+not mutate source runs.
 
 ### Table rendering
 
-Tables dispatch on `_is_simple_table()`:
+Pipe tables require a nonempty first row, compatible header selection
+(`header_rows` is `None` or `(0,)`), paragraph-only captions and cells that each
+contain one single-line paragraph with no spans. An unspecified header selection
+uses the first row; an explicitly headerless table uses HTML.
 
-```python
-def _is_simple_table(table):
-    # every cell must:
-    #   - have col_span == 1 and row_span == 1
-    #   - have exactly one block
-    #   - that block must be a Paragraph
-    #   - that paragraph's text must contain no newlines
-```
-
-If **all** cells pass: emit a GFM pipe table.
-
-```markdown
-| header1 | header2 |
-| --- | --- |
-| cell  | cell  |
-```
-
-The first row is treated as the header; if the source had no header
-row, the first data row is rendered as the header anyway (GFM
-requires one). Cell text has `\n` collapsed to spaces and `|` escaped
-to `\|`. Short rows are padded with empty cells to the header width.
-
-If **any** cell fails: fall back to HTML `<table>`. The HTML path
-preserves `colspan` / `rowspan`, uses `<th>` for the first row and
-`<td>` for the rest, nested tables (recursively), inline images, and
-run-level formatting such as underline.
-
-This split is deliberate. GFM is preferable when it works because it is
-easy to read and supported by most Markdown tooling. But GFM cannot
-represent cell spans, multi-paragraph cells, or nested tables, and
-silently truncating to the GFM-expressible subset would lose
-information. The HTML fallback preserves more table structure at the
-cost of readability.
+Other tables use HTML to preserve spans, nested tables, multiple blocks, images
+and supported inline formatting. Neither representation reconstructs page layout.
 
 ### Image rendering
 
-Images with both `data` and `format` set are emitted as base64 data
-URIs:
-
-```markdown
-![caption](data:image/png;base64,iVBORw0KGgo…)
-```
-
-Images without binary data fall back to a placeholder reference. The
-alt text is the caption when set, or `image_{image_seq}` when not:
-
-```markdown
-![My caption](image_0)
-![image_0](image_0)
-```
-
-The placeholder URL is always `image_{image_seq}`, unique across the
-document. Downstream tooling can substitute real paths at these
-anchors.
-
----
+Images with loaded bytes and an identified image format use base64 data URIs. Other images
+use `image_N` placeholders. Stored caption blocks are exported separately.
 
 ## `to_text()`
 
 ::: openhanji.converters.text.to_text
 
-Plain-text rendering. One line per paragraph. Tables become
-tab-separated rows joined by newlines. Images contribute
-`[Image: caption]` only when a caption is set; uncaptioned images are
-dropped.
+Plain-text output omits character formatting and generic list markers. Tables
+become tab-separated rows; nested cells flatten recursively. Captioned images
+contribute caption text; uncaptioned images contribute no text. Headers and
+footers use `[header: text]` and `[footer: text]` labels.
 
-Headers and footers are included as bracketed lines at the top and
-bottom of the output. Multiple paragraphs in a header/footer region
-are joined with ` | `:
+Readable exports keep a source paragraph's text together around explicitly
+floating objects, then emit the anchored content. Inline objects, different
+paragraphs and unknown anchors retain source order. This does not establish
+visual reading order or alter schema 2 ownership.
 
-```
-[header: Header text]
-…body…
-[footer: Footer text]
-```
+Use schema 2 JSON when ownership, formatting or resource references are needed.
 
-Use this format for:
+## Explicit Hanyang PUA decoding
 
-- RAG chunking where you want raw text without Markdown noise.
-- Search index ingestion.
-- Quick `grep`-able dumps of document content.
+`openhanji.decode_hanyang_pua(text)` converts explicitly identified Hanyang PUA
+characters to Unicode Hangul Jamo using the KTUG mapping table. Unmapped and
+undefined characters are preserved. Font names and glyph appearance do not
+select the conversion automatically; parsing and default exports retain source
+Unicode.
 
-### What's lost
+```python
+from openhanji import decode_hanyang_pua
 
-- All character formatting (bold, italic, underline, color, font).
-- Paragraph alignment and named style.
-- Heading hierarchy is flattened (no `#` markers, no indentation).
-- List markers are dropped — list items render as plain text.
-- Image binaries are entirely absent.
-
-If you need any of those, use `to_markdown()` or `to_json()` instead.
-
-### Recursive cell flattening
-
-Table cells use [`Cell.text`](document.md#table-row-cell)
-which recursively flattens nested tables. So a cell containing a
-nested 2×2 table renders as four tab-separated values across two
-lines within the cell, joined back into the outer cell's text.
-
----
-
-## `to_json()`
-
-::: openhanji.converters.json.to_json
-
-### Parameters
-
-| Parameter | Default    | Description |
-|-----------|------------|-------------|
-| `doc`     | —          | A `Document` instance. |
-| `indent`  | `2`        | JSON indent width. |
-| `mode`    | `"flat"`   | `"flat"` or `"structured"` (see below). |
-
-### Flat mode (default)
-
-```json
-{
-  "metadata": { … },
-  "body": [ … ]
-}
+unicode_text = decode_hanyang_pua(run.text)
 ```
 
-`body` is an ordered list of every top-level block (`paragraph`,
-`table`, `image`). `headers` and `footers` are only present when the
-document contains them.
-
-### Structured mode
-
-```json
-{
-  "metadata": { … },
-  "sections": [
-    {
-      "index": 0,
-      "source_path": "Contents/section0.xml",
-      "blocks": [ … ],
-      "headers": [ … ],
-      "footers": [ … ]
-    }
-  ]
-}
-```
-
-One object per [`Section`](document.md#section) — one section per
-source XML file in the HWPX zip. `"headers"` and `"footers"` are
-omitted when empty. The sum of all `section.blocks` lengths equals
-the flat `body` length.
+The packaged mapping is the Public Domain table identified in `NOTICE`.
+Arbitrary symbol fonts and other private-use encodings remain unsupported.

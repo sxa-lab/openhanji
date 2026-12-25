@@ -1,185 +1,88 @@
 # Format support
 
-## File formats
+OpenHanji extracts logical content from HWP 5.x OLE and HWPX ZIP/XML documents
+using Python parsers. **Supported** covers the behavior listed below.
+**Partial** means only the listed variants are handled. **Unsupported** means
+the parser does not implement the feature.
 
-| Format  | Status      | Notes                                                       |
-| ------- | ----------- | ----------------------------------------------------------- |
-| `.hwpx` | Supported | v0.1.0. ZIP container with OWPML XML parts. |
+For API usage, see the [API reference](api/openhanji.md).
 
-`openhanji.open()` dispatches by extension and raises
-[`NotSupportedError`](api/exceptions.md#notsupportederror) for every
-unsupported format, including `.hwp`.
+## Capabilities
 
-## HWPX coverage
+| Capability | Status | Contract and limits |
+| --- | --- | --- |
+| Rich document model | Supported | Schema 2 represents owned nodes, sections, semantic runs, captions, resources, and reports; it is an extraction model, not the complete source format. |
+| HWP/HWPX parity | Partial | Shared document/API contracts; parser-specific field, drawing, chart, and typography coverage differs. |
+| Older HWP versions | Partial | HWP 5.x is handled, including bounded older layouts and documented hwplib length-only compressed-stream footers. Nonzero CRCs and footer sizes are validated. HWP 3.x is rejected. |
+| Distribution documents | Partial | Recognized HWP distribution ViewText decoding is supported; this does not imply support for all security modes. |
+| Protection detection | Supported | Recognized password, DRM, certificate/private-security, and encrypted-package modes reject explicitly; no password-unlocking API. |
+| Empty-success prevention | Partial | Required-container checks and recognized protection flags reject misleading empty results; a genuinely empty document can still parse, and arbitrary unsupported content is not exhaustively detectable. |
+| Extraction diagnostics | Supported | Structured diagnostics and complete/partial/cancelled/failed reports; complete means no recorded diagnostic, not proven fidelity. |
+| Source identity | Partial | Ownership IDs, source parts, and available record/element locations are preserved; IDs are not physical offsets or stable across tree edits. |
+| Manifest and resources | Partial | HWPX manifest/part references and HWP BinData references resolve supported images; not every package member becomes a resource. |
+| Recursive source order | Supported | Headers/body/footers, nested cells, note children, and captions have deterministic ownership traversal; visual page reading order is not inferred. |
+| Table grids and ownership | Supported | Logical coordinates, spans, nested blocks, bounded grid construction, and collision validation; no layout reconstruction. |
+| Table header semantics | Partial | Available header-row information can be represented; visual header inference and comprehensive repeated-header extraction are not provided. |
+| Captions and drawing content | Partial | Structured captions, text boxes, HWP ellipse/arc/polygon text lists with matching header and paragraph counts, supported drawing groups, tables, and pictures are retained. HWP line definitions expose stored endpoints and direction flags; type-zero 25-byte arc definitions expose their three stored coordinate pairs; HWP/HWPX rectangles expose their four stored corners, and polygons expose their ordered local points. HWP polygon definitions require a matching 32-bit point count and four-byte zero suffix. HWP ellipse definitions with the documented 60-byte layout expose their stored points, dimensions and anchors; other arc layouts, extended ellipse definitions and arbitrary vector geometry remain partial. |
+| Notes, headers, and footers | Partial | HWPX headers and footers in drawing text belong to the section, including drawings nested in body tables. Semantic note children are retained. Pagination-dependent placement and every numbering variant are not reconstructed. |
+| Equations | Partial | Stored HWP/HWPX equation expressions and semantic language are retained; no evaluation, LaTeX/MathML conversion, or rendering. |
+| HWP controls | Partial | Composed characters and checkbox captions appear in readable text. Schema 2 retains title marks, stored checkbox values, supported control parameters and paragraph ranges. Master pages support an empty paragraph or one line drawing. Other form types and master-page layouts remain unsupported. See [HWP records](api/parsers.md#hwp-records). |
+| Fields | Partial | Supported source field boundaries/metadata and displayed text are retained; hyperlink runs retain explicit Path targets and decode documented Command web/mail targets and same-document bookmarks, including stored escapes. HWP fields also retain scheme-less web hosts and resolve outline links by unique paragraph instance ID. Other Command variants remain uninterpreted; no targets are fetched or executed. Formula evaluation and uniform coverage of all HWP/HWPX field variants are not provided. |
+| Glyphs and symbols | Partial | Source Unicode is retained. Explicit `decode_hanyang_pua(text)` uses the documented KTUG table; automatic encoding selection, arbitrary symbol fonts and other private-use mappings remain unsupported. |
+| Styles, headings, and lists | Partial | Named styles, bold, italic, underline, font size, font face, color, alignment, structural headings and generic lists. HWPX heading levels are zero-based; list nesting is retained. Heading classification uses explicit structural metadata; font and style-name inference is not applied. Source-numbering formats retain documented Roman/spoken rollover, single-code caret references, decimal `^n`/`^N` level paths independent of ancestor display formats, empty templates and literal templates. Explicit numbered-list definitions confined to one footnote, endnote, rectangle, ellipse, arc or polygon text owner are supported. Definitions shared between those owners or with the body, drawing outline counters, implicit zero references and unknown templates remain unresolved. Revision views support one whole-item deletion in a continuous single-level decimal list with one definition, or one added first-level list item in an otherwise plain section. Fully resolved character history and paragraph alignment history with unchanged numbering definitions retain stored source labels in every revision view. Other revision-dependent counters remain unresolved; see [source-numbering limits](api/document.md#source-numbering-in-readable-exports). Inline automatic numbers in both formats decode the 17 general number shapes, the four-symbol sequence and repeated user characters with stored prefix/suffix characters. Label expansion respects text-unit limits; this does not reconstruct layout-dependent counters. |
+| Image geometry | Partial | Available HWP/HWPX local size, offset, crop, rotation, flip, anchor and matrix fields are retained. Group-to-page composition and rendered placement are not reconstructed. |
+| Embedded attachments | Partial | `load_resources()` extracts deduplicated embedded bytes. Optional references link HWP picture/OLE records, HWPX binary objects and explicit chart-workbook chains to source occurrences. Embedded objects are not interpreted; external targets are not fetched. |
+| Charts | Partial | Recognized HWPX chart/OLE compatibility pairs with matching object IDs expose one chart; alternate XML and original source paths are retained. HWPX charts and embedded `OOXMLChartContents` caches retain source chart identity, including category, scatter, bubble and multilevel caches. Text/Markdown and JSON schema 1 may project supported caches as tables; rich JSON and chart APIs retain chart nodes. Recognized legacy `Contents` VtDataGrid archives retain series, categories and cached values; their chart presentation and title are not inferred. Observed version-6 archives with nonzero collection headers retain typed raw grid slots, object IDs and exact byte spans without assigning series orientation; those caches stay partial and do not produce guessed table exports. Sparse identities, formulas and available incomplete-cache data are retained. Unsupported caches still export their stored captions. HWPX explicit workbook links are recorded. Other legacy archives, HWP workbook associations and recalculation remain unsupported. |
+| Revisions, comments, and controls | Partial | Matched HWPX insertion/deletion ranges across text elements, formatted runs, whole tables, pictures and recognized charts within one paragraph retain spans and support final/original/all readable views. Overlapping insertion/deletion history is supported within that scope, except crossings that delete a paragraph boundary or cross another range of the same kind. Object ownership is retained in JSON v2 section revision annotations; cells remain separate text scopes. Malformed or unsupported ranges disable revision filtering for the whole source paragraph. Terminal paragraph-break revisions support owner-local joins in readable views; consistent repeated closed endpoints are accepted. Begin/end pairs spanning paragraphs, ranges spanning other structural objects, orphan endpoints, author history and unverified structural variants remain unsupported. Validated HWP ViewText ranges support text, whole-object and owner-local paragraph-break projections, including joins without a successor merged flag in table cells, into empty body paragraphs, or when the successor records one complete paragraph-format change; joins never cross cell boundaries. Validated ellipse/arc/polygon text owners also support stored text-revision ranges; inconsistent text-list boundaries disable section history. Unknown ranges or owners keep BodyText with diagnostics. A following HWPX merged flag confirms a deleted break only after a validated deletion scope. HWP change kinds, calendar components, authors and formatting references are partially decoded with exact raw payloads retained. HWP/HWPX memo bodies with unique field/body associations, HWP table-cell, rectangle-text and validated ellipse/arc/polygon-text ownership, stored command authors and explicit region-local reply links are decoded; unknown variants and unresolved relationships retain diagnostics. HWPX character changes with resolved prior shapes, including shared IDs with consistent decoded properties across nonempty runs, project their supported prior run properties in the original view. HWP character changes support body, table-cell, footnote, endnote, header, footer, rectangle-text, ellipse-text, arc-text, polygon-text and drawing-caption paragraph snapshots with resolved prior shapes. Resolved paragraph-shape changes restore their prior shape references and decoded alignment when numbering properties agree. Level changes within one resolved numbered-list definition also restore the prior nesting level; source counters remain unresolved. Shared paragraph-change IDs require complete snapshot coverage, one current shape and alignment-only prior properties. Conflicting decoded properties or unsupported controls under a shared HWPX formatting ID, multiple HWP content-formatting ranges in one paragraph, paragraph-formatting changes mixed with text edits and other historical properties remain unsupported. Shared HWP character-change IDs require complete supported snapshot coverage; incomplete groups remain uninterpreted. Empty HWPX text runs and HWP character ranges confined to a paragraph terminator do not invalidate content snapshots. Zero-ID HWP character ranges on the terminator remain unassigned. Whole-text zero-ID ranges in formatting-only histories retain their offsets with a diagnostic and no inferred snapshot. Change-to-author and formatting-definition source links are retained; source annotations and opaque records are retained with diagnostics. |
+| Signature-based identification | Supported | Container signatures and required document markers determine the format; filename mismatch is diagnosed. This does not verify digital signatures. |
+| Bytes and streams | Supported | Bounded bytes/binary-stream adaptation; seekable position restoration and borrowed-stream ownership; non-path inputs are spooled. |
+| Streaming and section selection | Partial | Lazy section events and selected sections in source order; individual sections and indexes still materialize. |
+| Progress and cancellation | Partial | Section-completion callbacks and cooperative cancellation within parser loops; individual I/O and native-library calls remain atomic. |
+| Limits and large documents | Supported | Validated finite budgets and an explicit larger profile; large exports can still require substantial memory. |
+| Asset loading and deduplication | Partial | Optional image loading, digest-deduplicated JSON resources, reference/inline policies, and asset export; resources are not demand-loaded after parsing. |
+| Recursive queries | Supported | `walk()`, `iter_tables()`, `iter_images()`, and preserved-field queries include nested ownership regions. |
+| Inspection | Partial | Stream or archive member names and sizes, with optional HWP record headers. Inspection does not validate the full document. |
+| Exceptions and recovery | Supported | Distinct corruption/protection/unsupported exceptions, default diagnostics, and strict rejection; no repair of arbitrary damaged files. |
+| Export parity | Partial | Text, Markdown, and JSON share the parsed model; text/Markdown and schema 1 JSON flatten or omit rich semantics. |
+| Performance and parallelism | Partial | Section iteration, bounded batch processes, and reproducible measurements; no universal speedup or fixed-memory guarantee. |
 
-What the v0.1.0 HWPX parser extracts and preserves:
+## Output projections
 
-### Structure
+Schema 2 JSON preserves the extraction model's semantic ownership and report.
+It references resources by default; inline base64 is opt-in. This does not make
+it a lossless representation of the original file. Schema 1 flat/structured JSON
+omits rich semantic fields; see [JSON API reference](api/document.md#to_json).
 
-- Section ordering follows the OPF spine from `content.hpf` when
-  present. Spine hrefs may be package-relative or zip-root-style; only
-  `section*.xml` spine entries are walked. If the package has no usable
-  section spine, section files fall back to numeric filename order
-  (`section0.xml`, `section1.xml`, …), not lexicographic order.
-- Paragraphs, with style resolved from `header.xml`'s style table.
-- Heading levels 1–6 mapped to `ParagraphStyle.HEADING1`…`HEADING6`.
-  Two detection paths run in order: (1) structural — `outlineLevel`
-  attribute or a style name matching a heading pattern in the styles
-  table; (2) font heuristic — when the structural path yields no
-  result, the parser falls back to font face and size. See
-  [`ParagraphStyle` — Heading detection](api/document.md#heading-detection)
-  for the thresholds.
-- Ordered and unordered lists (`ParagraphStyle.LIST_ORDERED` /
-  `LIST_UNORDERED`) with `level`.
-- Paragraph alignment (`align`) and named style (`style_name`) when
-  resolvable from `paraPr` / the styles table.
-- Page headers and footers, extracted from `ctrl > header` / `ctrl > footer`
-  elements and exposed as `doc.headers` / `doc.footers`
-  (`list[Paragraph | Table | ImageRef]`). Blank header/footer regions
-  produce empty lists.
+Markdown targets GitHub Flavoured Markdown. Tables satisfying the [pipe-table conditions](api/converters.md#table-rendering) use GFM syntax; headerless tables,
+merged cells, nested content, or multi-paragraph cells use HTML tables. Underline
+is preserved in JSON and HTML table output but has no GFM syntax.
+Images use data URIs when bytes were loaded, otherwise reference placeholders.
 
-### Run-level formatting
+Text removes formatting, flattens tables to tab-separated rows, and includes
+readable equation/note/caption projections. Uncaptioned images contribute no
+plain text. Headers and footers are labelled regions. Neither text nor Markdown
+should be used to recover the rich schema's node ownership.
+HWPX tab controls export as spaces; HWP tab controls retain `\t`.
 
-- Bold, italic, underline.
-- Font size (points, float).
-- Color (hex string, `None` when default/black).
-- Hangul font face — resolved from `header.xml`'s `refList` font face
-  table via the run's `charPrIDRef`.
-- Hyperlink URL (`href`) — extracted from `HYPERLINK` field spans
-  (`fieldBegin[type=HYPERLINK] > parameters > stringParam[name=Path]`).
-  Runs inside the field span carry the URL; surrounding runs have
-  `href=None`. Renders as `[text](url)` in Markdown and `<a href>` in
-  HTML table output.
+Unknown HWPX wrappers may be traversed for supported descendants; this is not
+complete XML-schema validation. Scripts do not execute and external linked
+resources are not fetched. Unsupported visual or semantic features must not be
+inferred from a successful parse or an empty diagnostic list.
 
-### Tables
+### Stored formatting and owned notes
 
-- Rows and cells with `col_span` / `row_span`.
-- Cell content as ordered `Cell.blocks` (preserves nested tables and
-  images in their original position).
-- `cell.text` recursively flattens the cell to plain text.
-- Table captions when present.
+HWPX character definitions decode child `bold`/`italic` flags and preserve
+font heights in hundredths of a point. Legacy flag attributes remain accepted.
+Invalid font heights outside the nonnegative stored signed-integer range raise
+`CorruptedFileError`; no rendering-size ceiling is imposed.
 
-### Images
+HWP/HWPX footnote and endnote bodies remain in their semantic run's `children`.
+The owning source run has empty text; its paragraph contains body text only.
+Text, Markdown and schema 1 JSON provide readable note projections separately;
+exports do not mutate source nodes. Memo relationships are covered separately
+above; page layout is not reconstructed.
 
-- Image binary extracted from the HWPX zip via `binaryItemIDRef`.
-- Format detected from the binary part's filename (`png`, `jpg`,
-  `bmp`, etc.).
-- Width, height, caption.
-- Images without a resolvable `binaryItemIDRef` are kept as
-  `ImageRef` nodes with `data=None` — the structural position is
-  preserved even when the binary is missing.
-
-### Metadata
-
-- Title, author, and subject read from `header.xml` (Dublin Core
-  fields) first. `content.hpf` (the OWPML OPF package file — the
-  standard metadata location in OOXML-style formats) fills in only
-  what `header.xml` left empty. In practice `header.xml` is more
-  reliably populated in Hancom-saved files, which is why it is read
-  first. Both sources are often empty for title and author.
-- Created / modified dates, keywords, and page count from `content.hpf`
-  OPF metadata only — these fields have no equivalent in `header.xml`.
-
-## Inline content handling
-
-Certain inline content types are extracted as labelled text rather than
-separate structural nodes:
-
-- **Footnotes and endnotes** — extracted at the point of reference,
-  wrapped as `[footnote: text]` / `[endnote: text]`. No separate
-  footnote list in the output.
-- **Equations** — emit `[수식]` at the equation's position. HWPX stores
-  formula content in Hancom's proprietary `<hp:script>` notation; it is
-  not extracted.
-- **Text boxes and drawing text** — extracted inline at the position
-  the object appears in the paragraph flow.
-
-## Body ordering
-
-`Document.blocks` preserves the order items appear in the source XML.
-In HWPX files, a section heading `<hp:p>` can appear in the XML
-**after** the table it visually precedes — this is a quirk of how Hancom
-Office writes section XML. The parser reflects source order exactly.
-To get heading-before-content order, walk `blocks` and look ahead for
-heading/table pairs.
-
-## Known limitations (v0.1.0)
-
-- **Revision tracking is not applied.** `trackChange` markers are
-  skipped — the document body reflects the current accepted state of
-  the text, not the revision history.
-- **No pure geometry.** Non-text drawing elements (shapes, lines,
-  arrows) carry no extractable text and are skipped without warning.
-- **Non-hyperlink field markers are silent.** `FORMULA` and `MEMO`
-  field types carry no extractable text and are ignored. `HYPERLINK`
-  fields are extracted — see [Run-level formatting](#run-level-formatting).
-- **Equations are placeholders only.** HWPX stores equation content in
-  Hancom's proprietary `<hp:script>` notation — a format that is not
-  documented publicly and is not MathML or LaTeX. There is no spec to
-  parse it against, so extracting it would mean either shipping a
-  reverse-engineered formula parser or outputting raw opaque bytes —
-  neither is useful for text extraction. The parser emits `[수식]`
-  at the equation's position to preserve the structural anchor.
-
-Unknown XML elements outside these cases are skipped and logged at
-`WARNING`. Use `strict=True` to escalate them to
-[`UnknownRecordError`](api/exceptions.md#unknownrecorderror). Malformed
-present XML parts such as `header.xml`, `content.hpf`, or section XML
-raise [`CorruptedFileError`](api/exceptions.md#corruptedfileerror) in
-strict mode; missing optional metadata/header parts are still allowed.
-
-## Output format coverage
-
-### JSON
-
-Full-fidelity serialisation of the document tree. Every parsed field
-is present: run-level `bold`, `italic`, `underline`, `font_size`,
-`color`, `font_face`; paragraph `align` and `style_name`; table
-`col_span` / `row_span`; image binary as base64. Fields at their
-default values are omitted to keep output compact — a plain run
-serialises as `{"text": "..."}` only.
-
-Image binaries are base64-encoded inline when `with_images=True` is
-passed to `openhanji.open()`. The default (`with_images=False`) skips
-all binary reads from the zip — `ImageRef` nodes are still present at
-their correct positions but emit `"data": null` and `"format": null`.
-
-Headers and footers are included as top-level `"headers"` and `"footers"`
-arrays when non-empty. Each entry is a serialised block — paragraph,
-table, or image — following the same schema as body blocks. The keys
-are omitted entirely when the document has no header/footer content.
-
-### Markdown
-
-Targets GitHub Flavoured Markdown. Heading levels render as `#`–`######`.
-Lists render with `-` / `1.` and indentation for nesting. Bold and
-italic runs render as `**text**`, `_text_`, or `***text***` for combined.
-Underline has no GFM equivalent — it is silently dropped from Markdown
-output (preserved in JSON; rendered as `<u>` in the HTML table fallback).
-
-Tables with no cell spans, single-paragraph cells, and no embedded
-newlines render as GFM pipe tables. Any table with `colspan` / `rowspan`,
-multi-paragraph cells, nested tables, or inline images falls back to an
-HTML `<table>` block — which most Markdown renderers pass through.
-
-Images render as base64 data URIs when `with_images=True`. The default
-renders `![caption](image_N)` reference placeholders — no binary data
-is read from the zip.
-
-Headers and footers render as HTML comments at the top and bottom of the
-output: `<!-- header: text -->` / `<!-- footer: text -->`. Multiple header
-or footer paragraphs are joined with ` | `. The comments are omitted when
-no header/footer content is present.
-
-### Text
-
-Plain-text extraction. One line per paragraph; formatting is stripped.
-Tables are flattened to tab-separated rows. Nested tables are included
-recursively via `cell.text`. Images contribute `[Image: caption]` when
-a caption is present; uncaptioned images are omitted entirely.
-
-Headers and footers render as labelled lines: `[header: text]` at the
-start and `[footer: text]` at the end. Omitted when not present.
-
-Use this format for search indexing and RAG chunking where Markdown
-syntax would appear as noise.
+HWPX empty and whitespace-only source paragraphs are retained, including their
+formatting and source order. Numbered object-only paragraphs retain an empty source paragraph before their
+object blocks so the stored counter has a source owner. Other object-only
+paragraphs expose their object blocks without an extra text fragment. Readable text skips empty text nodes; whitespace is source text.
