@@ -5,7 +5,16 @@ from __future__ import annotations
 from dataclasses import replace
 
 from openhanji.converters.charts import chart_to_table
-from openhanji.document import Chart, Document, Drawing, ImageRef, Paragraph, Run, Table
+from openhanji.document import (
+    Chart,
+    Document,
+    Drawing,
+    ImageRef,
+    Paragraph,
+    Run,
+    Table,
+    _blocks_to_plain_text,
+)
 
 
 def _is_floating(item: Paragraph | Table | ImageRef | Drawing | Chart) -> bool:
@@ -172,10 +181,15 @@ def project_readable(doc: Document) -> Document:
                     )
                 )
             elif isinstance(item, Table):
+                captions = blocks(item._readable_caption_blocks())
+                caption = item.caption
+                if captions:
+                    caption = _blocks_to_plain_text(captions).strip() or None
                 result.append(
                     replace(
                         item,
-                        caption_blocks=blocks(item.caption_blocks),
+                        caption_blocks=captions,
+                        caption=caption,
                         rows=[
                             replace(
                                 row,

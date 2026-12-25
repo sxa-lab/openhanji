@@ -166,6 +166,14 @@ class Table:
     )
     semantic: dict[str, object] | None = None
 
+    def _readable_caption_blocks(
+        self,
+    ) -> list[Paragraph | Table | ImageRef | Drawing | Chart]:
+        blocks = self.caption_blocks
+        if blocks and self.caption and not _blocks_to_plain_text(blocks).strip():
+            return [Paragraph(text=self.caption), *blocks]
+        return blocks
+
     def grid(self, *, max_positions: int = 1_000_000) -> dict[tuple[int, int], Cell]:
         """Map occupied coordinates to owning cells, preserving merged ownership."""
         grid: dict[tuple[int, int], Cell] = {}
@@ -990,9 +998,12 @@ class Document:
                         )
                     )
                 else:
-                    captions = blocks(
-                        item.caption_blocks, object_ranges, paragraph_formats
+                    source_caption = (
+                        item._readable_caption_blocks()
+                        if isinstance(item, Table)
+                        else item.caption_blocks
                     )
+                    captions = blocks(source_caption, object_ranges, paragraph_formats)
                     caption = item.caption
                     if item.caption_blocks:
                         caption = Document(body=captions).to_text(revision_view="all")

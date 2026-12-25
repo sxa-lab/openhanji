@@ -225,15 +225,40 @@ def test_cached_chart_values_preserve_sparse_point_indexes(tmp_path):
     ]
 
 
-def test_table_caption_preserved(tmp_path):
-    content = table(paragraph("cell")).replace(
-        "</tbl>",
-        "<caption><subList>" + paragraph("caption text") + "</subList></caption></tbl>",
+@pytest.mark.parametrize("header", [0, 1])
+@pytest.mark.parametrize("inline", [True, False])
+def test_table_caption_preserved(tmp_path, header, inline):
+    text = "<t>caption text</t>" if inline else ""
+    title = "fallback" if inline else "caption text"
+    note = paragraph(
+        'source<deleteBegin Id="1" TcId="8"/> note<deleteEnd Id="1" TcId="8"/>'
     )
-    doc = load(tmp_path, content)
+    content = (
+        f'<tbl title="{title}"><caption><subList><p><run>{text}'
+        f"<ctrl><footNote><subList>{note}</subList></footNote></ctrl>"
+        f'</run></p></subList></caption><tr><tc header="{header}"><subList>'
+        + paragraph("cell")
+        + "</subList></tc></tr></tbl>"
+    )
+    doc = load(tmp_path, content, strict=True)
+    before = doc.to_json(schema_version=2)
+    separator = "" if inline else "\n"
+    for view in ("final", "original", "all"):
+        expected = "source" if view == "final" else "source note"
+        assert doc.to_text(revision_view=view) == (
+            f"caption text{separator}[footnote: {expected}]\ncell"
+        )
+        markdown = doc.to_markdown(revision_view=view)
+        assert "fallback" not in markdown
+        assert markdown.count("caption text") == markdown.count("source") == 1
+        assert (
+            markdown.index("caption text")
+            < markdown.index(expected)
+            < markdown.index("cell")
+        )
+        assert ("source note" in markdown) == (view != "final")
     assert doc.tables[0].caption == "caption text"
-    assert "caption text" in doc.to_markdown()
-    assert "caption text" in doc.to_text()
+    assert doc.to_json(schema_version=2) == before
 
 
 def test_header_table_survives_every_exporter(tmp_path):
