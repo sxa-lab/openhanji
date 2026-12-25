@@ -506,3 +506,18 @@ def test_whole_picture_revision_preserves_source_caption_and_filters_object(kind
     assert "stored caption" not in doc.to_markdown(revision_view=hidden)
     assert doc.to_json(schema_version=2) == before
     jsonschema.validate(json.loads(before), SCHEMA)
+
+
+def test_adjacent_duplicate_endpoint_preserves_outer_insertion():
+    def source(gap):
+        return (
+            f'<p><run><t>A<insertBegin Id="2" TcId="9"/>{BEGIN}B{END}</t>'
+            f'<t>{gap}{END}C<insertEnd Id="2" TcId="9"/>D</t></run></p>'
+        )
+
+    doc = load(source(""), strict=True)
+    assert doc.to_text() == "ACD"
+    assert doc.to_text(revision_view="original") == "AD"
+    assert doc.to_text(revision_view="all") == "ABCD"
+    with pytest.raises(UnknownRecordError):
+        load(source("gap"), strict=True)

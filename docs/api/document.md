@@ -77,6 +77,10 @@ and projects notes and supported chart caches into readable content.
 "original" | "all")` and `to_markdown()` project insertion/deletion ranges without
 changing source nodes. The default is `"final"`.
 
+Within an open HWPX revision, an immediately repeated end marker for the
+same closed range leaves the outer range active. This requires matching
+identifiers and no intervening text, object or paragraph break.
+
 For a resolved character-formatting change, `Run.revision.formatting` retains the prior
 supported run properties, character-shape ID and change source reference.
 The original view applies that snapshot; final/all retain current formatting.

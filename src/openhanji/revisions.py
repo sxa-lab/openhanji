@@ -87,13 +87,16 @@ def split_revision_scope(
     stack: list[tuple[tuple[str, int, int], dict[str, str]]] = []
     active: set[tuple[str, int, int]] = set()
     closed: dict[tuple[str, int, int], bool] = {}
+    adjacent_end: tuple[str, int, int] | None = None
     chunks: dict[int, list[tuple[str, dict[str, object] | None]]] = {}
     result: list[tuple[str, dict[str, object] | None]] = []
     boundary: dict[tuple[str, int, int], dict[str, str]] = {}
     pending_objects: dict[int, list[dict[str, str]]] = {}
 
     def append(text: str | None) -> None:
+        nonlocal adjacent_end
         if text:
+            adjacent_end = None
             if boundary:
                 raise NotSupportedError("Text follows a paragraph-end revision")
             revision: dict[str, object] | None = (
@@ -105,11 +108,13 @@ def split_revision_scope(
         if checkpoint:
             checkpoint()
         if element is None:
+            adjacent_end = None
             if stack or boundary:
                 raise NotSupportedError("Revision range spans a structural object")
             continue
         tag = element.tag.rsplit("}", 1)[-1]
         if tag in {"tbl", "pic", "chart", "ole"} and object_ranges is not None:
+            adjacent_end = None
             if boundary:
                 raise NotSupportedError("Object follows a paragraph-end revision")
             if stack:
@@ -144,6 +149,7 @@ def split_revision_scope(
                         )
                 key = (kind, numeric_id, numeric_change_id)
                 if begin:
+                    adjacent_end = None
                     if boundary:
                         raise NotSupportedError("Revision begins after paragraph end")
                     if key in active:
@@ -159,7 +165,7 @@ def split_revision_scope(
                     )
                 elif (
                     allow_repeated_ends
-                    and not stack
+                    and (not stack or key == adjacent_end)
                     and key in closed
                     and closed[key] == (paraend in {"true", "1"})
                 ):
@@ -187,6 +193,7 @@ def split_revision_scope(
                     stack.pop(position)
                     active.remove(key)
                     closed[key] = paraend in {"true", "1"}
+                    adjacent_end = None if closed[key] else key
             elif name in _SEPARATORS:
                 if len(child) or child.text:
                     raise NotSupportedError("Inline separator has unexpected content")
