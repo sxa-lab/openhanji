@@ -37,7 +37,7 @@ from openhanji.parsers.base import (
 from openhanji.resources import Resource, ResourceReference, load_resources
 from openhanji.streaming import SectionEvent, SectionStream, iter_sections
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 __all__ = [
     "DocumentProtocol",
     "MetadataProtocol",
